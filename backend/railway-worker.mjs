@@ -18,7 +18,7 @@ const unique=values=>[...new Set(values)];
 const GENERIC_INTEREST_TERMS=new Set(['новости','новость','news','updates','update','информация','инфо','general']);
 export function isMeaningfulInterest(topic){return unique(tokens(topic)).some(term=>!GENERIC_INTEREST_TERMS.has(term));}
 export function buildSynergyQuery(left,right){
- const a=String(left??'').normalize('NFKC').trim().replace(/\\s+/g,' '),b=String(right??'').normalize('NFKC').trim().replace(/\\s+/g,' ');
+ const a=String(left??'').normalize('NFKC').trim().replace(/\s+/g,' '),b=String(right??'').normalize('NFKC').trim().replace(/\s+/g,' ');
  if(!a||!b||a.toLocaleLowerCase()===b.toLocaleLowerCase())return '';
  return (a+' '+b).slice(0,180);
 }
@@ -34,7 +34,7 @@ function overlap(topic,text){
  return {matched,coverage:terms.length?matched.length/terms.length:0};
 }
 function canonicalUrl(raw){
- try{const u=new URL(raw);u.hash='';for(const k of [...u.searchParams.keys()])if(/^(utm_|fbclid|gclid|ref$)/i.test(k))u.searchParams.delete(k);return u.toString().replace(/\/$/,'');}catch{return null;}
+ try{const u=new URL(raw);if(!['http:','https:'].includes(u.protocol))return null;u.hash='';u.hostname=u.hostname.toLowerCase().replace(/^www\./,'');if((u.protocol==='https:'&&u.port==='443')||(u.protocol==='http:'&&u.port==='80'))u.port='';for(const k of [...u.searchParams.keys()])if(/^(utm_|fbclid|gclid|ref$)/i.test(k))u.searchParams.delete(k);u.searchParams.sort();return u.toString().replace(/\/$/,'');}catch{return null;}
 }
 async function search(query){
  const url=API_URL+'/api/search?q='+encodeURIComponent(query);
