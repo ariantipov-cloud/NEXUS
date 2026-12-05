@@ -1,6 +1,6 @@
 # NEXUS backend workspace
 
-Free-first discovery core with query planning, source adapters, deterministic filtering/ranking, optional AI enrichment, PostgreSQL repositories, authenticated API handlers, and bounded worker modules.
+Free-first discovery core with query planning, source adapters, deterministic filtering/ranking, optional AI enrichment, PostgreSQL repositories, authenticated API handlers, tenant-scoped knowledge persistence, and bounded worker modules.
 
 ## Requirements
 - Node.js >=20
