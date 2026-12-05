@@ -66,3 +66,5 @@ test('same logical edge merges evidence without multiplying graph topology',()=>
  assert.deepEqual(new Set(edges[0].evidenceObservationIds),new Set(['o1','o2','o3']));
  assert.equal(edges[0].confidence,.9);
 });
+
+test('observation evidence links connect separate observations through a shared entity',()=>{const graph=buildTypedKnowledgeGraph({...graphInput,observationEntityLinks:[{observationId:'o1',entityId:'company-1',sourceDomains:['news.example']},{observationId:'o2',entityId:'company-1',sourceDomains:['forum.example']}]});const paths=findEvidencePaths(graph,{from:{kind:'observation',id:'o1'},to:{kind:'observation',id:'o2'},maxDepth:2});assert.equal(paths.length,1);assert.deepEqual(paths[0].nodes.map(x=>x.kind),['observation','entity','observation']);assert.equal(paths[0].independentSourceCount,2);});
