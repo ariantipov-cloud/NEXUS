@@ -10,7 +10,7 @@ function lexicalFallback(a,b,candidates){
  }).map(c=>({...c,bridgeScore:0.55,bridgeMode:'lexical_fallback',bridgeReason:'Lexical fallback: source contains all meaningful terms from both interests'}));
 }
 export function createBridgeDiscovery({apiKey='',model='openai/gpt-oss-20b',fetchImpl=fetch,timeoutMs=12000}={}){
- const stats={queryGroqSuccess:0,queryFallback:0,judgeGroqSuccess:0,judgeFallback:0,judgeNoCandidates:0,queryFallbackReasons:[],judgeFallbackReasons:[]};
+ const stats={queryGroqSuccess:0,queryFallback:0,queryDeterministicPlans:0,judgeGroqSuccess:0,judgeFallback:0,judgeNoCandidates:0,queryFallbackReasons:[],judgeFallbackReasons:[]};
  async function ask(messages){
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeoutMs);
   try{
@@ -27,6 +27,13 @@ export function createBridgeDiscovery({apiKey='',model='openai/gpt-oss-20b',fetc
   }finally{clearTimeout(timer);}
  }
  return {
+  async generateDeterministicPlans(pairs=[]){
+   stats.queryDeterministicPlans+=pairs.length;
+   return pairs.map(pair=>{
+    const interestA=clean(pair.interestA),interestB=clean(pair.interestB),core=interestA+' '+interestB;
+    return{id:String(pair.id),interestA,interestB,bridge:interestA+' × '+interestB,queries:[core,core+' workshop event community project'],mode:'deterministic'};
+   });
+  },
   async generatePlans(pairs=[]){
    const fallback=pair=>({id:String(pair.id),interestA:clean(pair.interestA),interestB:clean(pair.interestB),bridge:'Intersection of two user interests',queries:[clean(pair.interestA)+' '+clean(pair.interestB)],mode:'lexical_fallback'});
    if(!pairs.length)return [];
