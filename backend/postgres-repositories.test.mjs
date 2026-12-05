@@ -55,3 +55,11 @@ test('opportunity upsert skips normalized evidence query when no canonical IDs e
  assert.equal(calls.filter(x=>x.sql.includes('INSERT INTO nexus_opportunity_evidence')).length,0);
  assert.equal(result.evidenceLinkCount,0);
 });
+
+test('persisted opportunity listing sorts by commercial rank with legacy score fallback',async()=>{
+ let query='';
+ const db={async query(sql){query=sql;return{rows:[]};}};
+ const repo=createPostgresRepositories(db);
+ await repo.opportunities.listForUser('tenant-a',{limit:10});
+ assert.match(query,/COALESCE\(\(dimensions->>'rankScore'\)::numeric,score\) DESC/);
+});
