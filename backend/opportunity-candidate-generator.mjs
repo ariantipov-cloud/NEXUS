@@ -4,10 +4,10 @@ const unique=v=>[...new Set(v.filter(Boolean))];
 const byId=(signals)=>new Map(signals.map(x=>[String(x.id),x]));
 function evidenceFor(rows){return rows.map(x=>({id:x.id,source:x.source??x.provider??x.sourceType??'unknown',url:x.url??null,title:x.title??null,publishedAt:x.publishedAt??x.published_at??null}));}
 export function generateOpportunityCandidates({signals=[],knowledgeGraph={}}={}){
- const raw=signals.map(x=>({...x,id:String(x.id??'')})).filter(x=>x.id),index=byId(raw),normalized=raw.map(extractOpportunitySignals);
+ const raw=signals.map(x=>({...x,id:String(x.id??'')})).filter(x=>x.id),signalIndex=byId(raw),normalized=raw.map(extractOpportunitySignals);
  const gaps=detectOpportunityGaps(raw),bridges=discoverCrossDomainBridges(raw,knowledgeGraph),out=[];
  for(const gap of gaps){
-  const ids=unique([...gap.demandSignalIds,...gap.supplySignalIds]),rows=ids.map(id=>index.get(id)).filter(Boolean);
+  const ids=unique([...gap.demandSignalIds,...gap.supplySignalIds]),rows=ids.map(id=>signalIndex.get(id)).filter(Boolean);
   if(rows.length<2&&!gap.structured)continue;
   out.push({kind:'market_gap',subtype:gap.gapType,signalIds:ids,domains:gap.domains,evidence:gap.evidence,compatibility:gap.compatibility,structured:gap.structured,problem:gap.problem,solution:gap.solution,demandTypes:gap.demandTypes,supplyTypes:gap.supplyTypes});
  }
@@ -29,7 +29,7 @@ export function generateOpportunityCandidates({signals=[],knowledgeGraph={}}={})
   const lexicalOverlap=supplyTerms.filter(x=>sharedTerms.has(x)).length;
   const compatible=demand.demand.some(x=>x.type==='unmet_need'||x.type==='access_barrier'||x.type==='cost_pressure'||x.type==='manual_work');
   if(!compatible||(!sameDomain&&!demand.domains.length&&!supply.domains.length))continue;
-  out.push({kind:'supply_demand_match',subtype:'demand_to_capability',signalIds:[demand.id,supply.id],domains:unique([...demand.domains,...supply.domains]),evidence:evidenceFor([demand.raw,supply.raw]),compatibility:Math.min(.9,.48+lexicalOverlap*.05+(sameDomain?.12:0)),demandTypes:demand.demand.map(x=>x.type),supplyTypes:supply.supply.map(x=>x.type),structured:demand.explicitDemand||supply.explicitSupply});
+  out.push({kind:'supply_demand_match',subtype:'demand_to_capability',signalIds:[demand.id,supply.id],domains:unique([...demand.domains,...supply.domains]),evidence:evidenceFor([demand.raw,supply.raw]),compatibility:Math.min(.9,.48+lexicalOverlap*.05+(sameDomain ? .12 : 0)),demandTypes:demand.demand.map(x=>x.type),supplyTypes:supply.supply.map(x=>x.type),structured:demand.explicitDemand||supply.explicitSupply});
  }
  const dedup=new Map();
  for(const item of out){
@@ -37,5 +37,5 @@ export function generateOpportunityCandidates({signals=[],knowledgeGraph={}}={})
   const prior=dedup.get(key);
   if(!prior||item.compatibility>prior.compatibility)dedup.set(key,item);
  }
- return [...dedup.values()].map((item,index)=>{const rows=(item.signalIds??[]).map(id=>byId.get(String(id))).filter(Boolean);const entities=unique(rows.flatMap(row=>Array.isArray(row.entities)?row.entities.map(x=>typeof x==='string'?x:x?.name):[]).map(x=>String(x).toLowerCase()));const stable=[item.kind,item.subtype,...unique(item.domains??[]).sort(),...unique(item.demandTypes??[]).sort(),...unique(item.supplyTypes??[]).sort(),...entities.sort()];return {...item,entities,candidateKey:stable.join(':'),candidateIndex:index};});
+ return [...dedup.values()].map((item,index)=>{const rows=(item.signalIds??[]).map(id=>signalIndex.get(String(id))).filter(Boolean);const entities=unique(rows.flatMap(row=>Array.isArray(row.entities)?row.entities.map(x=>typeof x==='string'?x:x?.name):[]).map(x=>String(x).toLowerCase()));const stable=[item.kind,item.subtype,...unique(item.domains??[]).sort(),...unique(item.demandTypes??[]).sort(),...unique(item.supplyTypes??[]).sort(),...entities.sort()];return {...item,entities,candidateKey:stable.join(':'),candidateIndex:index};});
 }
