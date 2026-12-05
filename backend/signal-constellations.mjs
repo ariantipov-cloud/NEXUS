@@ -25,7 +25,7 @@ function components(rows,threshold){
   const sharedDomain=rows[i].domains.some(d=>rows[j].domains.includes(d));
   const temporal=Math.abs(rows[i].time-rows[j].time)<=21*86400000;
   const score=clamp(lexical*.72+(sharedEntity?.22:0)+(sharedDomain?.08:0)+(temporal?.08:0));
-  if(score>=threshold){join(i,j);edges.push({a:i,b:j,score});}
+  if((lexical>=.12||sharedEntity)&&score>=threshold){join(i,j);edges.push({a:i,b:j,score});}
  }
  const groups=new Map();rows.forEach((r,i)=>{const root=find(i);if(!groups.has(root))groups.set(root,[]);groups.get(root).push(r);});
  return [...groups.values()].filter(g=>g.length>=3);
@@ -52,7 +52,7 @@ export function detectSignalConstellations(signals=[],{now=Date.now(),windowDays
   const motifCoverage=motifs.slice(0,4).reduce((n,x)=>n+x.sourceCount,0)/Math.max(1,sources.length* Math.min(4,motifs.length));
   const temporalSpread=clamp(days.length/Math.min(8,group.length));
   const corroboration=clamp((sources.length-1)/2);
-  const weakSignalScore=clamp(.28*corroboration+.24*temporalSpread+.2*acceleration+.16*motifCoverage+.12*(crossDomain?1:0));
+  const weakSignalScore=clamp(.26*corroboration+.22*temporalSpread+.18*acceleration+.14*motifCoverage+.1*(crossDomain?1:0)+.1*novelty);
   const newest=ordered.at(-1).time,ageDays=(now-newest)/86400000;
   const recency=clamp(Math.exp(-Math.max(0,ageDays)/18));
   const risk=clamp(.42*(1-corroboration)+.25*(1-temporalSpread)+.18*(1-motifCoverage)+.15*(group.length<4?1:0));
