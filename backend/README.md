@@ -14,7 +14,8 @@ npm run benchmark
 ```
 
 ## Current verification
-- 122 automated tests passed in the consolidated local workspace.
+- Baseline consolidated workspace: 122 automated tests passed.
+- New discovery-engine and discovery-service integration tests have been added; the latest GitHub Actions run is pending.
 - The benchmark uses four synthetic fixtures only; it is not a live-web relevance score.
 - Provider adapters are unit-tested with mocked fetch responses. Live credentials and live provider responses have not been verified.
 
@@ -22,6 +23,8 @@ npm run benchmark
 - `query-planner.mjs`: intent/query constraints and bounded query variants.
 - `providers.mjs`: Brave, Tavily, and Telegram adapter orchestration.
 - `pipeline.mjs`: retrieval, normalization, deterministic filters, optional AI reranking and fallback.
+- `discovery-engine.mjs`: unified personalized discovery, cross-interest matching, evidence clustering, provenance-preserving deduplication, multi-dimensional scoring, grounded explanations, and extension adapters.
+- `discovery-service.mjs`: authenticated profile/intent service; discovery now delegates to the unified engine and persists selected evidence matches.
 - `free-pipeline.mjs`: free-first/paid-budget policy.
 - `ai-runtime.mjs`: structured intent understanding and candidate reranking.
 - `postgres-repositories.mjs`: tenant-scoped persistence.
