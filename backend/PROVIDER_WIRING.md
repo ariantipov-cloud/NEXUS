@@ -6,6 +6,7 @@
 - `createTelegramProvider(searchFn)` wraps the existing MTProto search integration.
 - `createGitHubProvider()` searches public GitHub issues without credentials.
 - `createHackerNewsProvider()` searches public Hacker News stories through Algolia.
+- `createOsmProvider()` resolves explicit locations with Nominatim and retrieves nearby mapped features through Overpass; it never runs a global query.
 - `searchProviders()` fans out bounded query variants, forwards temporal/category/location/language/source constraints, isolates provider errors, and deduplicates canonical URLs.
 
 ## Important: not yet production-wired
@@ -35,3 +36,10 @@ Never commit secret values. Paid providers must be explicitly enabled and guarde
 - Both adapters are capped at one query per incoming discovery request to reduce pressure on unauthenticated public endpoints. They return source URLs and text evidence; ranking and personal-interest matching remain downstream responsibilities.
 - These adapters are implemented in the new Node API provider stack. They are not active in the legacy production Bun Search API until the controlled API migration is completed.
 - Do not use unauthorized Reddit scraping. Add Overpass/OSM only with bounded geographic queries, caching, and endpoint throttling; public infrastructure is not an unlimited backend.
+
+## OpenStreetMap demo integration
+- OSM is enabled as a free provider in the Node provider control plane; it requires no API key.
+- The adapter only runs when the query plan contains an explicit location. It geocodes that location with Nominatim, then queries Overpass for tourism, leisure, amenity, natural and route features.
+- Default radius is 5 km and hard-capped at 10 km; result count is bounded, provider calls are limited to one per discovery request, and in-process results are cached for 15 minutes.
+- Public endpoint use is throttled to at most one request per second per process. Set `NEXUS_OSM_USER_AGENT` to a stable app identifier/contact before public rollout. Public endpoints are best-effort and may throttle; production scale should use a managed provider or self-hosted infrastructure.
+- OSM provides geographic context and places, not live events, business opening verification, inventory, or classified ads. Search/ranking must treat mapped features as leads, not verified offers.
