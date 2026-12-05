@@ -31,7 +31,7 @@ function overlapGroup(candidate,interest){
  const {matchedTerms,coverage}=interestCoverage(interest,content),wanted=terms(interest);
  return {interest,matchedTerms,coverage,matched:coverage>=(wanted.length<=1?1:Math.max(2,Math.ceil(wanted.length*.5))/wanted.length)};
 }
-function personalMatch(candidate,profile){
+function personalMatch(candidate,profile,graphConnections=[]){
  const hay=wordsIn(candidate),blocked=profile.exclusions.filter(x=>terms(x).length&&terms(x).every(t=>hay.includes(t)));
  if(blocked.length)return {accepted:false,score:0,excluded:true,explanations:blocked.map(x=>'Исключено настройкой: '+x),interestGroups:[],intentionMatches:[],synergy:0};
  const groups=profile.interests.map(x=>overlapGroup(candidate,x)),hits=groups.filter(x=>x.matched),fullyMatched=hits.filter(x=>x.coverage===1),intentionMatches=[];
@@ -42,13 +42,23 @@ function personalMatch(candidate,profile){
   if(coverage>=.5||location)intentionMatches.push({title,matchedTerms:found,coverage,locationMatch:!!location,priority:clamp(Number(item?.priority??3)/5)});
  }
  // Partial matches contribute relevance, never cross-interest synergy.
- const synergy=fullyMatched.length>=2?clamp((fullyMatched.length-1)/Math.max(1,profile.interests.length-1)):0,interestScore=hits.length/Math.max(1,profile.interests.length);
+ const graphSynergyEdges=[];
+ for(const edge of graphConnections){
+  const fromText=[edge.fromName,...(edge.fromAliases??[])].filter(Boolean).join(' '),toText=[edge.toName,...(edge.toAliases??[])].filter(Boolean).join(' ');
+  const fromInterest=profile.interests.find(interest=>interestCoverage(interest,fromText).coverage===1);
+  const toInterest=profile.interests.find(interest=>interest!==fromInterest&&interestCoverage(interest,toText).coverage===1);
+  if(fromInterest&&toInterest)graphSynergyEdges.push({relationshipId:edge.relationshipId??edge.id??null,type:edge.type,fromInterest,toInterest,fromName:edge.fromName,toName:edge.toName,evidenceObservationIds:edge.evidenceObservationIds??[]});
+ }
+ const graphInterestCount=unique(graphSynergyEdges.flatMap(x=>[x.fromInterest,x.toInterest])).length;
+ const synergyCount=Math.max(fullyMatched.length,graphInterestCount);
+ const synergy=synergyCount>=2?clamp((synergyCount-1)/Math.max(1,profile.interests.length-1)):0,interestScore=hits.length/Math.max(1,profile.interests.length);
  const intentionScore=intentionMatches.reduce((m,x)=>Math.max(m,x.coverage*x.priority),0),score=clamp(.58*intentionScore+.27*interestScore+.15*synergy),explanations=[];
  if(intentionMatches.length)explanations.push({code:'active_intention',text:'Совпадает с намерением «'+intentionMatches[0].title+'»',evidence:intentionMatches[0].matchedTerms});
  if(hits.length)explanations.push({code:'interest_match',text:'Совпадают интересы: '+hits.map(x=>x.interest).join(', '),evidence:unique(hits.flatMap(x=>x.matchedTerms))});
- if(synergy)explanations.push({code:'cross_interest',text:'Пересечение '+hits.length+' интересов: '+hits.map(x=>x.interest).join(' × '),evidence:unique(hits.flatMap(x=>x.matchedTerms))});
+ if(synergy)explanations.push({code:'cross_interest',text:'Пересечение '+synergyCount+' интересов: '+unique([...fullyMatched.map(x=>x.interest),...graphSynergyEdges.flatMap(x=>[x.fromInterest,x.toInterest])]).join(' × '),evidence:unique([...hits.flatMap(x=>x.matchedTerms),...graphSynergyEdges.flatMap(x=>x.evidenceObservationIds)])});
+ if(graphSynergyEdges.length)for(const edge of graphSynergyEdges)explanations.push({code:'graph_cross_interest',text:edge.fromInterest+' связан с '+edge.toInterest+' через подтверждённую связь «'+edge.type+'»',evidence:edge.evidenceObservationIds});
  if(candidate.location&&profile.location?.city&&norm(candidate.location)===norm(profile.location.city))explanations.push({code:'location_match',text:'Подходит по городу: '+candidate.location,evidence:[candidate.location]});
- return {accepted:score>0||(!profile.interests.length&&intentionMatches.length>0),score:Number(score.toFixed(4)),excluded:false,explanations,interestGroups:hits,intentionMatches,synergy};
+ return {accepted:score>0||(!profile.interests.length&&intentionMatches.length>0),score:Number(score.toFixed(4)),excluded:false,explanations,interestGroups:hits,intentionMatches,synergy,synergyEvidence:graphSynergyEdges};
 }
 function deduplicate(candidates){
  const exact=new Map(),out=[];
@@ -62,7 +72,7 @@ function deduplicate(candidates){
 function makeClusters(items,threshold=.34,knowledgeGraph={}){
  const parent=items.map((_,i)=>i),find=x=>parent[x]===x?x:(parent[x]=find(parent[x])),join=(a,b)=>{a=find(a);b=find(b);if(a!==b)parent[b]=a;};
  const entityIds=new Map((knowledgeGraph.entities??[]).map(e=>[norm(e.name),e.id]));
- const relations=(knowledgeGraph.relationships??[]).map(r=>({...r,fromName:(knowledgeGraph.entities??[]).find(e=>e.id===r.fromEntityId)?.name??r.fromEntityId,toName:(knowledgeGraph.entities??[]).find(e=>e.id===r.toEntityId)?.name??r.toEntityId}));
+ const relations=(knowledgeGraph.relationships??[]).map(r=>{const from=(knowledgeGraph.entities??[]).find(e=>e.id===r.fromEntityId),to=(knowledgeGraph.entities??[]).find(e=>e.id===r.toEntityId);return{...r,fromName:from?.name??r.fromEntityId,toName:to?.name??r.toEntityId,fromAliases:from?.aliases??[],toAliases:to?.aliases??[]};});
  const entitiesByObservation=new Map();for(const entity of knowledgeGraph.entities??[])for(const observationId of entity.evidenceObservationIds??[]){const list=entitiesByObservation.get(observationId)??[];list.push(entity.id);entitiesByObservation.set(observationId,list);}
  const features=items.map(c=>({words:wordsIn(c),entities:unique((c.entities??[]).map(x=>norm(typeof x==='string'?x:x?.name??'')).filter(Boolean)),entityIds:unique([...(c.entityIds??[]),...(c.entities??[]).map(x=>typeof x==='string'?entityIds.get(norm(x)):x?.id??entityIds.get(norm(x?.name))).filter(Boolean),...(entitiesByObservation.get(c.id)??[]),...(c.observationIds??[]).flatMap(id=>entitiesByObservation.get(id)??[])]),place:norm(c.location??''),time:dateOf(c)}));
  const graphEdges=[],relationsByEntity=new Map();
@@ -74,7 +84,7 @@ function makeClusters(items,threshold=.34,knowledgeGraph={}){
   const bEntityIds=new Set(b.entityIds),graphLinks=[];for(const entityId of a.entityIds)for(const link of relationsByEntity.get(entityId)??[])if(bEntityIds.has(link.otherEntityId))graphLinks.push(link.relation);
   const graphSignal=graphLinks.reduce((m,r)=>Math.max(m,clamp(Number(r.confidence))*.38),0);
   const relation=clamp(lexical*.72+entity*.4+graphSignal);
-  if(relation>=threshold){join(i,j);for(const edge of graphLinks)graphEdges.push({left:i,right:j,relationshipId:edge.id,type:edge.type,fromEntityId:edge.fromEntityId,toEntityId:edge.toEntityId,fromName:edge.fromName,toName:edge.toName,confidence:edge.confidence,evidenceObservationIds:edge.evidenceObservationIds??[]});}
+  if(relation>=threshold){join(i,j);for(const edge of graphLinks)graphEdges.push({left:i,right:j,relationshipId:edge.id,type:edge.type,fromEntityId:edge.fromEntityId,toEntityId:edge.toEntityId,fromName:edge.fromName,toName:edge.toName,fromAliases:edge.fromAliases??[],toAliases:edge.toAliases??[],confidence:edge.confidence,evidenceObservationIds:edge.evidenceObservationIds??[]});}
  }
  const groups=new Map();items.forEach((c,i)=>{const root=find(i);if(!groups.has(root))groups.set(root,[]);groups.get(root).push(c);});return [...groups.entries()].map(([root,group])=>{const indices=group.map(c=>itemIndex.get(c));group.graphConnections=graphEdges.filter(e=>indices.includes(e.left)&&indices.includes(e.right));return group;});
 }
@@ -110,7 +120,7 @@ export function createDiscoveryEngine({enrichers=[],scorers=[],clusterThreshold=
   for(const enrich of enrichers)enriched=await Promise.all(enriched.map(async candidate=>{try{const patch=await enrich({candidate,profile});return patch?normalizeObservation({...candidate,...patch}):candidate;}catch(error){adapterErrors.push({adapter:enrich.name??'enricher',candidateId:candidate.id??null,error:String(error?.message??error)});return candidate;}}));
   const dedup=deduplicate(enriched),clusters=makeClusters(dedup.items,clusterThreshold,knowledgeGraph),items=[];
   for(const cluster of clusters){
-   const ranked=cluster.map(c=>({candidate:c,match:personalMatch(c,signals)})).sort((a,b)=>b.match.score-a.match.score),representative=ranked[0],match=representative.match;
+   const ranked=cluster.map(c=>({candidate:c,match:personalMatch(c,signals,cluster.graphConnections??[])})).sort((a,b)=>b.match.score-a.match.score),representative=ranked[0],match=representative.match;
    if(match.excluded)continue;
    const ids=cluster.map((c,i)=>idOf(c,i)),feedback=ids.reduce((sum,id)=>sum+Number(feedbackByCandidate[id]??0),0),temporal=analyzeTemporalSignals(cluster,{now}),dimensions=scoreDimensions(cluster,match,feedback,now,temporal);cluster.temporal=temporal;
    let score=applyRankingLearning(dimensions.total,explain(cluster,match,dimensions),representative.candidate.provider??representative.candidate.source,rankingModel);const custom=[];
