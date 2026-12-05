@@ -21,9 +21,10 @@ test('normalization preserves provenance while deriving publisher identity from 
 
 test('batch normalizer rejects empty rows but does not silently fabricate evidence',()=>{
  const result=normalizeEvidenceBatch([{title:'Useful evidence',url:'https://a.example/x'},{title:'Useful evidence',url:'https://a.example/x?utm_source=mail'},{body:'   '},null]);
- assert.equal(result.items.length,1);
- assert.equal(result.rejected.length,3);
- assert.deepEqual(result.rejected.map(x=>x.reason),['duplicate_in_batch','empty_content','not_an_object']);
+ assert.equal(result.items.length,2,'duplicate evidence is retained for later provenance merging');
+ assert.equal(result.duplicateCount,1);
+ assert.equal(result.rejected.length,2);
+ assert.deepEqual(result.rejected.map(x=>x.reason),['empty_content','not_an_object']);
 });
 
 test('multiple feeds from one publisher do not masquerade as independent corroboration',()=>{
