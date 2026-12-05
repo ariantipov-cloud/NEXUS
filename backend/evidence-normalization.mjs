@@ -38,7 +38,7 @@ export function normalizeObservation(input={},index=0){
  const publisherDomain=publisherIdentity({...input,canonicalUrl});
  const provider=clean(first(input.provider,input.source,input.sourceType,input.source_type,input.sourceName,publisherDomain),120).toLowerCase();
  const id=clean(first(input.id,input.observationId,input.observation_id,canonicalUrl,provider+':'+title+':'+index),180);
- const sourceUrl=canonicalUrl??clean(first(input.url,provenance.url,''),2000);
+ const sourceUrl=clean(first(input.url,provenance.url,canonicalUrl,''),2000);
  const evidence={id,title,url:sourceUrl||null,canonicalUrl,publisherDomain,provider,publishedAt:validDate};
  return {
   ...input,id,title,body,summary,url:sourceUrl||null,canonicalUrl,publisherDomain,provider,
