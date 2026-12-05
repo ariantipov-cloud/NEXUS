@@ -23,7 +23,7 @@ export async function extractVerifiedKnowledge({extractor,observations}){
 export function createOpenAICompatibleKnowledgeExtractor({baseUrl='https://api.openai.com/v1',apiKey='',model,costClass='unknown',fetchImpl=fetch,timeoutMs=30000}={}){
  if(!model)throw TypeError('A model name is required for knowledge extraction');
  if(!['free','paid','unknown'].includes(costClass))throw TypeError('Invalid knowledge extractor cost class');
- const endpoint=baseUrl.replace(/\\/+$/,'')+'/chat/completions';
+ const endpoint=baseUrl.replace(/\/+$/,'')+'/chat/completions';
  return{provider:'openai-compatible',model,costClass,async extract({observations}={}){
   if(!Array.isArray(observations)||observations.length>40)throw RangeError('Knowledge extraction batch must contain at most 40 observations');
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeoutMs);
@@ -32,7 +32,7 @@ export function createOpenAICompatibleKnowledgeExtractor({baseUrl='https://api.o
    if(!response.ok)throw Error('Knowledge extraction HTTP '+response.status);
    const payload=await response.json(),content=payload.choices?.[0]?.message?.content;
    if(typeof content!=='string')throw Error('Knowledge extraction response content is missing');
-   const parsed=JSON.parse(content.trim().replace(/^\u0060\u0060\u0060(?:json)?\\s*/i,'').replace(/\\s*\u0060\u0060\u0060$/,''));
+   const parsed=JSON.parse(content.trim().replace(/^\u0060\u0060\u0060(?:json)?\s*/i,'').replace(/\s*\u0060\u0060\u0060$/,''));
    if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw Error('Knowledge extraction response must be a JSON object');
    return parsed;
   }finally{clearTimeout(timer);}
