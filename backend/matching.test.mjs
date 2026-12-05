@@ -27,3 +27,15 @@ test('synergy discoveries rank ahead of single-interest matches',()=>{
  ],{interests:['photography','cycling']},[]);
  assert.equal(rows[0].candidate.id,'cross');
 });
+
+
+test('one incidental word does not satisfy a multi-word interest',()=>{
+ const r=matchCandidate({title:'Photography exhibition',body:'A general art event'}, {interests:['photography cycling']},[]);
+ assert.equal(r.accepted,false);
+ assert.equal(r.synergy.detected,false);
+});
+test('multi-word interest requires at least half its terms',()=>{
+ const r=matchCandidate({title:'Photography workshop for cycling events'}, {interests:['photography cycling']},[]);
+ assert.equal(r.accepted,true);
+ assert.equal(r.synergy.detected,false);
+});
