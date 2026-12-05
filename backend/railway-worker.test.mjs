@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {overlap,canonicalUrl} from './railway-worker.mjs';
+import {overlap,canonicalUrl,isMeaningfulInterest} from './railway-worker.mjs';
 
 test('overlap requires evidence from the actual interest terms',()=>{
  assert.equal(overlap('photography','Photography workshop for beginners').coverage,1);
@@ -12,3 +12,10 @@ test('canonical URLs remove tracking parameters and fragments',()=>{
  assert.equal(canonicalUrl('https://EXAMPLE.com/event?utm_source=x&id=7#top'),'https://example.com/event?id=7');
 });
 test('invalid URLs are rejected',()=>assert.equal(canonicalUrl('not a url'),null));
+
+test('generic news labels are not treated as search interests',()=>{
+ assert.equal(isMeaningfulInterest('Новости'),false);
+ assert.equal(isMeaningfulInterest('news updates'),false);
+ assert.equal(isMeaningfulInterest('велосипеды'),true);
+ assert.equal(isMeaningfulInterest('походы и горы'),true);
+});
