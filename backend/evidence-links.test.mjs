@@ -31,7 +31,7 @@ test('an evidence-backed graph relation can link observations with no lexical ov
    {id:'need',name:'Cooling access',knowledgeEvidenceObservationIds:['d']},
    {id:'tech',name:'Thermal storage',knowledgeEvidenceObservationIds:['s']}
   ],
-  relationships:[{id:'r1',fromEntityId:'need',toEntityId:'tech',type:'may_address',confidence:.88,evidenceObservationIds:[]}]
+  relationships:[{id:'r1',fromEntityId:'need',toEntityId:'tech',type:'may_address',confidence:.88,evidenceObservationIds:['d']]
  };
  const link=linkObservationEvidence(demand,supply,graph);
  assert.equal(link.linked,true);
@@ -48,4 +48,14 @@ test('candidate generator refuses unlinked demand and supply even if categories 
  ];
  const candidates=generateOpportunityCandidates({signals});
  assert.equal(candidates.some(x=>x.kind==='supply_demand_match'),false);
+});
+
+test('graph edges without source evidence cannot link observations',()=>{
+ const left={id:'left',title:'Unrelated orbital debris',body:'A new observation'};
+ const right={id:'right',title:'Unrelated collision protocol',body:'A new technology'};
+ const graph={entities:[
+  {id:'a',name:'Orbital debris',knowledgeEvidenceObservationIds:['left']},
+  {id:'b',name:'Collision protocol',knowledgeEvidenceObservationIds:['right']}
+ ],relationships:[{id:'unsupported',fromEntityId:'a',toEntityId:'b',type:'may_enable',confidence:.99,evidenceObservationIds:[]}]};
+ assert.equal(linkObservationEvidence(left,right,graph).linked,false);
 });
