@@ -1,0 +1,24 @@
+# Commercial opportunity ranking
+
+## Stage 6: rank by commercial potential, not attention
+
+The ranking layer orders opportunities using evidence quality, independent supporting
+publishers, demand proof, delivery feasibility, novelty, timing/lifecycle momentum,
+commercial readiness, explicit market-scale evidence, contradictions, barriers and
+overall risk.
+
+Direct paid pilots, signed contracts, revenue, pricing, customer interviews, waitlists,
+working prototypes and deployment evidence influence commercial readiness or
+feasibility only when those fields are present in the source observations. Market size
+is read only from explicit monetary fields (TAM/SAM/SOM, market spend, addressable
+revenue) or explicit buyer/customer counts. If neither exists, market scale is
+reported as unknown and given a neutral placeholder rather than fabricated.
+
+Views, likes, shares, impressions, raw mention counts and other popularity metrics
+are intentionally excluded from the formula. Popularity can help discovery, but it
+does not prove that a buyer has a costly problem or will pay to solve it.
+
+Each result carries a deterministic rank score, confidence coverage, tier
+(`priority`, `investigate`, `watch`), component breakdown, market-scale evidence,
+commercial-proof counts and an authored rationale. Ties use confidence and stable
+IDs, so repeated runs do not reshuffle equal candidates randomly.
