@@ -74,8 +74,9 @@
     event.preventDefault();
     try {
       const base = $('#api-base').value.trim().replace(/\/$/, '');
-      if (!/^https?:\/\//i.test(base)) throw new Error('Укажи полный адрес API с https:// или http://');
-      state.apiBase = base; state.token = $('#api-token').value.trim();
+      let parsedBase; try { parsedBase = new URL(base); } catch { throw new Error('Адрес API недействителен.'); }
+      if (parsedBase.origin !== location.origin) throw new Error('API должен работать на том же домене, что и NEXUS.');
+      state.apiBase = location.origin; state.token = $('#api-token').value.trim();
       sessionStorage.setItem('nexus.accessToken', state.token);
       await load();
     } catch (error) { setConnected(false); setMessage(error.message, true); }

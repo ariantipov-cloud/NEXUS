@@ -69,3 +69,11 @@ Migration 009 stores tenant-scoped opportunity snapshots and feedback. The authe
 - The client supports authenticated context/profile editing, discovery and opportunity feeds, manual search, and explicit feedback. Access tokens are kept in session storage only and never written into the repository or service-worker cache.
 - The service worker caches only static shell assets and bypasses API responses. The static server uses a strict asset allowlist, same-origin Content Security Policy, and no-store behavior for the HTML shell.
 - The PWA is a development-branch demo client. It requires the new Node API and a valid user JWT; it is not available from the currently deployed legacy Search API until a controlled API rollout.
+
+
+## Worker-to-opportunity evidence path
+- The Worker continues writing its legacy per-user demo discoveries, and when migration 001's shared nexus_observations table exists it also upserts normalized public evidence into that shared corpus.
+- The shared record retains canonical URL, provider/source identity, publication time, publisher domain, normalized text tags and inferred broad domains. This gives the authenticated discovery pipeline evidence that the Worker previously stored only in the legacy table.
+- Schema detection is deliberately fail-safe: on databases where the new observation schema has not been applied, the Worker continues its legacy run and reports that core ingestion is unavailable rather than crashing. A controlled API/DB rollout is still required before the new discovery client can use this path in production.
+- Russian and English retrieval tokens now receive deterministic light stemming for case, number and common suffix variants. It improves lexical recall but does not replace semantic validation; the bridge fallback still requires evidence from both interests.
+- Opportunity hypotheses now expose recurring motifs, observation count, independent publisher count and source-linked evidence. The CI integration smoke exercises Worker ingestion through PostgreSQL, DiscoveryService, opportunity persistence and feedback.

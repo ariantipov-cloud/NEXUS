@@ -7,6 +7,8 @@ import {normalizeObservation,normalizeEntity,normalizeRelationship} from './info
 import {createPostgresRepositories} from './postgres-repositories.mjs';
 import {saveCoreObservation} from './railway-worker.mjs';
 import {createOpportunityEngine} from './opportunity-engine.mjs';
+import {createDiscoveryService} from './discovery-service.mjs';
+import {createProfile} from './profile-model.mjs';
 
 const {Pool}=pg;
 const databaseUrl=process.env.DATABASE_URL;
@@ -33,6 +35,16 @@ try{
  const workerOpportunities=await createOpportunityEngine().discover({signals:workerSignals.filter(x=>workerFixtures.some(f=>f.url===x.url)),profile:{privacy:{allowProfileLearning:true}},now:workerNow});
  assert.ok(workerOpportunities.items.some(x=>x.kind==='temporal_constellation'),'Worker evidence must reach the opportunity engine');
  assert.ok(workerOpportunities.items.some(x=>x.evidence.length>=3),'Opportunity must retain multi-source evidence');
+ const repositories=createPostgresRepositories(pool);
+ await repositories.profiles.upsert('ci-worker-user',createProfile({userId:'ci-worker-user',language:'en',interests:['hotel'],privacy:{allowProfileLearning:true}}));
+ const discovery=createDiscoveryService(repositories);
+ const feed=await discovery.discover('ci-worker-user',{limit:50,opportunityLimit:20});
+ assert.ok(feed.items.length>0,'Authenticated discovery must expose Worker observations');
+ const savedOpportunity=feed.opportunities.find(x=>x.evidence.length>=3);
+ assert.ok(savedOpportunity,'DiscoveryService must promote Worker observations into a multi-source opportunity');
+ const opportunityFeedback=await discovery.recordOpportunityFeedback('ci-worker-user',{opportunityId:savedOpportunity.id,type:'useful'});
+ assert.ok(opportunityFeedback.id,'Opportunity feedback must be persisted for the authenticated user');
+
 
  const knowledge=createPostgresKnowledgeRepository(pool);
  const observation=normalizeObservation({provider:'ci',url:'https://example.test/graph-evidence',title:'Acme funds Quantum Research Lab',body:'Acme funds Quantum Research Lab to develop advanced materials.'});
