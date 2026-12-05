@@ -9,7 +9,7 @@ const norm=s=>String(s??'').normalize('NFKC').toLocaleLowerCase().trim();
 const tokenSet=s=>new Set(normalizedTokens(s).filter(t=>!STOP.has(t)&&!GENERIC.has(t)&&t.length>=4));
 const jaccard=(a,b)=>{if(!a.size||!b.size)return 0;let n=0;for(const x of a)if(b.has(x))n++;return n/(a.size+b.size-n||1);};
 const dateOf=s=>{const v=s.publishedAt??s.published_at??s.observedAt??s.createdAt;const n=typeof v==='number'?(v<1e12?v*1000:v):Date.parse(v??'');return Number.isFinite(n)?n:null;};
-const publisherOf=s=>{const explicit=s.publisherDomain??s.sourceDomain??s.domain;try{if(explicit)return new URL(String(explicit).includes('://')?String(explicit):'https://'+explicit).hostname.toLowerCase().replace(/^www\./,'');const raw=s.canonicalUrl??s.url??s.provenance?.url;if(raw)return new URL(raw).hostname.toLowerCase().replace(/^www\./,'');}catch{}return norm(s.provider??s.source??s.sourceType??'unknown');};
+const publisherOf=s=>{const explicit=s.publisherDomain??s.sourceDomain;if(explicit){try{return new URL(String(explicit).includes('://')?String(explicit):'https://'+explicit).hostname.toLowerCase().replace(/^www\./,'');}catch{}}const raw=s.canonicalUrl??s.url??s.provenance?.url;if(raw){try{return new URL(raw).hostname.toLowerCase().replace(/^www\./,'');}catch{}}return norm(s.provider??s.source??s.sourceType??'unknown');};
 const entityNames=s=>uniq((s.entities??[]).map(x=>norm(typeof x==='string'?x:x?.name)).filter(x=>x.length>1));
 const macroDomain=d=>({tourism:'human',healthcare:'human',education:'human',sports:'human',outdoors:'human',software:'digital',media:'digital',finance:'commerce',logistics:'commerce',energy:'industrial',agriculture:'industrial',manufacturing:'industrial'})[d]??'other';
 function relationScore(a,b,entityIdsA,entityIdsB,relationIndex){
