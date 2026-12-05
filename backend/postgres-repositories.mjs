@@ -3,7 +3,11 @@ const one = r => r.rows[0] ?? null;
 const parse = v => typeof v === 'string' ? JSON.parse(v) : (v ?? []);
 const profileFrom = r => r && ({userId:r.user_id,language:r.language,timezone:r.timezone,location:r.location,interests:parse(r.interests),exclusions:parse(r.exclusions),preferredSources:parse(r.preferred_sources),privacy:parse(r.privacy),createdAt:r.created_at,updatedAt:r.updated_at});
 const intentionFrom = r => r && ({id:r.id,userId:r.user_id,title:r.title,description:r.description,keywords:parse(r.keywords),category:r.category,location:r.location,status:r.status,priority:r.priority,expiresAt:r.expires_at,createdAt:r.created_at,updatedAt:r.updated_at});
-const opportunityFrom = r => r && ({id:r.id,userId:r.user_id,fingerprint:r.fingerprint,title:r.title,status:r.status,score:Number(r.score),confidence:Number(r.confidence),risk:Number(r.risk),kind:r.kind,subtype:r.subtype,dimensions:parse(r.dimensions),hypothesis:parse(r.hypothesis),evidence:parse(r.evidence),domains:parse(r.domains),nextActions:parse(r.next_actions),firstSeen:r.first_seen,lastSeen:r.last_seen,expiresAt:r.expires_at});
+const opportunityFrom = r => {
+ if(!r)return null;
+ const dimensions=parse(r.dimensions),hypothesis=parse(r.hypothesis),evidence=parse(r.evidence),thesis=hypothesis.commercialThesis??null;
+ return {id:r.id,userId:r.user_id,fingerprint:r.fingerprint,title:r.title,status:r.status,score:Number(r.score),confidence:Number(r.confidence),risk:Number(r.risk),kind:r.kind,subtype:r.subtype,dimensions,hypothesis,evidence,domains:parse(r.domains),nextActions:parse(r.next_actions),rankScore:Number(dimensions.rankScore??r.score),rankTier:dimensions.rankTier??'watch',rankConfidence:Number(dimensions.rankConfidence??0),rankBreakdown:dimensions.rankBreakdown??null,thesis,evidenceAssessment:thesis?.evidenceAssessment??null,explanations:hypothesis.explanations??[],firstSeen:r.first_seen,lastSeen:r.last_seen,expiresAt:r.expires_at};
+};
 export function createPostgresRepositories(db){
  if(!db || typeof db.query!=='function') throw new TypeError('A PostgreSQL query client is required');
  const profiles={
