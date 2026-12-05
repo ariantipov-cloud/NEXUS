@@ -18,7 +18,7 @@ export function discoverCrossDomainBridges(signals=[],knowledgeGraph={}){
  const entities=new Map(list(knowledgeGraph.entities).map(x=>[String(x.id),x]));
  for(const relation of list(knowledgeGraph.relationships)){
   const from=entities.get(String(relation.fromEntityId)),to=entities.get(String(relation.toEntityId));if(!from||!to)continue;
-  const fromIds=list(from.evidenceObservationIds),toIds=list(to.evidenceObservationIds);
+  const fromIds=[...list(from.evidenceObservationIds),...list(from.knowledgeEvidenceObservationIds)],toIds=[...list(to.evidenceObservationIds),...list(to.knowledgeEvidenceObservationIds)];
   const left=fromIds.map(id=>signalById.get(String(id))).filter(Boolean),right=toIds.map(id=>signalById.get(String(id))).filter(Boolean);
   if(!left.length||!right.length)continue;
   const leftDomains=unique(left.flatMap(domainsOf)),rightDomains=unique(right.flatMap(domainsOf));
