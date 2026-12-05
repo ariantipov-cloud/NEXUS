@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {detectOpportunityGaps} from './opportunity-gap-detector.mjs';
+import {detectOpportunityGaps,extractOpportunitySignals} from './opportunity-gap-detector.mjs';
 import {generateOpportunityCandidates} from './opportunity-candidate-generator.mjs';
 import {discoverCrossDomainBridges} from './cross-domain-discovery.mjs';
 import {createOpportunityEngine} from './opportunity-engine.mjs';
@@ -241,4 +241,12 @@ test('candidate generation carries semantically related contradictory evidence i
  const result=validateOpportunity(candidate,{signals:rows,now});
  assert.equal(result.status,'invalidated');
  assert.equal(result.evidenceAssessment.contradictingSourceCount,2);
+});
+
+test('explicitly contradictory reports cannot be reclassified as fresh demand or supply',()=>{
+ const negative={id:'negative-signal',title:'Product failed and there is no demand for the discontinued API',evidencePolarity:'contradicting',demandSignals:['unmet_need'],supplySignals:['technology']};
+ const extracted=extractOpportunitySignals(negative);
+ assert.equal(extracted.contradicting,true);
+ assert.equal(extracted.demand.length,0);
+ assert.equal(extracted.supply.length,0);
 });
