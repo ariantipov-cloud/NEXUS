@@ -126,8 +126,8 @@ test('batch judge telemetry distinguishes the six AI budget from full lexical fa
  assert.equal(stats.judgeCandidatesAccepted,accepted.length);
 });
 
-test('lexical fallback accepts a concrete semantic bridge without requiring literal copies of both interests',()=>{
- const rows=[{title:'Горный веломаршрут Нячанг',snippet:'Маршрут для велосипедистов по горной местности',url:'https://example.test/route'}];
+test('lexical fallback accepts direct evidence for both interests without domain aliases',()=>{
+ const rows=[{title:'Велосипеды и горы Нячанг',snippet:'Велосипеды и горы в одном маршруте',url:'https://example.test/route'}];
  const accepted=lexicalFallback('Велосипеды','Горы Нячанг',rows);
  assert.equal(accepted.length,1);
  assert.equal(accepted[0].bridgeMode,'lexical_fallback');
