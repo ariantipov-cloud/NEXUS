@@ -34,7 +34,7 @@ export function rankOpportunity(opportunity,{signals=[],now=Date.now()}={}){
  const feasibilityProof=clamp((assessment.feasibility?.proofCount??dims.feasibilityProofCount??0)/3);
  const demandStrength=clamp(.55*(dims.demand??0)+.45*demandProof);
  const feasibility=clamp(.65*(dims.feasibility??0)+.35*feasibilityProof);
- const novelty=clamp(.5*(dims.signalNovelty??0)+.3*(dims.crossDomain??0)+.2*(opportunity.subtype==='multi_source_intersection'?1:0));
+ const novelty=clamp(.5*(dims.signalNovelty??0)+.3*(dims.crossDomain??0)+.2*(opportunity.candidateVariants?.includes('cross_domain:multi_source_intersection')?1:0));
  const timing=clamp(.65*(dims.timing??0)+.35*(dims.signalAcceleration??0));
  const lifecycle=opportunity.lifecycle?.state??'unknown';
  const lifecycleMomentum=['nascent','emerging','accelerating','revived'].includes(lifecycle)?1:['maturing','mature'].includes(lifecycle)?.65:['declining','dormant'].includes(lifecycle)?.2:.5;
