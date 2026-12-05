@@ -62,3 +62,10 @@ Trend intelligence is an upstream signal source rather than the final product ou
 Validation scores demand (20%), gap (15%), feasibility (15%), timing (15%), cross-domain fit (10%), monetization potential (10%) and evidence quality (15%), while separately exposing source support, evidence coverage, contradiction count, competitive pressure and risk. Timing combines observation freshness with temporal trend/forecast signals from the Temporal Intelligence layer. Each opportunity receives a lifecycle state (detected, emerging, validated, actionable, developing, expired, invalidated) and concrete next validation actions. This scoring is heuristic, not proof of market demand, causality, market size or profitability.
 
 Migration 009 stores tenant-scoped opportunity snapshots and feedback. The authenticated discovery API returns opportunities alongside signal discoveries, exposes tenant-scoped lifecycle history at GET /api/v1/opportunities, and accepts feedback at POST /api/v1/opportunities/{id}/feedback. Personal opportunity preference learning is disabled when profile learning consent is off. Source independence remains approximated by provider identity; syndicated publishers can still inflate apparent corroboration. This development-branch implementation is not a production rollout.
+
+
+## Web demo client
+- A dependency-free responsive PWA shell lives in `backend/public` and is served by the Node API on the same origin.
+- The client supports authenticated context/profile editing, discovery and opportunity feeds, manual search, and explicit feedback. Access tokens are kept in session storage only and never written into the repository or service-worker cache.
+- The service worker caches only static shell assets and bypasses API responses. The static server uses a strict asset allowlist, same-origin Content Security Policy, and no-store behavior for the HTML shell.
+- The PWA is a development-branch demo client. It requires the new Node API and a valid user JWT; it is not available from the currently deployed legacy Search API until a controlled API rollout.

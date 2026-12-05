@@ -1,11 +1,18 @@
 import {createServer} from 'node:http';
 import {timingSafeEqual} from 'node:crypto';
+import {readFile} from 'node:fs/promises';
+import {dirname,resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import pg from 'pg';
 import {createNexusProviderStack} from './provider-stack.mjs';
 import {createTelegramProvider} from './providers.mjs';
 import {createNexusProductionServer} from './server-app.mjs';
 
 const {Pool}=pg;
+const PUBLIC_DIR=resolve(dirname(fileURLToPath(import.meta.url)),'public');
+const STATIC_ASSETS=new Map([['/','index.html'],['/index.html','index.html'],['/app.js','app.js'],['/styles.css','styles.css'],['/manifest.webmanifest','manifest.webmanifest'],['/sw.js','sw.js']]);
+const STATIC_TYPES={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.webmanifest':'application/manifest+json','.json':'application/json'};
+async function staticAsset(pathname){const name=STATIC_ASSETS.get(pathname);if(!name)return null;try{const body=await readFile(resolve(PUBLIC_DIR,name));return{name,body};}catch{return null;}}
 const json=(status,body)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store'}});
 function tokenMatches(expected,provided){
  if(!expected||!provided)return false;
@@ -28,6 +35,12 @@ export function createNexusHttpServer({api,providerRuntime,internalToken,logger=
  const server=createServer(async(req,res)=>{
   try{
    const host=req.headers.host??'localhost',url=new URL(req.url??'/',`http://${host}`);
+   if((req.method==='GET'||req.method==='HEAD')&&STATIC_ASSETS.has(url.pathname)){
+    const asset=await staticAsset(url.pathname);if(!asset){res.writeHead(404,{'content-type':'text/plain; charset=utf-8'});res.end('Not found');return;}
+    const ext=asset.name.slice(asset.name.lastIndexOf('.'));
+    res.writeHead(200,{'content-type':STATIC_TYPES[ext]??'application/octet-stream','cache-control':asset.name==='index.html'||asset.name==='sw.js'?'no-cache':'public, max-age=3600','x-content-type-options':'nosniff','referrer-policy':'strict-origin-when-cross-origin','content-security-policy':\"default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data: https:; manifest-src 'self'; base-uri 'none'; frame-ancestors 'none'\"});
+    res.end(req.method==='HEAD'?undefined:asset.body);return;
+   }
    if(req.method==='GET'&&url.pathname==='/health'){
     res.writeHead(200,{'content-type':'application/json; charset=utf-8','cache-control':'no-store'});
     res.end(JSON.stringify({ok:true,service:'NEXUS Search API v2'}));return;

@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#10151d">
+  <meta name="description" content="NEXUS — персональная система обнаружения возможностей">
+  <title>NEXUS — возможности</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="NEXUS, главная"><span class="brand-mark">N</span><span>NEXUS</span></a>
+      <div class="topbar-meta"><span class="pulse"></span><span id="connection-state">Не подключено</span></div>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div>
+          <p class="eyebrow">PERSONAL INTELLIGENCE</p>
+          <h1>Возможности,<br><span>которые легко пропустить.</span></h1>
+          <p class="hero-copy">NEXUS связывает интересы, события и слабые сигналы. Не поток ссылок, а объяснимые гипотезы с источниками и следующим шагом.</p>
+        </div>
+        <div class="hero-orbit" aria-hidden="true"><div class="orbit orbit-a"></div><div class="orbit orbit-b"></div><div class="orbit-core">N</div><i class="orbit-dot dot-a"></i><i class="orbit-dot dot-b"></i><i class="orbit-dot dot-c"></i></div>
+      </section>
+
+      <section class="panel connection-panel" aria-labelledby="connection-title">
+        <div class="panel-heading"><div><p class="eyebrow">ПОДКЛЮЧЕНИЕ</p><h2 id="connection-title">Рабочее пространство</h2></div><span class="pill muted" id="auth-pill">Требуется вход</span></div>
+        <form id="connection-form" class="connection-form">
+          <label>Адрес API<input id="api-base" type="url" autocomplete="url" spellcheck="false"></label>
+          <label>Токен доступа<input id="api-token" type="password" autocomplete="off" placeholder="Вставь JWT пользователя"></label>
+          <button class="button primary" type="submit">Подключиться</button>
+        </form>
+        <p class="hint">Токен хранится только в текущей сессии браузера. Используй адрес Node API, а не старого Search API.</p>
+        <p class="notice" id="connection-message" role="status" aria-live="polite">Для загрузки персональных данных нужен действующий токен пользователя.</p>
+      </section>
+
+      <section class="dashboard-grid">
+        <aside class="sidebar">
+          <section class="panel profile-panel">
+            <div class="panel-heading"><div><p class="eyebrow">КОНТЕКСТ</p><h2>Мой профиль</h2></div><span class="tiny-icon">◎</span></div>
+            <form id="profile-form" class="stack-form">
+              <label>Интересы<textarea id="interests" rows="3" placeholder="Велосипеды&#10;Технологии&#10;Предпринимательство"></textarea></label>
+              <label>Исключения<textarea id="exclusions" rows="2" placeholder="Темы, которые не показывать"></textarea></label>
+              <label>Язык<select id="language"><option value="ru">Русский</option><option value="en">English</option></select></label>
+              <label>Город<input id="city" type="text" placeholder="Например, Нячанг"></label>
+              <label class="check-row"><input id="use-location" type="checkbox"><span>Использовать город в поиске</span></label>
+              <label class="check-row"><input id="learn-profile" type="checkbox" checked><span>Учиться на моих оценках</span></label>
+              <button class="button secondary full" type="submit">Сохранить контекст</button>
+            </form>
+          </section>
+          <section class="panel quick-search">
+            <p class="eyebrow">ИССЛЕДОВАНИЕ</p>
+            <h2>Задать направление</h2>
+            <form id="search-form">
+              <label class="visually-hidden" for="search-query">Поисковый запрос</label>
+              <textarea id="search-query" rows="3" placeholder="Например: возможности заработка на стыке туризма и видеоконтента"></textarea>
+              <button class="button primary full" type="submit">Найти связи <span aria-hidden="true">↗</span></button>
+            </form>
+            <p class="hint">Поиск дополняет персональную ленту, но не подменяет её.</p>
+          </section>
+        </aside>
+
+        <section class="main-column">
+          <div class="section-title">
+            <div><p class="eyebrow">DISCOVERY FEED</p><h2>Твоя картина возможностей</h2></div>
+            <button id="refresh-button" class="button ghost" type="button" disabled>Обновить ↻</button>
+          </div>
+          <nav class="tabs" aria-label="Разделы ленты">
+            <button class="tab active" type="button" data-tab="opportunities">Возможности <span id="opportunity-count">0</span></button>
+            <button class="tab" type="button" data-tab="discoveries">Находки <span id="discovery-count">0</span></button>
+            <button class="tab" type="button" data-tab="search">Результаты поиска</button>
+          </nav>
+          <div id="feed-status" class="feed-status" role="status" aria-live="polite">Подключись, чтобы загрузить персональную ленту.</div>
+          <section id="opportunities-view" class="feed-view active" aria-label="Возможности"><div id="opportunities-list" class="card-list"></div></section>
+          <section id="discoveries-view" class="feed-view" aria-label="Находки" hidden><div id="discoveries-list" class="card-list"></div></section>
+          <section id="search-view" class="feed-view" aria-label="Результаты поиска" hidden><div id="search-results" class="card-list"></div></section>
+          <details class="diagnostics panel">
+            <summary>Диагностика качества</summary>
+            <pre id="diagnostics-output">Данные появятся после подключения.</pre>
+          </details>
+        </section>
+      </section>
+    </main>
+    <footer><span>NEXUS / INTELLIGENCE INTEGRATION</span><span>Источники важнее догадок.</span></footer>
+  </div>
+</body>
+</html>

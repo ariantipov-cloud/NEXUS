@@ -1,0 +1,11 @@
+{
+  "name": "NEXUS — обнаружение возможностей",
+  "short_name": "NEXUS",
+  "description": "Персональная система обнаружения возможностей",
+  "lang": "ru",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0b1017",
+  "theme_color": "#10151d"
+}

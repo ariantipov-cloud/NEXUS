@@ -33,3 +33,21 @@ test('MTProto adapter uses the existing internal connector contract',async()=>{
  assert.equal(rows[0].provider,'telegram');
  assert.equal(rows[0].url,'https://t.me/example/1');
 });
+
+
+test('serves the investor-ready PWA shell with restrictive same-origin security headers',async()=>{
+ const server=createNexusHttpServer({api:{handle:async()=>new Response('api')},providerRuntime:{discover:async()=>({results:[]})},internalToken:'secret',logger:{error(){}}});
+ const address=await new Promise(resolve=>server.listen(0,'127.0.0.1',()=>resolve(server.address())));
+ try{
+  const response=await fetch('http://127.0.0.1:'+address.port+'/');
+  const html=await response.text();
+  assert.equal(response.status,200);
+  assert.match(html,/NEXUS/);
+  assert.match(response.headers.get('content-security-policy'),/default-src 'self'/);
+  const js=await fetch('http://127.0.0.1:'+address.port+'/app.js');
+  assert.equal(js.status,200);
+  assert.match(await js.text(),/api\/v1\/discover/);
+  const traversal=await fetch('http://127.0.0.1:'+address.port+'/..%2Fserver.mjs');
+  assert.equal(traversal.status,404);
+ }finally{await new Promise(resolve=>server.close(resolve));}
+});
