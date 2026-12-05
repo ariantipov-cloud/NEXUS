@@ -2,7 +2,7 @@ const clamp=(n,a=0,b=1)=>Math.max(a,Math.min(b,Number.isFinite(n)?n:a));
 const unique=v=>[...new Set(v.filter(Boolean))];
 const date=v=>{const n=typeof v==='number'?(v<1e12?v*1000:v):Date.parse(v??'');return Number.isFinite(n)?n:null;};
 function publisherIdentity(row){
- const explicit=row.publisherDomain??row.sourceDomain??row.domain;
+ const explicit=row.publisherDomain??row.sourceDomain;
  if(explicit){try{return new URL(String(explicit).includes('://')?String(explicit):'https://'+String(explicit)).hostname.toLowerCase().replace(/^www\./,'');}catch{}}
  const raw=row.canonicalUrl??row.url??row.provenance?.url;
  if(raw){try{const u=new URL(raw);if(['http:','https:'].includes(u.protocol))return u.hostname.toLowerCase().replace(/^www\./,'');}catch{}}
@@ -84,7 +84,7 @@ export function validateOpportunity(candidate,{signals=[],now=Date.now()}={}){
  if(!rows.some(x=>x.pricing||x.willingnessToPay||x.revenue))actions.push('Test willingness to pay before estimating market size.');
  if(!actions.length)actions.push('Run a small pilot with a clearly defined target audience and success metric.');
  const hypothesis=makeHypothesis(candidate,rows);
- return {...candidate,title:domainsTitle(candidate.domains),hypothesis,dimensions,score:Number(score.toFixed(4)),confidence:Number(confidence.toFixed(4)),risk:Number(risk.toFixed(4)),status,validated,actionable,validation:{independentSources:sources,positiveEvidenceCount:positive,contradictoryEvidenceCount:negative,competitiveEvidenceCount:competitiveRows.length+(candidate.competitiveEvidence?.length??0),limitations:['Heuristic evidence scoring; not proof of demand, causality, market size, or profitability.','Source independence is approximated from provider identity and may overcount related publishers.']},nextActions:actions,evidence:rows.map(x=>({id:x.id,title:x.title??null,source:x.source??x.provider??x.sourceType??'unknown',url:x.url??null,publishedAt:x.publishedAt??x.published_at??null}))};
+ return {...candidate,title:domainsTitle(candidate.domains),hypothesis,dimensions,score:Number(score.toFixed(4)),confidence:Number(confidence.toFixed(4)),risk:Number(risk.toFixed(4)),status,validated,actionable,validation:{independentSources:sources,positiveEvidenceCount:positive,contradictoryEvidenceCount:negative,competitiveEvidenceCount:competitiveRows.length+(candidate.competitiveEvidence?.length??0),limitations:['Heuristic evidence scoring; not proof of demand, causality, market size, or profitability.','Source independence is approximated from publisher domain or URL host; missing publisher metadata can still overcount syndication.']},nextActions:actions,evidence:rows.map(x=>({id:x.id,title:x.title??null,source:x.source??x.provider??x.sourceType??'unknown',url:x.url??null,publishedAt:x.publishedAt??x.published_at??null}))};
 }
 export function learnOpportunityPreferences(events=[],{priorStrength=10,maxEvents=500}={}){
  const weights={useful:1,save:1.2,validated:1.5,actionable:1.7,not_relevant:-1,already_seen:-.5,dismiss:-.7,invalidated:-1.5},totals=new Map();
