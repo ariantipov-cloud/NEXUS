@@ -1,6 +1,13 @@
 const clamp=(n,a=0,b=1)=>Math.max(a,Math.min(b,Number.isFinite(n)?n:a));
 const unique=v=>[...new Set(v.filter(Boolean))];
 const date=v=>{const n=typeof v==='number'?(v<1e12?v*1000:v):Date.parse(v??'');return Number.isFinite(n)?n:null;};
+function publisherIdentity(row){
+ const explicit=row.publisherDomain??row.sourceDomain??row.domain;
+ if(explicit){try{return new URL(String(explicit).includes('://')?String(explicit):'https://'+String(explicit)).hostname.toLowerCase().replace(/^www\\./,'');}catch{}}
+ const raw=row.canonicalUrl??row.url??row.provenance?.url;
+ if(raw){try{const u=new URL(raw);if(['http:','https:'].includes(u.protocol))return u.hostname.toLowerCase().replace(/^www\\./,'');}catch{}}
+ return String(row.provider??row.source??row.sourceType??'unknown').toLowerCase();
+}
 const NEGATIVE=/(failed|shut down|closed|cancelled|no demand|unprofitable|discontinued|опроверг|закрыл|закрыт|отмен|не востреб|убыт|провал|нет спроса)/iu;
 const POSITIVE=/(growth|demand|shortage|waitlist|revenue|funding|launch|adoption|need|спрос|рост|дефицит|выручк|инвестиц|запуск|внедрен|нужд)/iu;
 const COMPETITION=/(competitor|alternative|existing solution|incumbent|already offered|market leader|конкурент|альтернатив|уже есть решение|существующ.*решен)/iu;
@@ -14,7 +21,7 @@ function makeHypothesis(candidate,signals){
 function domainsTitle(domains=[]){return domains.length?domains.slice(0,3).join(' × ')+' opportunity':'Emerging opportunity hypothesis';}
 export function validateOpportunity(candidate,{signals=[],now=Date.now()}={}){
  const byId=new Map(signals.map(x=>[String(x.id),x])),rows=(candidate.signalIds??[]).map(id=>byId.get(String(id))).filter(Boolean);
- const sources=unique(rows.map(x=>String(x.source??x.provider??x.sourceType??'unknown').toLowerCase()).filter(x=>x!=='unknown'));
+ const sources=unique(rows.map(publisherIdentity).filter(x=>x!=='unknown'));
  const evidenceIds=unique((candidate.evidence??[]).map(x=>x.id).concat(rows.map(x=>x.id)));
  const positive=rows.filter(x=>POSITIVE.test([x.title,x.summary,x.body,x.description].join(' '))).length;
  const negative=rows.filter(x=>NEGATIVE.test([x.title,x.summary,x.body,x.description].join(' '))).length;
