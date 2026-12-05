@@ -192,3 +192,13 @@ test('one supporting publisher plus neutral mentions cannot be validated as corr
  assert.equal(result.evidenceAssessment.supportingSourceCount,1);
  assert.equal(result.validated,false);
 });
+
+test('opportunity engine exposes commercial ranking tiers and score breakdown',async()=>{
+ const out=await createOpportunityEngine().discover({signals:[demand,supply],now});
+ assert.ok(out.items.length);
+ assert.ok(out.items.every(x=>Number.isFinite(x.rankScore)&&x.rankScore>=0&&x.rankScore<=1));
+ assert.ok(out.items.every(x=>['priority','investigate','watch'].includes(x.rankTier)));
+ assert.ok(out.items.every(x=>x.rankBreakdown.popularityMetricsUsed===false));
+ assert.equal(out.diagnostics.rankTiers.priority+out.diagnostics.rankTiers.investigate+out.diagnostics.rankTiers.watch,out.diagnostics.opportunities);
+ assert.equal(out.diagnostics.topRankScore,out.items[0].rankScore);
+});
