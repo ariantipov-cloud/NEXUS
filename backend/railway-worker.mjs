@@ -60,7 +60,7 @@ async function run(){
   if(!ENABLED){await client.query("UPDATE nexus_worker_runs SET status='disabled',finished_at=NOW(),details=$2 WHERE id=$1",[runId,JSON.stringify({reason:'NEXUS_WORKER_ENABLED is not true'})]);console.log('NEXUS_WORKER disabled by configuration');return;}
   if(!DATABASE_URL||!API_URL||!INTERNAL_TOKEN)throw new Error('missing_required_configuration');
   const users=await client.query('SELECT id FROM nexus_demo_users ORDER BY created_at DESC LIMIT $1',[MAX_USERS]);
-  let userCount=0,interestCount=0,skippedInterests=0,individualQueries=0,synergyQueries=0,bridgePlans=0,bridgeJudged=0,bridgeAccepted=0,bridgeAcceptedGroq=0,bridgeAcceptedFallback=0,saved=0,errors=[],pairDiagnostics=[];
+  let userCount=0,interestCount=0,skippedInterests=0,individualQueries=0,individualResults=0,synergyQueries=0,synergyResults=0,bridgePlans=0,bridgeJudged=0,bridgeAccepted=0,bridgeAcceptedGroq=0,bridgeAcceptedFallback=0,saved=0,errors=[],pairDiagnostics=[];
   for(const user of users.rows){
    const interests=await client.query('SELECT id,topic FROM nexus_demo_interests WHERE user_id=$1 ORDER BY id LIMIT $2',[user.id,MAX_INTERESTS]);
    if(!interests.rows.length)continue;
@@ -71,7 +71,7 @@ async function run(){
    for(const interest of activeInterests){
     interestCount++;
     try{
-     const results=await search(interest.topic);individualQueries++;interestResults.set(interest.id,results);
+     const results=await search(interest.topic);individualQueries++;individualResults+=results.length;interestResults.set(interest.id,results);
      for(const item of results){
       const url=canonicalUrl(item.url);if(!url)continue;
       const text=[item.title,item.snippet,item.body].filter(Boolean).join(' ');
@@ -95,7 +95,7 @@ async function run(){
     const leftRows=interestResults.get(left.id)??[],rightRows=interestResults.get(right.id)??[];
     const synergyQuery=buildSynergyQuery(left.topic,right.topic);
     let synergyRows=[];
-    if(synergyQuery){try{synergyRows=await search(synergyQuery);synergyQueries++;}catch(error){errors.push({userId:user.id,synergy:[left.topic,right.topic],error:String(error).slice(0,180)});}}
+    if(synergyQuery){synergyQueries++;try{synergyRows=await search(synergyQuery);synergyResults+=synergyRows.length;}catch(error){errors.push({userId:user.id,synergy:[left.topic,right.topic],error:String(error).slice(0,180)});}}
     const candidates=selectPairCandidates(leftRows,rightRows,2,synergyRows);
     bridgeJudged+=candidates.length;
     pairDiagnostics.push({pair:[left.topic,right.topic],mode:'dedicated_cross_interest_query',query:synergyQuery,candidateSources:{left:leftRows.length,right:rightRows.length,synergy:synergyRows.length},uniqueCandidates:candidates.length,judged:candidates.length});
@@ -111,7 +111,7 @@ async function run(){
     saved++;
    }
   }
-  const details={users:userCount,interests:interestCount,skippedInterests,individualQueries,synergyQueries,bridgePlans,bridgeJudged,bridgeAccepted,bridgeAcceptedGroq,bridgeAcceptedFallback,bridgeStats:bridgeDiscovery.getStats(),pairDiagnostics:pairDiagnostics.slice(0,MAX_PAIRS),saved,errors:errors.slice(0,30)};
+  const details={users:userCount,interests:interestCount,skippedInterests,individualQueries,individualResults,synergyQueries,synergyResults,bridgePlans,bridgeJudged,bridgeAccepted,bridgeAcceptedGroq,bridgeAcceptedFallback,bridgeStats:bridgeDiscovery.getStats(),pairDiagnostics:pairDiagnostics.slice(0,MAX_PAIRS),saved,errors:errors.slice(0,30)};
   await client.query("UPDATE nexus_worker_runs SET status=$2,finished_at=NOW(),details=$3 WHERE id=$1",[runId,errors.length?'partial':'success',JSON.stringify(details)]);
   console.log('NEXUS_WORKER completed '+JSON.stringify(details));
  }catch(error){
