@@ -1,36 +1,41 @@
 # NEXUS engineering status — 2026-12-05
 
-## Repository
+## Product direction
+The first demonstrable MVP must work on a free-first baseline. Paid search, advanced OpenAI models, image generation, paid libraries, and premium cloud services are optional boosters for quality, speed, coverage, uptime, and scale. They are never required for the core user journey and must never be called silently.
+
+## Current branch
 - Private repository: `ariantipov-cloud/NEXUS`.
-- GitHub connector installation active; push permission verified.
-- Working branch: `engineering/verified-baseline`.
-- Backend CI workflow added on the working branch: syntax check, regression tests, and synthetic benchmark on pushes and pull requests.
+- Active work branch: `engineering/verified-baseline`.
+- Core architecture and provider contract updated to formalize free baseline plus optional paid boosters.
+- GitHub Actions workflow checks backend syntax/tests/benchmark and attempts an Android debug build.
 
-## Verified local workspace
-The consolidated local workspace at `/mnt/data/NEXUS_WORKSPACE` contains the complete v30 engineering baseline, including backend API/auth, persistence, worker, SQL migrations, Android client scaffold, documentation, and tests.
-
-Executed locally with Node.js 22:
-- `npm test`: **122 passed, 0 failed**.
+## Verified local workspace (Node.js 22)
+- `npm test`: 122 passed, 0 failed.
 - `npm run check`: passed.
-- `npm run benchmark`: 4 synthetic fixtures, precision 1.0 / recall 1.0 on that fixture set only.
+- `npm run benchmark`: 4 synthetic fixtures, precision 1.0 / recall 1.0 on those fixtures only. This is not live-web relevance evidence.
 
-The benchmark is synthetic regression coverage, not live-web relevance evidence. Android Gradle build has not yet been verified.
+## Work committed on the branch
+- Search planning, provider adapters, matching, AI fallback and regression tests.
+- Authenticated API handler plus HS256 and JWKS token verifiers.
+- PostgreSQL repositories, rate limiter, server composition, and additive SQL migrations.
+- CI workflow and updated architecture/provider contracts.
 
-## GitHub import status
-The GitHub repository currently contains a **partial import** of the consolidated workspace. Persistence/auth/API/worker modules, migrations, Android scaffold, and their tests still need to be reconciled and imported. GitHub Actions has now passed on a clean checkout of the currently committed partial backend: syntax check, regression tests, and synthetic benchmark. This does not validate the files that have not yet been imported.
+## Verification limits
+- GitHub Actions passed after the backend API/auth/database modules and migrations were added. The later Android CI job and per-file syntax-check refinement have not yet been observed to pass.
+- GitHub currently contains a partial import of the consolidated workspace; full original worker, persistence, Android source, and tests still need exact reconciliation rather than reconstruction from memory.
+- Android Gradle build/device behavior is not yet verified.
+- SQL migrations have not been applied to any database. Migration 002 references existing demo tables and is not a general clean-install migration.
 
-## Production baseline and restrictions
-- Railway Search API source was not recovered in lossless form.
-- A previous Railway source build failed with a Bun parser error. Do not overwrite production from lossy extraction.
-- Railway has `TAVILY_API_KEY`, but production source wiring to Tavily is unverified.
+## Production blockers
+- Railway Search API source was not recovered in lossless form; a previous inline build failed with a Bun parser error. Do not overwrite production from lossy extraction.
+- Tavily secret exists in Railway, but production source wiring is unverified.
 - Worker endpoint and migrations are not deployed.
-- Production database backups/PITR are not configured. Do not apply migrations without a recovery plan.
+- Production database backups/PITR are not configured; no production migrations without a recovery plan.
 - No Railway upgrade or paid provider spend without explicit authorization.
 
-## Next engineering gates
-1. Reconcile and import the full verified workspace into GitHub.
-2. Run CI against the clean GitHub checkout and fix any differences.
-3. Recover trustworthy production Search API source without using lossy extraction.
-4. Build a manually labelled Russian/English live query corpus.
-5. Compare providers on Precision@5, Recall@K, freshness, location correctness, overlap, errors, p95 latency, and cost per relevant result.
-6. Only then prepare a reviewed staging integration and production rollout with rollback.
+## Next gates
+1. Import/reconcile the exact complete workspace from source archives; do not treat reconstructed files as source-of-truth.
+2. Observe the updated CI including Android build and fix actual failures.
+3. Validate the free-first end-to-end path with at least one source and a real labelled Russian/English query corpus.
+4. Recover trustworthy production Search API source and prepare staging with rollback.
+5. Only then plan a controlled pilot.
