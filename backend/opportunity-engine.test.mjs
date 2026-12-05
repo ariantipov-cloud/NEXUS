@@ -4,7 +4,7 @@ import {detectOpportunityGaps} from './opportunity-gap-detector.mjs';
 import {generateOpportunityCandidates} from './opportunity-candidate-generator.mjs';
 import {discoverCrossDomainBridges} from './cross-domain-discovery.mjs';
 import {createOpportunityEngine} from './opportunity-engine.mjs';
-import {validateOpportunity,learnOpportunityPreferences} from './opportunity-validation.mjs';
+import {validateOpportunity,learnOpportunityPreferences,scoreOpportunityWithLearning} from './opportunity-validation.mjs';
 const now=Date.parse('2026-12-05T12:00:00Z');
 const signal=(id,provider,days,fields)=>({id,provider,publishedAt:new Date(now-days*86400000).toISOString(),url:'https://'+provider+'.test/'+id,...fields});
 const demand=signal('demand-1','customer-forum',2,{title:'Small travel agencies need affordable multilingual customer support',summary:'Manual repetitive work and expensive customer support create a clear problem.',domains:['tourism'],demandSignals:['unmet_need','cost_pressure']});
@@ -201,4 +201,15 @@ test('opportunity engine exposes commercial ranking tiers and score breakdown',a
  assert.ok(out.items.every(x=>x.rankBreakdown.popularityMetricsUsed===false));
  assert.equal(out.diagnostics.rankTiers.priority+out.diagnostics.rankTiers.investigate+out.diagnostics.rankTiers.watch,out.diagnostics.opportunities);
  assert.equal(out.diagnostics.topRankScore,out.items[0].rankScore);
+});
+
+test('opportunity feedback learns dimension preferences and applies them to matching candidates',()=>{
+ const opportunity={kind:'cross_domain',subtype:'multi_source_intersection',domains:['tourism','software'],score:.6,dimensions:{demand:.8,evidence:.8,feasibility:.4,timing:.4,crossDomain:.8},thesis:{buyer:{value:'hotel operators'}}};
+ const positive=learnOpportunityPreferences([{type:'useful',features:['reason:evidence','reason:demand']}]);
+ const negative=learnOpportunityPreferences([{type:'not_relevant',features:['reason:evidence','reason:demand']}]);
+ const high=scoreOpportunityWithLearning(opportunity,positive),low=scoreOpportunityWithLearning(opportunity,negative);
+ assert.ok(high.score>opportunity.score);
+ assert.ok(low.score<opportunity.score);
+ assert.ok(high.learning.matchedFeatures.includes('reason:evidence'));
+ assert.ok(high.learning.adjustment>0);
 });
