@@ -19,8 +19,14 @@ count, and a conservative geometric-mean confidence. Cycles are prevented, maxim
 depth is bounded to five, and the result is labeled as an association rather than
 causation.
 
-This module is intentionally storage-agnostic. The existing tenant-scoped entity
-graph remains the persisted source of truth; this stage adds a deterministic,
-testable composition layer without prematurely changing production schemas.
-Persistence of additional edge layers and API exposure are separate integration
-work and must not be represented as complete by this stage.
+Relationship metadata is persisted in the tenant-scoped PostgreSQL knowledge graph.
+Migration `011_knowledge_relationship_metadata.sql` adds direction, temporal validity,
+source domains, and claim status to existing evidence-backed relationships. The
+repository normalizes, writes, and hydrates these fields while retaining the existing
+composite tenant keys and per-observation evidence links.
+
+The six-layer composition engine remains storage-agnostic: event, need, capability,
+and opportunity nodes can be composed from persisted domain records without forcing
+those concepts into a premature database redesign. The next integration step is to
+connect this composition layer to discovery ranking and expose bounded graph paths
+through the authenticated API.
