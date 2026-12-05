@@ -21,6 +21,10 @@ The first demonstrable MVP must work on a free-first baseline. Paid search, adva
 - CI workflow and updated architecture/provider contracts.
 
 ## Latest repository verification
+- Commit `508c90b`: added a ready OpenAI-compatible structured knowledge-extraction adapter with request timeout, server-side auth header, JSON parsing, and unknown-cost default. CI run 103 passed.
+- Commit `3e5b65b`: budget reservations are no longer released when a paid provider has already returned successfully but ledger settlement fails. This prevents a bookkeeping outage from silently freeing budget after a vendor charge. Regression coverage added for paid search, AI, and extraction. CI run 98 passed.
+
+## Latest repository verification
 - Commit `3e5b65b`: budget reservations are no longer released when a paid provider has already returned successfully but ledger settlement fails. This prevents a bookkeeping outage from silently freeing budget after a vendor charge. Regression coverage added for paid search, AI, and extraction. GitHub Actions run 98 passed.
 
 ## Latest repository verification
