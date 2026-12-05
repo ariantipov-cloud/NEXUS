@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery} from './railway-worker.mjs';
+import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,saveCoreObservation} from './railway-worker.mjs';
 
 test('overlap requires evidence from the actual interest terms',()=>{
  assert.equal(overlap('photography','Photography workshop for beginners').coverage,1);
@@ -55,4 +55,21 @@ test('pair candidate selection marks dedicated retrieval separately from single-
  );
  assert.equal(selected.find(x=>x.url==='https://c.test/1').queryOrigin,'cross_interest');
  assert.equal(selected.find(x=>x.url==='https://a.test/1').queryOrigin,'single_interest');
+});
+
+test('worker overlap matches Russian inflections after deterministic normalization',()=>{
+ assert.equal(overlap('велосипеды экскурсии','велосипедными экскурсиями на рассвете').coverage,1);
+});
+test('core observation ingest stores normalized public evidence and inferred domains',async()=>{
+ let captured=null;
+ const client={query:async(sql,params)=>{captured={sql,params};return{rows:[{id:'observation-uuid'}]};}};
+ const id=await saveCoreObservation(client,{url:'https://www.example.test/hotel?utm_source=x',title:'Small hotels need multilingual guest support automation',snippet:'New API enables lower-cost support',provider:'test-provider',publishedAt:'20261205120000'});
+ assert.equal(id,'observation-uuid');
+ assert.match(captured.sql,/INSERT INTO nexus_observations/);
+ assert.equal(captured.params[0],'https://example.test/hotel');
+ const metadata=JSON.parse(captured.params[6]);
+ assert.ok(metadata.domains.includes('tourism'));
+ assert.ok(metadata.domains.includes('software'));
+ assert.equal(metadata.publisherDomain,'example.test');
+ assert.equal(captured.params[5],'2026-12-05T12:00:00.000Z');
 });
