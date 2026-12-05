@@ -4,6 +4,8 @@
 - `createBraveProvider({apiKey})` creates a Brave web-search adapter.
 - `createTavilyProvider({apiKey})` creates a Tavily search adapter using Bearer authentication.
 - `createTelegramProvider(searchFn)` wraps the existing MTProto search integration.
+- `createGitHubProvider()` searches public GitHub issues without credentials.
+- `createHackerNewsProvider()` searches public Hacker News stories through Algolia.
 - `searchProviders()` fans out bounded query variants, forwards temporal/category/location/language/source constraints, isolates provider errors, and deduplicates canonical URLs.
 
 ## Important: not yet production-wired
@@ -26,3 +28,10 @@ Never commit secret values. Paid providers must be explicitly enabled and guarde
 - The demo flag also enables Tavily by default when the key is present. No payment method or pay-as-you-go should be enabled for the demo key.
 - The adapter enforces `maxQueriesPerRun=1` so query expansion does not multiply Tavily calls. The monthly account credit limit remains enforced by Tavily; monitor its dashboard and disable the flag when the demo allowance is exhausted.
 - Do not enable this flag on the production worker until the legacy API migration and request-volume guard are verified.
+
+
+## Free public discovery sources
+- GitHub public issue search and Hacker News story search are registered as free web-search adapters and enabled by default in the new provider control plane.
+- Both adapters are capped at one query per incoming discovery request to reduce pressure on unauthenticated public endpoints. They return source URLs and text evidence; ranking and personal-interest matching remain downstream responsibilities.
+- These adapters are implemented in the new Node API provider stack. They are not active in the legacy production Bun Search API until the controlled API migration is completed.
+- Do not use unauthorized Reddit scraping. Add Overpass/OSM only with bounded geographic queries, caching, and endpoint throttling; public infrastructure is not an unlimited backend.
