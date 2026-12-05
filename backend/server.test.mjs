@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mapLegacySearchResults,createNexusHttpServer} from './server.mjs';
+import {mapLegacySearchResults,createNexusHttpServer,createTelegramProviderFromEnv} from './server.mjs';
 
 test('maps core results to the legacy worker response contract',()=>{
  const rows=mapLegacySearchResults({results:[
@@ -17,4 +17,19 @@ test('requires a verified internal token for legacy search route',async()=>{
   const response=await fetch('http://127.0.0.1:'+address.port+'/api/search?q=cycling');
   assert.equal(response.status,401);
  }finally{await new Promise(resolve=>server.close(resolve));}
+});
+
+test('MTProto adapter uses the existing internal connector contract',async()=>{
+ assert.equal(createTelegramProviderFromEnv({env:{}}),null);
+ let seen=null;
+ const provider=createTelegramProviderFromEnv({
+  env:{NEXUS_MTPROTO_URL:'https://mtproto.example.test',NEXUS_CONNECT_KEY:'connector-secret'},
+  fetchImpl:async(url,options)=>{seen={url:String(url),headers:options.headers};return new Response(JSON.stringify({ok:true,items:[{title:'Cycling club',url:'https://t.me/example/1',body:'Community rides'}]}),{status:200,headers:{'content-type':'application/json'}});}
+ });
+ assert.equal(provider.costClass,'free');
+ const rows=await provider.search('cycling club',{limit:7});
+ assert.equal(seen.url,'https://mtproto.example.test/api/search?q=cycling+club&limit=7');
+ assert.equal(seen.headers['x-nexus-connect-key'],'connector-secret');
+ assert.equal(rows[0].provider,'telegram');
+ assert.equal(rows[0].url,'https://t.me/example/1');
 });
