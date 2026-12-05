@@ -1,7 +1,7 @@
 import pg from 'pg';
 import {createBridgeDiscovery} from './bridge-discovery.mjs';
 import {normalizedTokens} from './text-normalization.mjs';
-import {interestCoverage} from './interest-semantics.mjs';
+import {interestCoverage,interestBridgeEvidence} from './interest-semantics.mjs';
 import {normalizeObservation} from './information-model.mjs';
 import {extractVerifiedKnowledge,createOpenAICompatibleKnowledgeExtractor} from './knowledge-extraction.mjs';
 import {createPostgresKnowledgeRepository} from './postgres-knowledge-repository.mjs';
@@ -45,7 +45,7 @@ export function selectPairCandidates(leftRows=[],rightRows=[],perSide=2,synergyR
  const isCross=row=>{
   if(!leftInterest||!rightInterest)return false;
   const text=[row.title,row.snippet,row.body].filter(Boolean).join(' ');
-  return interestCoverage(leftInterest,text).coverage>=1&&interestCoverage(rightInterest,text).coverage>=1;
+  return interestBridgeEvidence(leftInterest,rightInterest,text).matched;
  };
  const select=rows=>{const seen=new Set();return [...rows].sort((a,b)=>(Number(isCross(b))-Number(isCross(a)))||Number(b.relevance??0)-Number(a.relevance??0)).filter(row=>{const url=canonicalUrl(row.url??row.canonicalUrl);if(!url||seen.has(url))return false;seen.add(url);return true;}).slice(0,Math.max(1,perSide));};
  const merged=new Map();
@@ -57,7 +57,7 @@ export function hasCrossInterestEvidence(left,right,rows=[]){
  return rows.some(row=>{
   if(!canonicalUrl(row.url??row.canonicalUrl))return false;
   const text=[row.title,row.snippet,row.body].filter(Boolean).join(' ');
-  return overlap(left,text).coverage>=1&&overlap(right,text).coverage>=1;
+  return interestBridgeEvidence(left,right,text).matched;
  });
 }
 export function summarizeBridgeCandidate(item,groups=[]){
