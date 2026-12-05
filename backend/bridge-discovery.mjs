@@ -1,6 +1,7 @@
+import {normalizedTokens} from './text-normalization.mjs';
 const clamp=(n,min=0,max=1)=>Math.max(min,Math.min(max,Number(n)||0));
 const clean=s=>String(s??'').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim();
-const tokens=s=>new Set((String(s??'').normalize('NFKC').toLocaleLowerCase().match(/[\p{L}\p{N}]{3,}/gu)??[]));
+const tokens=s=>new Set(normalizedTokens(s));
 function lexicalFallback(a,b,candidates){
  const left=tokens(a),right=tokens(b);
  const score=(wanted,found)=>wanted.size?([...wanted].filter(term=>found.has(term)).length/wanted.size):0;

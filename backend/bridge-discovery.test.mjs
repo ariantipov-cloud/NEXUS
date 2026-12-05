@@ -100,3 +100,14 @@ test('batch judge round-robins pairs within the six-candidate evidence budget',a
  assert.deepEqual(submitted.map(x=>x.id),['0','1','2','3','4','5']);
  assert.deepEqual(submitted.map(x=>x.interestA),['photography','boxing','tea','photography','boxing','tea']);
 });
+
+test('Russian morphology allows cross-interest fallback without single-interest leakage',()=>{
+ const rows=[
+  {title:'Велосипедные экскурсии на рассвете',snippet:'Маршрут для велосипедистов по горам'},
+  {title:'Фотографы на рассвете',snippet:'Съёмка портретов'},
+  {title:'Велосипедный маршрут',snippet:'Поездки по городу'}
+ ];
+ const accepted=lexicalFallback('велосипеды','экскурсии',rows);
+ assert.equal(accepted.length,1);
+ assert.equal(accepted[0].title,rows[0].title);
+});
