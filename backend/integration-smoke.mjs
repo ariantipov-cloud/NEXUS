@@ -26,7 +26,7 @@ try{
  const workerSchema=await client.query("SELECT to_regclass('nexus_observations') AS table_name");
  assert.ok(workerSchema.rows[0]?.table_name,'Worker must create the shared observation table before ingestion');
  const migrations=(await readdir(new URL('./migrations/',import.meta.url))).filter(x=>x.endsWith('.sql')).sort();
- assert.equal(migrations.length,10,'all ten migrations must be present');
+ assert.equal(migrations.length,11,'all eleven migrations must be present');
  for(const file of migrations)await client.query(await readFile(new URL('./migrations/'+file,import.meta.url),'utf8'));
  const workerNow=Date.now();
  const workerFixtures=[
@@ -56,13 +56,13 @@ try{
  const knowledge=createPostgresKnowledgeRepository(pool);
  const observation=normalizeObservation({provider:'ci',url:'https://example.test/graph-evidence',title:'Acme funds Quantum Research Lab',body:'Acme funds Quantum Research Lab to develop advanced materials.'});
  const acme=normalizeEntity({type:'company',name:'Acme'}),lab=normalizeEntity({type:'organization',name:'Quantum Research Lab'});
- const relation=normalizeRelationship({fromEntityId:acme.id,toEntityId:lab.id,type:'funded',evidenceObservationIds:[observation.id],confidence:.91,extractedBy:'integration-smoke'});
+ const relation=normalizeRelationship({fromEntityId:acme.id,toEntityId:lab.id,type:'funded',evidenceObservationIds:[observation.id],confidence:.91,extractedBy:'integration-smoke',direction:'undirected',validFrom:'2026-12-01T00:00:00Z',validTo:'2026-12-31T00:00:00Z',sourceDomains:['example.test'],claimStatus:'attributed_claim'});
  await knowledge.persistGraph('ci-knowledge-user',{observations:[observation],entities:[{...acme,evidenceObservationIds:[observation.id]},{...lab,evidenceObservationIds:[observation.id]}],relationships:[relation]});
  const legacy=await pool.query('SELECT id FROM nexus_observations WHERE canonical_url=$1',[observation.provenance.canonicalUrl]);
  const graph=await knowledge.listGraph('ci-knowledge-user');
  assert.equal(graph.entities.length,2);
  assert.ok(graph.entities.every(entity=>entity.evidenceObservationIds.includes(legacy.rows[0].id)));
- assert.equal(graph.relationships.length,1);
+ assert.equal(graph.relationships.length,1);assert.equal(graph.relationships[0].direction,'undirected');assert.equal(graph.relationships[0].claimStatus,'attributed_claim');assert.deepEqual(graph.relationships[0].sourceDomains,['example.test']);
  const opportunityRepo=createPostgresRepositories(pool).opportunities;
  const stored=await opportunityRepo.upsert('ci-opportunity-user',{fingerprint:'smoke-opportunity',title:'Smoke opportunity',status:'validated',score:.72,confidence:.8,risk:.2,kind:'market_gap',subtype:'demand_gap',dimensions:{demand:.8},hypothesis:{statement:'Test only'},evidence:[{id:legacy.rows[0].id}],domains:['tourism'],nextActions:['Interview customers']});
  assert.ok(stored.id);
