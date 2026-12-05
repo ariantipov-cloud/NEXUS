@@ -57,8 +57,8 @@ test('opportunity engine produces evidence-backed hypothesis and concrete action
 });
 
 test('opportunity preference learner is bounded and opt-out can be enforced by caller',()=>{
- const model=learnOpportunityPreferences([{type:'useful',features:['market_gap','tourism']},{type:'not_relevant',features:['market_gap']}]);
- assert.equal(model.eventsUsed,2);
+ const model=learnOpportunityPreferences([{type:'useful',features:['market_gap','tourism']},{type:'not_relevant',features:['market_gap']},{type:'not_relevant',features:['market_gap']}]);
+ assert.equal(model.eventsUsed,3);
  assert.ok(model.featureWeights.market_gap<.5);
  assert.equal(learnOpportunityPreferences(Array.from({length:600},()=>({type:'useful',features:['x']}))).eventsUsed,500);
 });
