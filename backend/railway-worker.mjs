@@ -49,7 +49,7 @@ async function run(){
   if(!ENABLED){await client.query("UPDATE nexus_worker_runs SET status='disabled',finished_at=NOW(),details=$2 WHERE id=$1",[runId,JSON.stringify({reason:'NEXUS_WORKER_ENABLED is not true'})]);console.log('NEXUS_WORKER disabled by configuration');return;}
   if(!DATABASE_URL||!API_URL||!INTERNAL_TOKEN)throw new Error('missing_required_configuration');
   const users=await client.query('SELECT id FROM nexus_demo_users ORDER BY created_at DESC LIMIT $1',[MAX_USERS]);
-  let userCount=0,interestCount=0,skippedInterests=0,individualQueries=0,synergyQueries=0,bridgePlans=0,bridgeJudged=0,bridgeAccepted=0,saved=0,errors=[];
+  let userCount=0,interestCount=0,skippedInterests=0,individualQueries=0,synergyQueries=0,bridgePlans=0,bridgeJudged=0,bridgeAccepted=0,bridgeAcceptedGroq=0,bridgeAcceptedFallback=0,saved=0,errors=[];
   for(const user of users.rows){
    const interests=await client.query('SELECT id,topic FROM nexus_demo_interests WHERE user_id=$1 ORDER BY id LIMIT $2',[user.id,MAX_INTERESTS]);
    if(!interests.rows.length)continue;
@@ -90,12 +90,14 @@ async function run(){
       const url=canonicalUrl(item.url);if(!url)continue;
       const reason='Bridge: '+plan.bridge+' | Evidence: '+item.bridgeReason+' | score='+Number(item.bridgeScore).toFixed(2);
       await saveDiscovery(client,{userId:user.id,url,title:String(item.title??''),snippet:(reason+'\n'+String(item.snippet??item.body??'')),provider:'synergy:'+String(item.provider??'web'),publishedAt:item.publishedAt});
-      bridgeAccepted++;saved++;
+      bridgeAccepted++;
+      if(item.bridgeMode==='groq')bridgeAcceptedGroq++;else bridgeAcceptedFallback++;
+      saved++;
      }
     }catch(error){errors.push({userId:user.id,pair:[left.topic,right.topic],error:String(error).slice(0,180)});}
    }
   }
-  const details={users:userCount,interests:interestCount,skippedInterests,individualQueries,synergyQueries,bridgePlans,bridgeJudged,bridgeAccepted,saved,errors:errors.slice(0,30)};
+  const details={users:userCount,interests:interestCount,skippedInterests,individualQueries,synergyQueries,bridgePlans,bridgeJudged,bridgeAccepted,bridgeAcceptedGroq,bridgeAcceptedFallback,bridgeStats:bridgeDiscovery.getStats(),saved,errors:errors.slice(0,30)};
   await client.query("UPDATE nexus_worker_runs SET status=$2,finished_at=NOW(),details=$3 WHERE id=$1",[runId,errors.length?'partial':'success',JSON.stringify(details)]);
   console.log('NEXUS_WORKER completed '+JSON.stringify(details));
  }catch(error){
