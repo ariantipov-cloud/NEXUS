@@ -48,3 +48,15 @@ test('ranking learner is bounded and ignores unsupported feedback labels',()=>{
  assert.equal(model.eventsUsed,1);
  assert.equal(model.featureWeights.cross_interest,.5);
 });
+
+test('near-identical syndicated copies do not count as independent corroboration',()=>{
+ const rows=[
+  item('a','original-wire',2,'Central bank announces emergency liquidity support for regional lenders'),
+  item('b','syndicated-copy',1,'Central bank announces emergency liquidity support for regional lenders'),
+  item('c','syndicated-copy-two',3,'Central bank announces emergency liquidity support for regional lenders')
+ ];
+ const result=analyzeTemporalSignals(rows,{now});
+ assert.equal(result.observedProviderCount,3);
+ assert.equal(result.independentSourceCount,1);
+ assert.equal(result.eligibleForEmergingTrend,false);
+});
