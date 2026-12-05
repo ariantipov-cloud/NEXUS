@@ -1,0 +1,30 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {detectSignalConstellations} from './signal-constellations.mjs';
+const now=Date.parse('2026-12-05T12:00:00Z');
+const row=(id,provider,days,title,domains)=>({id,provider,publishedAt:new Date(now-days*86400000).toISOString(),title,summary:title,domains,url:'https://'+provider+'.test/'+id});
+test('detects a multi-source, multi-day weak-signal constellation across domains',()=>{
+ const rows=[
+  row('a','tourism-wire',20,'Small hotels seek multilingual guest support automation',['tourism']),
+  row('b','software-wire',12,'New low-cost language automation API for hospitality',['software']),
+  row('c','travel-forum',5,'Hotels report rising demand for multilingual digital guest services',['tourism']),
+  row('d','startup-wire',2,'Hospitality platform launches multilingual support tools',['software'])
+ ];
+ const out=detectSignalConstellations(rows,{now});
+ assert.ok(out.length>0);
+ assert.ok(out[0].weakSignal.score>=.34);
+ assert.ok(out[0].domains.length>=2);
+ assert.ok(out[0].evidence.length>=3);
+});
+test('rejects syndicated repetition from one source',()=>{
+ const rows=[1,2,3,4].map(n=>row('x'+n,'single-wire',n,'Rare mineral supply alert update',['mining']));
+ assert.equal(detectSignalConstellations(rows,{now}).length,0);
+});
+test('rejects unrelated events that merely happen close in time',()=>{
+ const rows=[row('a','one',1,'Museum restoration project begins',['culture']),row('b','two',2,'Airline baggage policy changes',['aviation']),row('c','three',3,'Coastal weather station opens',['climate'])];
+ assert.equal(detectSignalConstellations(rows,{now}).length,0);
+});
+test('ignores future and stale observations',()=>{
+ const rows=[row('future','a',-5,'Quantum batteries research advances',['energy']),row('old','b',90,'Quantum batteries research expands',['energy'])];
+ assert.equal(detectSignalConstellations(rows,{now}).length,0);
+});
