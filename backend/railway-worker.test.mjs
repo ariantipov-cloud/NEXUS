@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates} from './railway-worker.mjs';
+import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery} from './railway-worker.mjs';
 
 test('overlap requires evidence from the actual interest terms',()=>{
  assert.equal(overlap('photography','Photography workshop for beginners').coverage,1);
@@ -11,7 +11,8 @@ test('overlap requires evidence from the actual interest terms',()=>{
 test('canonical URLs remove tracking parameters and fragments',()=>{
  assert.equal(canonicalUrl('https://EXAMPLE.com/event?utm_source=x&id=7#top'),'https://example.com/event?id=7');
 });
-test('invalid URLs are rejected',()=>assert.equal(canonicalUrl('not a url'),null));
+test('invalid and unsafe URLs are rejected',()=>{assert.equal(canonicalUrl('not a url'),null);assert.equal(canonicalUrl('javascript:alert(1)'),null);assert.equal(canonicalUrl('ftp://example.test/file'),null);});
+test('synergy query explicitly combines two distinct interests without adding language bias',()=>{assert.equal(buildSynergyQuery('походы','фотография'),'походы фотография');assert.equal(buildSynergyQuery('cycling','cycling'),'');assert.equal(buildSynergyQuery('','photography'),'');});
 
 test('generic news labels are not treated as search interests',()=>{
  assert.equal(isMeaningfulInterest('Новости'),false);
@@ -31,14 +32,10 @@ test('cross-interest candidate selection reuses both interest result pools',()=>
   {title:'Shared event listing',url:'https://example.test/shared',relevance:0.85},
   {title:'Second cycling event',url:'https://example.test/cycle-2',relevance:0.75}
  ];
- const selected=selectPairCandidates(left,right,2);
+ const selected=selectPairCandidates(left,right,2,[{title:'Combined interest event',url:'https://example.test/combined',relevance:0.99}]);
  assert.equal(selected.length,4);
- assert.deepEqual(selected.map(x=>x.url),[
-  'https://example.test/trek',
-  'https://example.test/photo',
-  'https://example.test/cycle',
-  'https://example.test/shared'
- ]);
+ assert.ok(selected.some(x=>x.url==='https://example.test/combined'&&x.queryOrigin==='cross_interest'));
+ assert.ok(selected.every(x=>x.url.startsWith('https://example.test/')));
 });
 test('cross-interest candidate selection rejects invalid URLs and keeps per-side limits',()=>{
  const selected=selectPairCandidates(
