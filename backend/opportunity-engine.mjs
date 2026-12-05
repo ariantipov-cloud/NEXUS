@@ -12,7 +12,7 @@ function excluded(candidate,profile){
  return exclusions.some(x=>hay.includes(x));
 }
 export function createOpportunityEngine({defaultLimit=10,minScore=.2}={}){
- return {async discover({signals=[],profile={},knowledgeGraph={},feedbackEvents=[],now=Date.now(),limit=defaultLimit}={}){
+ return {async discover({signals=[],profile={},knowledgeGraph={},feedbackEvents=[],previousLifecycleStates={},now=Date.now(),limit=defaultLimit}={}){
   const started=Date.now(),candidates=generateOpportunityCandidates({signals,knowledgeGraph});
   const model=profile?.privacy?.allowProfileLearning===false?null:learnOpportunityPreferences(feedbackEvents);
   const opportunities=[];
@@ -36,13 +36,15 @@ export function createOpportunityEngine({defaultLimit=10,minScore=.2}={}){
   for(const opportunity of opportunities){
    opportunity.causalHypotheses=(opportunity.signalIds??[]).flatMap(id=>causalBySignal.get(String(id))??[]).filter((edge,index,all)=>all.findIndex(x=>x.fromId===edge.fromId&&x.toId===edge.toId)===index).slice(0,8);
    opportunity.causalNetwork=summarizeCausalNetwork(opportunity.causalHypotheses);
-   opportunity.lifecycle=evaluateOpportunityLifecycle(opportunity,{signals,now});
+   opportunity.lifecycle=evaluateOpportunityLifecycle(opportunity,{signals,now,previousState:previousLifecycleStates[opportunity.fingerprint]??null});
+   opportunity.dimensions.lifecycle=opportunity.lifecycle;
    opportunity.dna=buildOpportunityDNA(opportunity);
    opportunity.explanations.push({code:'opportunity_dna',text:'Структурный профиль возможности сформирован для поиска аналогий между отраслями.',evidence:opportunity.signalIds??[]});
    if(opportunity.causalHypotheses.length)opportunity.explanations.push({code:'causal_hypotheses',text:'Найдены временные и текстовые связи; причинность не доказана.',evidence:opportunity.causalHypotheses.flatMap(x=>[x.fromId,x.toId])});
    opportunity.explanations.push({code:'opportunity_lifecycle',text:'Текущая стадия жизненного цикла: '+opportunity.lifecycle.state,evidence:opportunity.signalIds??[]});
   }
   const mutations=mutateOpportunities(opportunities,{signals,now,limit:Math.min(12,limit)});
+  for(const mutation of mutations){mutation.lifecycle=evaluateOpportunityLifecycle(mutation,{signals,now});mutation.dimensions.lifecycle=mutation.lifecycle;mutation.explanations=[{code:'opportunity_mutation',text:'Гипотеза получена комбинированием двух родительских возможностей; требуется отдельная проверка.',evidence:mutation.signalIds??[]}];}
   opportunities.push(...mutations);
   const dnaRelations=findSimilarOpportunityDNA(opportunities.filter(x=>x.kind!=='opportunity_mutation'),{minScore:.24,limit:40});
   const dnaById=new Map();
