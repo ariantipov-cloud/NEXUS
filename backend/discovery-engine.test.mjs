@@ -133,5 +133,6 @@ test('domain-specific synonyms are not fabricated by the discovery layer',async(
  const out=await engine.discover({profile:{interests:['рассветы','спорт']},candidates:[
   {id:'hockey',provider:'web',title:'Квантовые материалы и спектроскопия',body:'Исследование полупроводниковых свойств',url:'https://example.test/hockey'}
  ]});
- assert.equal(out.items.length,0);
+ assert.equal(out.items.length,1);
+ assert.equal(out.items[0].match.synergy,0);
 });
