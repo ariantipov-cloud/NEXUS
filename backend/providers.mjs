@@ -42,7 +42,7 @@ export function createBraveProvider({apiKey,fetchImpl=fetch,timeoutMs=9000,count
 }
 export function createTavilyProvider({apiKey,fetchImpl=fetch,timeoutMs=9000,searchDepth='basic'}={}){
  if(!apiKey)throw new Error('Tavily API key is required');
- return {name:'tavily',async search(query,{limit=10,topic='general',days=null}={}){
+ return {name:'tavily',maxQueriesPerRun:1,async search(query,{limit=10,topic='general',days=null}={}){
   const data=await requestJson(fetchImpl,'https://api.tavily.com/search',{method:'POST',headers:{'Content-Type':'application/json','Authorization':`Bearer ${apiKey}`},body:JSON.stringify({query,max_results:Math.min(20,Math.max(1,limit)),search_depth:searchDepth,topic,...(days?{days}:{}),include_answer:false,include_raw_content:false})},'tavily',timeoutMs);
   return (data.results??[]).map(r=>normalizeCandidate('tavily',{title:r.title,url:r.url,description:r.content,publishedAt:r.published_date??null}));
  }};
@@ -53,10 +53,10 @@ export function createTelegramProvider(searchFn){
  return {name:'telegram',async search(query,options={}){const rows=await searchFn(query,options);return (rows??[]).map(r=>normalizeCandidate('telegram',{...r,url:r.url??r.messageUrl??r.link,description:r.body??r.text??r.message,publishedAt:r.publishedAt??r.date,category:r.category,location:r.location}));}};
 }
 export async function searchProviders({plan,providers,limitPerVariant=8,timeoutMs=10000}){
- const tasks=[];
+ const tasks=[],providerCalls=new Map();
  for(const variant of plan.execution??[]){
-  const eligible=providers.filter(p=>plan.intent?.sourceScope!=='telegram'||p.name==='telegram');
-  for(const provider of eligible)tasks.push((async()=>{
+  const eligible=providers.filter(p=>(plan.intent?.sourceScope!=='telegram'||p.name==='telegram')&&(!Number.isSafeInteger(p.maxQueriesPerRun)||(providerCalls.get(p.name)??0)<p.maxQueriesPerRun));
+  for(const provider of eligible){providerCalls.set(provider.name,(providerCalls.get(provider.name)??0)+1);tasks.push((async()=>{
    let timer;
    try{
     const dateFilter=plan.intent?.dateFilter??'none';
@@ -68,7 +68,7 @@ export async function searchProviders({plan,providers,limitPerVariant=8,timeoutM
     return {provider:provider.name,query:variant.query,results};
    }catch(error){return {provider:provider.name,query:variant.query,results:[],error:{name:error.name,message:error.message,status:error.status??null}};}
    finally{if(timer)clearTimeout(timer);}
-  })());
+  })());}
  }
  const batches=await Promise.all(tasks);
  const seen=new Set(),results=[];
