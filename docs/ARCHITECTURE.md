@@ -45,3 +45,11 @@ The engine is deterministic and dependency-free. It does not fetch sources, infe
 
 ## Knowledge-graph bridge discovery
 Entity mentions now retain the observation IDs that support them. Migration `008_knowledge_entity_evidence.sql` stores those tenant-scoped links separately from entity identity. The knowledge repository exposes a bounded `listGraph` snapshot, and the discovery service passes that graph into the engine. The engine can therefore connect two otherwise unrelated observations when a validated relationship links entities mentioned by each observation. The resulting discovery carries the relationship type, confidence and evidence observation IDs. This is a candidate-generation signal, not proof that the underlying relationship is true; extraction still requires exact source quotes and confidence validation.
+
+
+## Temporal intelligence and adaptive ranking
+The discovery engine now builds an event timeline for each evidence cluster, measures independent source coverage and temporal spread, detects emerging topic terms across multiple dates, and estimates trend strength and a bounded 7/14/30-day significance horizon. These are transparent heuristics with explicit confidence and noise-risk fields, not causal claims or calibrated probabilities. Emerging-trend eligibility requires at least three dated observations, two independent providers, activity on multiple dates, sufficient trend strength, and noise risk below the configured ceiling.
+
+Weak signals contribute to a discovery only when corroboration and temporal structure support them. Repeated reports from one provider are penalized; future-dated observations are excluded from temporal scoring. The feed exposes the timeline, candidate emerging topics, forecast horizon, confidence, impact estimate and false-positive flags.
+
+Explicit user feedback is now read per tenant and used to learn smoothed per-user preferences for explanation features and source providers. The learner is bounded, conservative, and only runs when `privacy.allowProfileLearning` is enabled. The feedback history is not used to train a global model. When learning is disabled, the service does not read feedback for ranking. This remains a lightweight online preference model, not a neural model or a validated predictive system.
