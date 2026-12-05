@@ -86,7 +86,7 @@ async function run(){
       const results=await search(query);synergyQueries++;
       for(const item of results){const url=canonicalUrl(item.url);if(!url)continue;const previous=found.get(url);if(!previous||Number(item.relevance??0)>Number(previous.relevance??0))found.set(url,{...item,url});}
      }
-     const candidates=[...found.values()].slice(0,12);
+     const candidates=[...found.values()].sort((a,b)=>Number(b.relevance??0)-Number(a.relevance??0)).slice(0,4);
      bridgeJudged+=candidates.length;
      groups.push({id:String(index),interestA:left.topic,interestB:right.topic,bridge:plan?.bridge??'Intersection of two user interests',candidates});
     }catch(error){errors.push({userId:user.id,pair:[left.topic,right.topic],error:String(error).slice(0,180)});}
