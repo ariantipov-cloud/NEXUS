@@ -1,4 +1,5 @@
 import pg from 'pg';
+import {createBridgeDiscovery} from './bridge-discovery.mjs';
 
 const {Pool}=pg;
 const DATABASE_URL=process.env.DATABASE_URL;
@@ -8,7 +9,8 @@ const INTERNAL_TOKEN=process.env.NEXUS_INTERNAL_TOKEN;
 const ENABLED=process.env.NEXUS_WORKER_ENABLED==='true';
 const MAX_USERS=Number(process.env.NEXUS_WORKER_MAX_USERS??100);
 const MAX_INTERESTS=8;
-const MAX_PAIRS=6;
+const MAX_PAIRS=Number(process.env.NEXUS_WORKER_MAX_PAIRS??6);
+const bridgeDiscovery=createBridgeDiscovery({apiKey:process.env.GROQ_API_KEY??'',model:process.env.GROQ_MODEL??'openai/gpt-oss-20b'});
 const pool=new Pool({connectionString:DATABASE_URL,ssl:process.env.PGSSLMODE==='disable'?false:{rejectUnauthorized:false},max:2,connectionTimeoutMillis:10000,idleTimeoutMillis:10000});
 
 const tokens=value=>(String(value??'').normalize('NFKC').toLocaleLowerCase().match(/[\p{L}\p{N}]{3,}/gu)??[]);
@@ -45,7 +47,7 @@ async function run(){
   if(!ENABLED){await client.query("UPDATE nexus_worker_runs SET status='disabled',finished_at=NOW(),details=$2 WHERE id=$1",[runId,JSON.stringify({reason:'NEXUS_WORKER_ENABLED is not true'})]);console.log('NEXUS_WORKER disabled by configuration');return;}
   if(!DATABASE_URL||!API_URL||!INTERNAL_TOKEN)throw new Error('missing_required_configuration');
   const users=await client.query('SELECT id FROM nexus_demo_users ORDER BY created_at DESC LIMIT $1',[MAX_USERS]);
-  let userCount=0,interestCount=0,individualQueries=0,synergyQueries=0,saved=0,errors=[];
+  let userCount=0,interestCount=0,individualQueries=0,synergyQueries=0,bridgePlans=0,bridgeJudged=0,bridgeAccepted=0,saved=0,errors=[];
   for(const user of users.rows){
    const interests=await client.query('SELECT id,topic FROM nexus_demo_interests WHERE user_id=$1 ORDER BY id LIMIT $2',[user.id,MAX_INTERESTS]);
    if(!interests.rows.length)continue;
@@ -66,22 +68,30 @@ async function run(){
    }
    const pairs=[];
    for(let a=0;a<interests.rows.length;a++)for(let b=a+1;b<interests.rows.length;b++)pairs.push([interests.rows[a],interests.rows[b]]);
-   for(const [left,right] of pairs.slice(0,MAX_PAIRS)){
+   const pairOffset=pairs.length?((Math.max(0,Number(runId)-1)*MAX_PAIRS)%pairs.length):0;
+   const rotatedPairs=pairs.length?[...pairs.slice(pairOffset),...pairs.slice(0,pairOffset)]:[];
+   for(const [left,right] of rotatedPairs.slice(0,MAX_PAIRS)){
     try{
-     const results=await search(left.topic+' '+right.topic);synergyQueries++;
-     for(const item of results){
+     const plan=await bridgeDiscovery.generateQueries({interestA:left.topic,interestB:right.topic});
+     bridgePlans++;
+     const found=new Map();
+     for(const query of plan.queries.slice(0,2)){
+      const results=await search(query);synergyQueries++;
+      for(const item of results){const url=canonicalUrl(item.url);if(!url)continue;const previous=found.get(url);if(!previous||Number(item.relevance??0)>Number(previous.relevance??0))found.set(url,{...item,url});}
+     }
+     const candidates=[...found.values()].slice(0,20);
+     bridgeJudged+=candidates.length;
+     const verified=await bridgeDiscovery.judge({interestA:left.topic,interestB:right.topic,candidates});
+     for(const item of verified){
       const url=canonicalUrl(item.url);if(!url)continue;
-      const text=[item.title,item.snippet,item.body].filter(Boolean).join(' ');
-      const a=overlap(left.topic,text),b=overlap(right.topic,text);
-      if(a.coverage<0.5||b.coverage<0.5)continue;
-      const reason='Synergy: '+left.topic+' × '+right.topic+'; both interests have source evidence';
+      const reason='Bridge: '+plan.bridge+' | Evidence: '+item.bridgeReason+' | score='+Number(item.bridgeScore).toFixed(2);
       await saveDiscovery(client,{userId:user.id,url,title:String(item.title??''),snippet:(reason+'\n'+String(item.snippet??item.body??'')),provider:'synergy:'+String(item.provider??'web'),publishedAt:item.publishedAt});
-      saved++;
+      bridgeAccepted++;saved++;
      }
     }catch(error){errors.push({userId:user.id,pair:[left.topic,right.topic],error:String(error).slice(0,180)});}
    }
   }
-  const details={users:userCount,interests:interestCount,individualQueries,synergyQueries,saved,errors:errors.slice(0,30)};
+  const details={users:userCount,interests:interestCount,individualQueries,synergyQueries,bridgePlans,bridgeJudged,bridgeAccepted,saved,errors:errors.slice(0,30)};
   await client.query("UPDATE nexus_worker_runs SET status=$2,finished_at=NOW(),details=$3 WHERE id=$1",[runId,errors.length?'partial':'success',JSON.stringify(details)]);
   console.log('NEXUS_WORKER completed '+JSON.stringify(details));
  }catch(error){
