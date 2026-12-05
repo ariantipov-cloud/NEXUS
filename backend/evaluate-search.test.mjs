@@ -1,0 +1,31 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {evaluateSearchRun} from './evaluate-search.mjs';
+test('evaluation reports relevance, duplicates, freshness, location, latency and provider contribution',()=>{
+ const now=Date.parse('2026-12-05T12:00:00Z');
+ const report=evaluateSearchRun({queries:[{id:'q1',query:'cycling in Nha Trang',relevantUrls:['https://a.test/story','https://b.test/story'],location:'Nha Trang',freshnessDays:7,latencyMs:120,results:[
+  {url:'https://www.a.test/story?utm_source=x',provider:'brave',rank:1,publishedAt:'2026-12-04T12:00:00Z',location:'Nha Trang'},
+  {url:'https://b.test/story',provider:'telegram',rank:2,publishedAt:'2026-12-03T12:00:00Z',location:'Nha Trang'},
+  {url:'https://b.test/story?ref=copy',provider:'mirror',rank:3,publishedAt:'2026-11-01T12:00:00Z',location:'Hanoi'},
+  {url:'https://c.test/unrelated',provider:'brave',rank:4,publishedAt:'2026-12-04T12:00:00Z',location:'Nha Trang'}
+ ]}]},{now});
+ assert.equal(report.metrics.precisionAt5,.5);
+ assert.equal(report.metrics.recallAtK,1);
+ assert.equal(report.metrics.duplicateRate,.25);
+ assert.equal(report.metrics.freshnessCoverage,.75);
+ assert.equal(report.metrics.locationCorrectness,.75);
+ assert.equal(report.metrics.p50LatencyMs,120);
+ assert.deepEqual(report.providerUniqueRelevant,{brave:1,telegram:1});
+});
+test('empty corpus yields explicit null quality metrics instead of perfect scores',()=>{
+ const report=evaluateSearchRun({queries:[]});
+ assert.equal(report.queriesEvaluated,0);
+ assert.equal(report.metrics.precisionAt5,null);
+ assert.equal(report.metrics.recallAtK,null);
+ assert.equal(report.metrics.p95LatencyMs,null);
+});
+test('failed queries are counted and unsafe links do not count as attributed evidence',()=>{
+ const report=evaluateSearchRun({queries:[{id:'failed',status:'error',results:[{url:'javascript:alert(1)',provider:'unsafe'}]}]});
+ assert.equal(report.metrics.errorRate,1);
+ assert.equal(report.metrics.sourceAttributionCoverage,0);
+});

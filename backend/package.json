@@ -15,7 +15,8 @@
     "start:api": "node server.mjs",
     "integration:smoke": "node integration-smoke.mjs",
     "benchmark:temporal": "node temporal-benchmark.mjs",
-    "benchmark:opportunities": "node opportunity-benchmark.mjs"
+    "benchmark:opportunities": "node opportunity-benchmark.mjs",
+    "evaluate:search": "node evaluate-search.mjs"
   },
   "engines": {
     "node": ">=20"
