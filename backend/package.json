@@ -7,7 +7,7 @@
   "scripts": {
     "test": "node --test *.test.mjs",
     "test:worker": "node --test railway-worker.test.mjs bridge-discovery.test.mjs",
-    "check": "for f in *.mjs; do node --check \"$f\" || exit 1; done",
+    "check": "for f in *.mjs; do node --check \"$f\" || exit 1; done; node --check public/app.js; node --check public/sw.js",
     "benchmark": "node core-benchmark.mjs",
     "start:worker": "node railway-worker.mjs",
     "check:worker": "node --check railway-worker.mjs",
