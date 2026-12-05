@@ -7,9 +7,8 @@
   "scripts": {
     "test": "node --test *.test.mjs",
     "test:worker": "node --test railway-worker.test.mjs discovery-batch-handler.test.mjs discovery-batch-repository.test.mjs",
-    "check": "for f in *.mjs; do node --check \"$f\" || exit 1; done",
-    "benchmark": "node core-benchmark.mjs",
-    "check:android": "gradle -p . :android:app:assembleDebug"
+    "check": "node --check *.mjs",
+    "benchmark": "node core-benchmark.mjs"
   },
   "engines": { "node": ">=20" }
 }

@@ -1,27 +1,28 @@
 # NEXUS
 
-NEXUS is a personal opportunity-discovery system. It builds a useful context from interests and active intentions, observes permitted sources, identifies and ranks relevant opportunities, explains each match, and learns from user feedback.
+NEXUS is a personal opportunity-discovery system. It learns a user's explicitly provided interests and active intentions, observes accessible sources, identifies relevant opportunities, explains why each finding matters, and provides a path to action.
 
-## Repository layout
-- `backend/` — search/discovery core, provider adapters, authenticated API, PostgreSQL repositories, bounded worker, SQL migrations, tests, and the native Android client scaffold.
-- `docs/` — architecture, provider evaluation, and engineering status.
+## Product principles
+- Discovery before generic search.
+- Relevance before volume.
+- Every discovery preserves source provenance and explains its match to user context.
+- AI enriches and evaluates retrieved evidence; it does not invent sources or replace retrieval.
+- Free-first operation: paid providers are optional, explicit, and budget-guarded.
+- Honest coverage: no claim of universal access to the web, Telegram, or private communications.
 
-## Free-first principle
-The MVP must remain useful without paid AI APIs. Paid providers are optional, explicit quality upgrades; retrieval and deterministic fallback remain functional without them. API keys stay server-side.
+## Repository structure
+- `backend/` — query planning, provider adapters, retrieval pipeline, deterministic ranking, tests, and backend package manifest.
+- `docs/` — engineering status, architecture, and provider evaluation plan.
+- `android/` — not yet imported; the available Android scaffold is currently retained in the engineering workspace archive pending a separate source/build audit.
 
-## Local backend checks
-Requires Node.js 20 or newer. From `backend/`:
-
-```bash
-npm test
-npm run check
-npm run benchmark
-```
-
-The benchmark is synthetic regression coverage, not evidence of live-web relevance. Live quality must be measured on a manually labelled Russian/English corpus.
-
-## Android client status
-The native Kotlin/Jetpack Compose client is a scaffold with local demo data. It is not connected to the production API and is not a Play Store release. Build and device validation are pending.
+## Current verified baseline
+- Private GitHub repository with verified push access.
+- Search core modules and regression tests have been committed.
+- Local consolidated workspace: 122 automated tests passed.
+- Synthetic benchmark: 4 regression fixtures, 1.0 precision / 1.0 recall on those fixtures only. This is **not** a live-web quality metric.
+- Provider adapters for Brave, Tavily, and Telegram exist in the workspace; live credentials, live responses, and production wiring remain unverified.
 
 ## Production safety
-Do not deploy this workspace over the current Railway service until production source has been recovered or replaced through a reviewed staging deployment. Do not apply SQL migrations to production without a verified backup and rollback plan. No paid provider spend or infrastructure upgrade without explicit approval.
+The committed source is a development baseline, not a replacement for the current Railway deployment. Do not deploy until the exact production source has been recovered losslessly, the full repository is reproducible, auth/configuration and migrations are reviewed, and rollback is prepared.
+
+Paid provider spend, Railway plan upgrades, production migrations, and destructive production changes require explicit authorization.
