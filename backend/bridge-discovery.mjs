@@ -6,8 +6,8 @@ function lexicalFallback(a,b,candidates){
   const text=[candidate.title,candidate.snippet,candidate.body].filter(Boolean).join(' ');
   const left=interestCoverage(a,text),right=interestCoverage(b,text);
   return {...candidate,leftCoverage:left.coverage,rightCoverage:right.coverage,bridgeScore:clamp((left.coverage+right.coverage)/2),_bridgeMatched:{left:left.matchedTerms,right:right.matchedTerms}};
- }).filter(row=>row.leftCoverage>=0.5&&row.rightCoverage>=0.5)
-  .map(({_bridgeMatched,...row})=>({...row,bridgeMode:'lexical_fallback',bridgeReason:'Source contains normalized or synonymous evidence for both interests: '+_bridgeMatched.left.join(', ')+' / '+_bridgeMatched.right.join(', ')}));
+ }).filter(row=>row.leftCoverage>=1&&row.rightCoverage>=1)
+  .map(({_bridgeMatched,...row})=>({...row,bridgeMode:'lexical_fallback',bridgeReason:'Source fully covers both interests through normalized or synonymous evidence: '+_bridgeMatched.left.join(', ')+' / '+_bridgeMatched.right.join(', ')}));
 }
 export function createBridgeDiscovery({apiKey='',model='openai/gpt-oss-20b',fetchImpl=fetch,timeoutMs=12000}={}){
  const stats={queryGroqSuccess:0,queryFallback:0,queryDeterministicPlans:0,judgeGroqSuccess:0,judgeFallback:0,judgeNoCandidates:0,judgeCandidatesSubmitted:0,judgeCandidatesFallback:0,judgeCandidatesEvaluated:0,judgeCandidatesAccepted:0,queryFallbackReasons:[],judgeFallbackReasons:[]};

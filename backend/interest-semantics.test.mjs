@@ -12,7 +12,8 @@ test('mountain route aliases retain both mountain and bicycle constraints',()=>{
  assert.equal(interestCoverage('горы Нячанг','веломаршрут по побережью в Камрани').coverage,0);
 });
 test('sunrise excursion aliases connect morning tours to both interests',()=>{
- assert.equal(interestCoverage('рассветы','утренний тур').coverage,1);
+ assert.equal(interestCoverage('рассветы','рассветная экскурсия').coverage,1);
+ assert.equal(interestCoverage('рассветы','утренний хоккей').coverage,0);
  assert.equal(interestCoverage('экскурсии','утренний тур').coverage,1);
 });
 

@@ -28,7 +28,7 @@ export function buildSynergyQuery(left,right){
 const BRIDGE_QUERY_RULES=[
  {left:/(велосипед|cycling|bicycle|bike)/i,right:/(гор(?:ы|н)|mountain|hiking|trek)/i,ru:'горный веломаршрут',en:'mountain bike route'},
  {left:/(велосипед|cycling|bicycle|bike)/i,right:/(экскурс|тур|travel|tour)/i,ru:'велотур',en:'bike tour'},
- {left:/(рассвет|sunrise|dawn)/i,right:/(экскурс|тур|travel|tour)/i,ru:'утренний тур',en:'sunrise tour'},
+ {left:/(рассвет|sunrise|dawn)/i,right:/(экскурс|тур|travel|tour)/i,ru:'рассветная экскурсия',en:'sunrise tour'},
  {left:/(рассвет|sunrise|dawn)/i,right:/(гор(?:ы|н)|mountain|hiking)/i,ru:'рассвет в горах',en:'mountain sunrise'},
  {left:/(фото|photograph|camera)/i,right:/(велосипед|cycling|bike)/i,ru:'фотосъёмка велогонок',en:'cycling photography'},
  {left:/(фото|photograph|camera)/i,right:/(гор(?:ы|н)|mountain|hiking)/i,ru:'горный фототур',en:'mountain photo tour'},
@@ -48,7 +48,7 @@ export function selectPairCandidates(leftRows=[],rightRows=[],perSide=2,synergyR
  const isCross=row=>{
   if(!leftInterest||!rightInterest)return false;
   const text=[row.title,row.snippet,row.body].filter(Boolean).join(' ');
-  return interestCoverage(leftInterest,text).coverage>=0.5&&interestCoverage(rightInterest,text).coverage>=0.5;
+  return interestCoverage(leftInterest,text).coverage>=1&&interestCoverage(rightInterest,text).coverage>=1;
  };
  const select=rows=>{const seen=new Set();return [...rows].sort((a,b)=>(Number(isCross(b))-Number(isCross(a)))||Number(b.relevance??0)-Number(a.relevance??0)).filter(row=>{const url=canonicalUrl(row.url??row.canonicalUrl);if(!url||seen.has(url))return false;seen.add(url);return true;}).slice(0,Math.max(1,perSide));};
  const merged=new Map();
@@ -60,7 +60,7 @@ export function hasCrossInterestEvidence(left,right,rows=[]){
  return rows.some(row=>{
   if(!canonicalUrl(row.url??row.canonicalUrl))return false;
   const text=[row.title,row.snippet,row.body].filter(Boolean).join(' ');
-  return overlap(left,text).coverage>=0.5&&overlap(right,text).coverage>=0.5;
+  return overlap(left,text).coverage>=1&&overlap(right,text).coverage>=1;
  });
 }
 export function summarizeBridgeCandidate(item,groups=[]){

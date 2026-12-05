@@ -77,7 +77,7 @@ test('core observation ingest stores normalized public evidence and inferred dom
 test('deterministic bridge expansion uses one concise semantic query per known pair',()=>{
  assert.equal(buildBridgeExpansionQuery('Велосипеды','Горы Нячанг'),'горный веломаршрут Нячанг');
  assert.equal(buildBridgeExpansionQuery('Велосипеды','Экскурсии'),'велотур');
- assert.equal(buildBridgeExpansionQuery('Рассветы','Экскурсии'),'утренний тур');
+ assert.equal(buildBridgeExpansionQuery('Рассветы','Экскурсии'),'рассветная экскурсия');
  assert.equal(buildBridgeExpansionQuery('Горы Нячанг','Устюжна'),'Горы Нячанг Устюжна');
 });
 test('expanded cross-interest retrieval is skipped only when one result directly covers both interests',()=>{
@@ -98,7 +98,7 @@ test('expanded cross-interest retrieval is skipped only when one result directly
 test('semantic bridge queries stay concise and do not force every synonym into one query',()=>{
  assert.equal(buildBridgeExpansionQuery('Велосипеды','Горы Нячанг'),'горный веломаршрут Нячанг');
  assert.equal(buildBridgeExpansionQuery('Велосипеды','Экскурсии'),'велотур');
- assert.equal(buildBridgeExpansionQuery('Рассветы','Экскурсии'),'утренний тур');
+ assert.equal(buildBridgeExpansionQuery('Рассветы','Экскурсии'),'рассветная экскурсия');
  assert.equal(buildBridgeExpansionQuery('Горы Нячанг','Устюжна'),'Горы Нячанг Устюжна');
 });
 
@@ -123,4 +123,10 @@ test('pair candidate selection promotes a cross-interest result over higher-rank
  );
  assert.ok(selected.some(row=>row.url==='https://example.test/cross'));
  assert.equal(selected[0].url,'https://example.test/cross');
+});
+
+test('a location-only overlap cannot suppress semantic expansion for a multi-token interest',()=>{
+ assert.equal(hasCrossInterestEvidence('Горы Нячанг','Рассветы',[
+  {title:'Рассветы над Нячангом',url:'https://example.test/sunrise'}
+ ]),false);
 });

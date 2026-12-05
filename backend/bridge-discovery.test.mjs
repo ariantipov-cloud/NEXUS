@@ -132,3 +132,8 @@ test('lexical fallback accepts a concrete semantic bridge without requiring lite
  assert.equal(accepted.length,1);
  assert.equal(accepted[0].bridgeMode,'lexical_fallback');
 });
+
+test('lexical fallback rejects a location-only partial match for a compound interest',()=>{
+ const rows=[{title:'Рассветы над Нячангом',snippet:'Красивое утро у моря',url:'https://example.test/sunrise'}];
+ assert.equal(lexicalFallback('Горы Нячанг','Рассветы',rows).length,0);
+});
