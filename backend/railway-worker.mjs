@@ -41,7 +41,7 @@ export function buildBridgeExpansionQuery(left,right){
  const rule=BRIDGE_QUERY_RULES.find(x=>(x.left.test(a)&&x.right.test(b))||(x.left.test(b)&&x.right.test(a)));
  if(!rule)return core;
  const phrase=russian?rule.ru:rule.en;
- const place=russian?( /нячанг/i.test(pair)?'Нячанг':/устюжн/i.test(pair)?'Устюжна':'' ):(/nha\\s*trang/i.test(pair)?'Nha Trang':'');
+ const place=russian?( /нячанг/i.test(pair)?'Нячанг':/устюжн/i.test(pair)?'Устюжна':'' ):(pair.toLowerCase().includes('nha trang')?'Nha Trang':'');
  return [phrase,place].filter(Boolean).join(' ').slice(0,180);
 }
 export function selectPairCandidates(leftRows=[],rightRows=[],perSide=2,synergyRows=[]){

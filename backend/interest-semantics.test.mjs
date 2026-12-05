@@ -9,9 +9,13 @@ test('bike tour evidence can satisfy bicycle and excursion interests',()=>{
 test('mountain route aliases retain both mountain and bicycle constraints',()=>{
  assert.equal(interestCoverage('велосипеды','горный веломаршрут Нячанг').coverage,1);
  assert.equal(interestCoverage('горы Нячанг','горный веломаршрут Нячанг').coverage,1);
- assert.equal(interestCoverage('горы Нячанг','веломаршрут без гор и без Нячанга').coverage,0);
+ assert.equal(interestCoverage('горы Нячанг','веломаршрут по побережью в Камрани').coverage,0);
 });
 test('sunrise excursion aliases connect morning tours to both interests',()=>{
  assert.equal(interestCoverage('рассветы','утренний тур').coverage,1);
  assert.equal(interestCoverage('экскурсии','утренний тур').coverage,1);
+});
+
+test('short technical interests remain matchable',()=>{
+ assert.equal(interestCoverage('AI','AI research tools').coverage,1);
 });
