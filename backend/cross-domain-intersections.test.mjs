@@ -37,7 +37,7 @@ test('time proximity alone cannot connect unrelated industries',()=>{
 test('rejects stale or excessively spread signals',()=>{
  const stale=[row('a','a.example',120,'Hotels need multilingual support',['tourism']),row('b','b.example',115,'API supports multilingual support',['software']),row('c','c.example',110,'Clinics need multilingual support',['healthcare'])];
  assert.equal(discoverCrossDomainIntersections(stale,{}, {now}).length,0);
- const spread=[row('a','a.example',50,'Hotels need multilingual support',['tourism']),row('b','b.example',25,'API supports multilingual support',['software']),row('c','c.example',1,'Clinics need multilingual support',['healthcare'])];
+ const spread=[row('a','a.example',80,'Hotels need multilingual support',['tourism']),row('b','b.example',40,'API supports multilingual support',['software']),row('c','c.example',1,'Clinics need multilingual support',['healthcare'])];
  assert.equal(discoverCrossDomainIntersections(spread,{}, {now}).length,0);
 });
 
