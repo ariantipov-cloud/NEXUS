@@ -64,3 +64,16 @@ test('publisher identity rejects non-HTTP schemes in explicit domain fields',()=
  const row=normalizeObservation({id:'unsafe-domain',provider:'feed',publisherDomain:'javascript://evil.example',title:'Safe title',url:'https://publisher.example/story'});
  assert.equal(row.publisherDomain,'publisher.example');
 });
+
+
+test('invalid preferred URL falls through to the first valid HTTP evidence URL',()=>{
+ const row=normalizeObservation({id:'fallback-url',provider:'aggregator',title:'Valid evidence',canonicalUrl:'javascript:alert(1)',url:'https://www.publisher.example/story?utm_source=x'});
+ assert.equal(row.canonicalUrl,'https://publisher.example/story');
+ assert.equal(row.url,'https://www.publisher.example/story?utm_source=x');
+ assert.equal(row.publisherDomain,'publisher.example');
+});
+
+test('unsafe URL host is never accepted as a publisher identity',()=>{
+ const row=normalizeObservation({id:'unsafe-publisher',provider:'aggregator',title:'Evidence without a usable URL',url:'javascript:alert(1)'});
+ assert.equal(row.publisherDomain,'aggregator');
+});
