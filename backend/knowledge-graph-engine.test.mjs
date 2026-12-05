@@ -1,0 +1,68 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {buildTypedKnowledgeGraph,findEvidencePaths} from './knowledge-graph-engine.mjs';
+
+const observations=[
+ {id:'o1',title:'A company announces a new capability',provider:'news'},
+ {id:'o2',title:'Customers report an unmet need',provider:'forum'},
+ {id:'o3',title:'A product addresses the need',provider:'vendor'}
+];
+const entities=[{id:'company-1',name:'Example Company'},{id:'product-1',name:'Example Product'}];
+const graphInput={
+ observations,entities,
+ events:[{id:'event-1',title:'Product launch'}],
+ needs:[{id:'need-1',name:'Multilingual support'}],
+ capabilities:[{id:'cap-1',name:'Translation API'}],
+ opportunities:[{id:'opp-1',name:'Automated multilingual support'}],
+ observationEntityLinks:[{observationId:'o1',entityId:'company-1',confidence:.9}],
+ eventLinks:[{fromKind:'observation',fromId:'o1',toKind:'event',toId:'event-1',type:'describes_event',confidence:.8,evidenceObservationIds:['o1'],sourceDomains:['news.example']}],
+ needCapabilityLinks:[{fromKind:'need',fromId:'need-1',toKind:'capability',toId:'cap-1',type:'addresses',confidence:.75,evidenceObservationIds:['o2','o3'],sourceDomains:['forum.example','vendor.example']}],
+ opportunityLinks:[{fromKind:'capability',fromId:'cap-1',toKind:'opportunity',toId:'opp-1',type:'supports',confidence:.7,evidenceObservationIds:['o3'],sourceDomains:['vendor.example']}]
+};
+
+test('typed graph keeps heterogeneous node types and provenance per edge',()=>{
+ const graph=buildTypedKnowledgeGraph(graphInput);
+ assert.deepEqual(new Set(graph.nodes.map(x=>x.kind)),new Set(['observation','entity','event','need','capability','opportunity']));
+ assert.ok(graph.edges.every(x=>x.evidenceObservationIds.length>0));
+ assert.ok(graph.edges.some(x=>x.from.kind==='need'&&x.to.kind==='capability'));
+ assert.equal(graph.diagnostics.causalityProven,false);
+});
+
+test('multi-hop path exposes every transition, evidence set and conservative confidence',()=>{
+ const graph=buildTypedKnowledgeGraph(graphInput);
+ const paths=findEvidencePaths(graph,{from:{kind:'need',id:'need-1'},to:{kind:'opportunity',id:'opp-1'},maxDepth:3});
+ assert.equal(paths.length,1);
+ assert.deepEqual(paths[0].nodes.map(x=>x.kind),['need','capability','opportunity']);
+ assert.equal(paths[0].edges.length,2);
+ assert.deepEqual(paths[0].evidenceObservationIds,['o2','o3']);
+ assert.ok(paths[0].confidence<=.75);
+ assert.equal(paths[0].interpretation,'multi_hop_association_not_causation');
+});
+
+test('edges with missing nodes or unresolvable evidence are rejected',()=>{
+ const graph=buildTypedKnowledgeGraph({...graphInput,additionalEdges:[
+  {fromKind:'need',fromId:'need-1',toKind:'opportunity',toId:'missing',type:'supports',evidenceObservationIds:['o1']},
+  {fromKind:'need',fromId:'need-1',toKind:'capability',toId:'cap-1',type:'addresses',evidenceObservationIds:['not-an-observation']}
+ ]});
+ assert.equal(graph.edges.length,4);
+ assert.equal(graph.diagnostics.rejectedEdgeCount,2);
+});
+
+test('cycles do not create infinite paths and undirected edges are traversable both ways',()=>{
+ const graph=buildTypedKnowledgeGraph({...graphInput,additionalEdges:[
+  {fromKind:'capability',fromId:'cap-1',toKind:'need',toId:'need-1',type:'related_to',direction:'undirected',evidenceObservationIds:['o1']}
+ ]});
+ const paths=findEvidencePaths(graph,{from:{kind:'capability',id:'cap-1'},to:{kind:'need',id:'need-1'},maxDepth:4});
+ assert.equal(paths.length,1);
+ assert.equal(paths[0].depth,1);
+});
+
+test('same logical edge merges evidence without multiplying graph topology',()=>{
+ const graph=buildTypedKnowledgeGraph({...graphInput,additionalEdges:[
+  {fromKind:'need',fromId:'need-1',toKind:'capability',toId:'cap-1',type:'addresses',confidence:.9,evidenceObservationIds:['o1'],sourceDomains:['independent.example']}
+ ]});
+ const edges=graph.edges.filter(x=>x.from.kind==='need'&&x.to.kind==='capability');
+ assert.equal(edges.length,1);
+ assert.deepEqual(new Set(edges[0].evidenceObservationIds),new Set(['o1','o2','o3']));
+ assert.equal(edges[0].confidence,.9);
+});
