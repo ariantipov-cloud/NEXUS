@@ -35,7 +35,7 @@ export function createNexusHttpServer({api,providerRuntime,internalToken,logger=
     if(!tokenMatches(internalToken,req.headers['x-nexus-internal-token'])){res.writeHead(401,{'content-type':'application/json'});res.end(JSON.stringify({error:'unauthorized'}));return;}
     const query=(url.searchParams.get('q')??'').trim();
     if(query.length<3||query.length>500){res.writeHead(400,{'content-type':'application/json'});res.end(JSON.stringify({error:'invalid_query'}));return;}
-    const result=await providerRuntime.discover({query,profile:{},limit:20});
+    const result=await providerRuntime.discover({query,profile:{},limit:20,persistKnowledge:false});
     const body={query,results:mapLegacySearchResults(result),diagnostics:result.diagnostics??{}};
     res.writeHead(200,{'content-type':'application/json; charset=utf-8','cache-control':'no-store'});res.end(JSON.stringify(body));return;
    }
