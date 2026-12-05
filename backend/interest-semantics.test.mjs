@@ -19,3 +19,7 @@ test('sunrise excursion aliases connect morning tours to both interests',()=>{
 test('short technical interests remain matchable',()=>{
  assert.equal(interestCoverage('AI','AI research tools').coverage,1);
 });
+
+test('mountain excursion phrasing matches both mountain and Nha Trang interests',()=>{
+ assert.equal(interestCoverage('горы Нячанг','горная экскурсия Нячанг').coverage,1);
+});

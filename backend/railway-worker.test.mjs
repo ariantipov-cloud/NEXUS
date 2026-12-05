@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildBridgeExpansionQuery,hasCrossInterestEvidence,saveCoreObservation} from './railway-worker.mjs';
+import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,saveCoreObservation} from './railway-worker.mjs';
 
 test('overlap requires evidence from the actual interest terms',()=>{
  assert.equal(overlap('photography','Photography workshop for beginners').coverage,1);
@@ -100,4 +100,11 @@ test('semantic bridge queries stay concise and do not force every synonym into o
  assert.equal(buildBridgeExpansionQuery('Велосипеды','Экскурсии'),'велотур');
  assert.equal(buildBridgeExpansionQuery('Рассветы','Экскурсии'),'утренний тур');
  assert.equal(buildBridgeExpansionQuery('Горы Нячанг','Устюжна'),'Горы Нячанг Устюжна');
+});
+
+test('accepted bridge diagnostics retain pair, title, source and decision evidence',()=>{
+ const sample=summarizeBridgeCandidate({pairId:'0',title:'Горный веломаршрут Нячанг',url:'https://www.example.test/route',bridgeScore:.83,bridgeMode:'lexical_fallback',bridgeReason:'Both interests have semantic evidence'},[
+  {id:'0',interestA:'Велосипеды',interestB:'Горы Нячанг'}
+ ]);
+ assert.deepEqual(sample,{pair:'Велосипеды × Горы Нячанг',title:'Горный веломаршрут Нячанг',source:'example.test',score:.83,mode:'lexical_fallback',reason:'Both interests have semantic evidence'});
 });
