@@ -15,7 +15,7 @@ export function understandQueryFree(query,profile={}){
   if(terms.some(t=>anchors.some(a=>a.includes(t)||t.includes(a))))continue;
   discoveryAngles.push({topic:interest,reason:'profile_interest',confidence:'low'});
  }
- return {goal:query,category:plan.intent.category,sourceScope:plan.intent.sourceScope,location:plan.intent.locations[0]??null,dateFilter:plan.intent.dateFilter,topicAnchors:anchors,mustHave:[],mustNotHave:[],discoveryAngles,confidence:anchors.length?0.55:0.2,profileOverlap:overlap(anchors,profileTerms)};
+ return {goal:query,category:plan.intent.category,sourceScope:plan.intent.sourceScope,location:plan.intent.locations[0]??profile.location?.city??null,dateFilter:plan.intent.dateFilter,topicAnchors:anchors,mustHave:[],mustNotHave:[],discoveryAngles,confidence:anchors.length?0.55:0.2,profileOverlap:overlap(anchors,profileTerms)};
 }
 export function rankCandidatesFree(query,intent,candidates,profile={}){
  const plan=buildQueryPlan(query,{intent,requiredLocation:intent?.location??null});
