@@ -163,3 +163,11 @@ test('domain-specific synonyms are not fabricated by the discovery layer',async(
  assert.equal(out.items.length,1);
  assert.equal(out.items[0].match.synergy,0);
 });
+
+test('two interests in separate sentences remain separate relevance signals',async()=>{
+ const out=await createDiscoveryEngine().discover({profile:{interests:['photography','cycling']},candidates:[
+  {id:'split',provider:'web',title:'Photography exhibition. Cycling event schedule.',url:'https://example.test/split'}
+ ]});
+ assert.equal(out.items.length,1);
+ assert.equal(out.items[0].match.synergy,0);
+});
