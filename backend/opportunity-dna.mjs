@@ -1,15 +1,16 @@
 const norm=s=>String(s??'').normalize('NFKC').toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 const uniq=a=>[...new Set((a??[]).map(norm).filter(x=>x.length>1))];
 const set=(...a)=>new Set(a.flatMap(x=>Array.isArray(x)?x:[x]).map(norm).filter(x=>x.length>1));
+const terms=(...a)=>new Set(a.flatMap(x=>Array.isArray(x)?x:[x]).flatMap(v=>norm(v).split(' ')).filter(x=>x.length>2));
 const jaccard=(a,b)=>{if(!a.size&&!b.size)return 0;let n=0;for(const x of a)if(b.has(x))n++;return n/(a.size+b.size-n);};
 const weighted=(pairs)=>pairs.reduce((s,[w,v])=>s+w*v,0)/Math.max(.0001,pairs.reduce((s,[w])=>s+w,0));
 export function buildOpportunityDNA(opportunity){
  const h=opportunity.hypothesis??{},d=opportunity.dimensions??{};
- const domains=set(opportunity.domains),entities=set(opportunity.entities,h.entities),motifs=set(opportunity.weakSignal?.motifs?.map(x=>typeof x==='string'?x:x.term),h.motifs);
- const needs=set(opportunity.demandTypes,h.problem,opportunity.hasDemand?'observed demand':null);
- const capabilities=set(opportunity.supplyTypes,h.potentialSolution,opportunity.hasSupply?'available capability':null);
- const audience=set(opportunity.targetAudience,h.targetAudience);
- const mechanics=set(opportunity.subtype,opportunity.kind,h.observedPattern);
+ const domains=set(opportunity.domains),entities=set((opportunity.entities??[]).map(x=>typeof x==='string'?x:x?.name),h.entities),motifs=set(opportunity.weakSignal?.motifs?.map(x=>typeof x==='string'?x:x.term),h.motifs);
+ const needs=new Set([...set(opportunity.demandTypes),...terms(h.problem,opportunity.hasDemand?'observed demand':null)]);
+ const capabilities=new Set([...set(opportunity.supplyTypes),...terms(h.potentialSolution,opportunity.hasSupply?'available capability':null)]);
+ const audience=terms(opportunity.targetAudience,h.targetAudience);
+ const mechanics=new Set([...set(opportunity.subtype,opportunity.kind),...terms(h.observedPattern)]);
  const economics=set(opportunity.economicModel,opportunity.pricingModel);
  const features={domains:[...domains],entities:[...entities],motifs:[...motifs],needs:[...needs],capabilities:[...capabilities],audience:[...audience],mechanics:[...mechanics],economics:[...economics]};
  const signature=Object.entries(features).flatMap(([k,v])=>v.map(x=>k+':'+x)).sort().join('|');
