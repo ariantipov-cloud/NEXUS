@@ -76,3 +76,30 @@ test('verified knowledge-graph edges connect otherwise unrelated source observat
  assert.ok(out.items[0].dimensions.graphConnectivity>=.9);
  assert.ok(out.items[0].match.explanations.some(x=>x.code==='knowledge_graph_link'));
 });
+
+test('discovery exposes a temporal chain and flags emerging topics with independent evidence',async()=>{
+ const now=Date.parse('2026-12-05T12:00:00Z');
+ const candidates=[
+  {id:'a',provider:'wire-a',title:'Quantum batteries research breakthrough',body:'Quantum batteries and materials research',publishedAt:new Date(now-20*86400000).toISOString(),url:'https://a.test/1'},
+  {id:'b',provider:'wire-b',title:'Quantum batteries attract new investment',body:'Quantum batteries and materials investment',publishedAt:new Date(now-12*86400000).toISOString(),url:'https://b.test/2'},
+  {id:'c',provider:'wire-c',title:'Quantum batteries production expands',body:'Quantum batteries and materials production',publishedAt:new Date(now-5*86400000).toISOString(),url:'https://c.test/3'},
+  {id:'d',provider:'wire-a',title:'Quantum batteries supply chain grows',body:'Quantum batteries and materials supply chain',publishedAt:new Date(now-2*86400000).toISOString(),url:'https://a.test/4'}
+ ];
+ const out=await createDiscoveryEngine({clusterThreshold:.16}).discover({profile:{interests:['quantum batteries']},candidates,now});
+ assert.ok(out.items.length);
+ const item=out.items[0];
+ assert.ok(item.temporal.eventTimeline.length>=3);
+ assert.ok(item.temporal.independentSourceCount>=2);
+ assert.ok(item.match.explanations.some(x=>x.code==='emerging_trend'));
+ assert.ok(item.temporal.forecast.horizonDays>=7);
+});
+
+test('repeated weak reports from one provider are penalized as possible false positives',async()=>{
+ const now=Date.parse('2026-12-05T12:00:00Z');
+ const candidates=[1,2,3].map((n)=>({id:'same-'+n,provider:'single-feed',title:'Rare mineral alert update '+n,body:'Rare mineral alert update',publishedAt:new Date(now-n*86400000).toISOString(),url:'https://feed.test/'+n}));
+ const out=await createDiscoveryEngine({clusterThreshold:.1}).discover({profile:{interests:['rare mineral']},candidates,now});
+ assert.ok(out.items.length);
+ assert.equal(out.items[0].temporal.independentSourceCount,1);
+ assert.equal(out.items[0].temporal.eligibleForEmergingTrend,false);
+ assert.ok(out.items[0].temporal.noiseRisk>=.5);
+});
