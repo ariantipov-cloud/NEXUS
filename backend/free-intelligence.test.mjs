@@ -12,7 +12,7 @@ test('free understanding consumes canonical activeIntentions and their keywords'
   {title:'Find a swimming club',keywords:['swimming','pool'],status:'active'},
   {title:'Old plan',keywords:['cycling'],status:'paused'}
  ]);
- const understood=understandQueryFree('найди мероприятия по боксу',context);
+ const understood=understandQueryFree('find boxing events',context);
  assert.ok(understood.profileOverlap>=1);
  assert.ok(understood.discoveryAngles.some(x=>x.topic==='boxing')===false);
  assert.equal(understood.location,'Nha Trang');
