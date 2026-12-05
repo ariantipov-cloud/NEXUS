@@ -27,6 +27,13 @@ test('related stories form a single evidence cluster using shared entities and t
  assert.equal(clusters.find(x=>x.length===2).length,2);
 });
 
+test('shared location and nearby timestamps never create a cluster without semantic evidence',()=>{
+ const clusters=clusterRelatedCandidates([
+  {id:'a',title:'Quantum computing research',body:'Novel qubit coherence experiment',location:'Nha Trang',publishedAt:'2026-12-05T10:00:00Z'},
+  {id:'b',title:'Coastal coral restoration',body:'Marine habitat conservation project',location:'Nha Trang',publishedAt:'2026-12-05T11:00:00Z'}
+ ],.16);
+ assert.equal(clusters.length,2);
+});
 test('multi-source cluster is explained and receives source-diversity credit',async()=>{
  const engine=createDiscoveryEngine();
  const out=await engine.discover({profile:{interests:['coral reefs']},candidates:[
