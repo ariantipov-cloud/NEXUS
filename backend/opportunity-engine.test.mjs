@@ -128,3 +128,19 @@ test('candidate generator promotes a three-source cross-domain intersection',()=
  assert.equal(item.hasSupply,true);
  assert.ok(item.weakSignal.motifs.length>0);
 });
+
+test('opportunity engine validates a multi-source cross-domain intersection through the standard pipeline',async()=>{
+ const base=Date.parse('2026-12-06T12:00:00Z');
+ const signals=[
+  {id:'engine-need',publisherDomain:'hotel-forum.example',publishedAt:new Date(base-8*86400000).toISOString(),title:'Small hotels need affordable multilingual guest support automation',domains:['tourism'],demandSignals:['unmet_need'],entities:['guest support']},
+  {id:'engine-tech',publisherDomain:'developer-news.example',publishedAt:new Date(base-5*86400000).toISOString(),title:'A translation API enables multilingual support automation for service teams',domains:['software'],supplySignals:['technology'],entities:['guest support']},
+  {id:'engine-market',publisherDomain:'clinic-wire.example',publishedAt:new Date(base-2*86400000).toISOString(),title:'Clinics report rising demand for automated multilingual patient communication',domains:['healthcare'],demandSignals:['unmet_need'],entities:['guest support']}
+ ];
+ const result=await createOpportunityEngine().discover({signals,now:base});
+ const item=result.items.find(x=>x.subtype==='multi_source_intersection');
+ assert.ok(item);
+ assert.equal(item.kind,'cross_domain');
+ assert.ok(item.validated);
+ assert.ok(item.hypothesis.statement);
+ assert.equal(result.diagnostics.crossDomainIntersections,1);
+});
