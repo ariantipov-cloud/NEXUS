@@ -1,5 +1,5 @@
 import {normalizeToken} from './text-normalization.mjs';
-import {interestCoverage} from './interest-semantics.mjs';
+import {interestCoverage,interestBridgeEvidence} from './interest-semantics.mjs';
 const tokens=s=>[...new Set((String(s??'').normalize('NFKC').toLocaleLowerCase().match(/[\p{L}\p{N}]{2,}/gu)??[]).map(normalizeToken).filter(token=>token.length>=2))];
 const uniq=a=>[...new Set(a)],norm=s=>String(s??'').normalize('NFKC').toLocaleLowerCase().trim();
 function candidateText(c){return [c.title,c.body,c.summary,c.category,c.location].filter(Boolean).join(' ');}
@@ -25,8 +25,13 @@ export function matchCandidate(candidate,profile={},intentions=[]){
  // Partial relevance may rank a result. It is not evidence of a relationship
  // between interests. Cross-interest synergy requires full lexical coverage
  // of every participating interest; graph-backed semantic paths are separate.
- const synergyGroups=fullyMatchedGroups.length>=2?fullyMatchedGroups.map(({interest,matchedTerms})=>({interest,matchedTerms})):[];
- const synergyScore=synergyGroups.length?Math.min(1,(synergyGroups.length-1)/Math.max(1,interestGroups.length-1)):0;
+ const synergyPairs=[];
+ for(let i=0;i<fullyMatchedGroups.length;i++)for(let j=i+1;j<fullyMatchedGroups.length;j++){
+  const left=fullyMatchedGroups[i],right=fullyMatchedGroups[j];
+  if(interestBridgeEvidence(left.interest,right.interest,text).matched)synergyPairs.push([left.interest,right.interest]);
+ }
+ const synergyInterests=uniq(synergyPairs.flat()),synergyGroups=synergyInterests.map(interest=>{const group=fullyMatchedGroups.find(x=>x.interest===interest);return{interest,matchedTerms:group?.matchedTerms??[]};});
+ const synergyScore=synergyGroups.length>=2?Math.min(1,(synergyGroups.length-1)/Math.max(1,interestGroups.length-1)):0;
  const freshness=Number.isFinite(candidate.freshnessScore)?Math.max(0,Math.min(1,candidate.freshnessScore)):.35,quality=Number.isFinite(candidate.qualityScore)?Math.max(0,Math.min(1,candidate.qualityScore)):.5;
  const interestScore=matchedGroups.length/Math.max(1,interestGroups.length),hasPersonalSignal=matchedIntentions.length>0||matchedGroups.length>0;
  const score=hasPersonalSignal?Math.min(1,.45*intentionScore+.25*interestScore+.15*synergyScore+.10*quality+.05*freshness):0,reasons=[];
