@@ -1,21 +1,21 @@
 # Evidence-validated knowledge extraction
 
-The discovery runtime can accept an optional `knowledgeExtractor` adapter. It receives a compact batch of canonical observations and returns candidate entities and relationships. Its output is untrusted until `validateKnowledgeExtraction` accepts it.
+The worker can optionally invoke a `knowledgeExtractor` adapter for bounded batches of canonical observations. The adapter is feature-flagged and off by default. It receives a compact batch of canonical observations and returns candidate entities and relationships. Its output is untrusted until `validateKnowledgeExtraction` accepts it.
 
 ## Required evidence contract
 
 - Every explicit entity must include `type`, `name`, `observationId`, and an exact `quote` of at least 12 characters.
-- Every relationship must include typed `from` and `to` entities, an allowlisted relationship `type`, `observationId`, exact `quote`, and confidence from 0.55 to 1.
+- Every relationship must include typed `from` and `to` entities, an open-vocabulary relationship predicate `type`, `observationId`, exact `quote`, and confidence from 0.55 to 1.
 - Observation IDs must belong to the current extraction batch.
 - Quotes must occur in the cited observation title/body and contain the extracted entity names.
-- Unknown entity/relation types, unsupported IDs, fabricated quotes, self-links, invalid confidence and oversized batches are rejected.
+- Malformed entity/relation labels, unsupported IDs, fabricated quotes, self-links, invalid confidence and oversized batches are rejected. Entity types and relationship predicates are open-vocabulary lowercase snake_case labels, not a fixed industry taxonomy.
 - Extraction failures never discard search results. The runtime persists observations without extracted graph data.
 
 ## Cost and activation
 
 An adapter must explicitly declare `costClass: 'free'` to run without a budget reservation. Any other cost class is treated as metered/unknown and is disabled unless the operator supplies a positive integer `knowledgeExtractionCostUnits` and a durable `budgetStore`. The runtime reserves before calling the adapter and settles after success; it releases on failure. The configured estimate is operator-owned and must be kept aligned with current vendor pricing.
 
-No extractor is enabled by default. No API key is required for ordinary free-first discovery. API credentials belong only in server-side configuration.
+No extractor is enabled by default. Set `NEXUS_KNOWLEDGE_EXTRACTION_ENABLED=true` and provide a server-side `NEXUS_KNOWLEDGE_API_KEY` (or the existing `GROQ_API_KEY`) to enable the worker path. Optional `NEXUS_KNOWLEDGE_API_BASE_URL` and `NEXUS_KNOWLEDGE_MODEL` select an OpenAI-compatible endpoint. The worker checks that all required graph tables exist before writing; if they do not, it safely skips graph extraction. No migration is applied automatically.
 
 ## Built-in adapter
 
