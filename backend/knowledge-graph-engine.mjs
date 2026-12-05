@@ -32,7 +32,7 @@ export function buildTypedKnowledgeGraph(input={}){
   edges.set(id,edge);acceptedEdgeCount++;return true;
  };
  for(const row of input.relationships??[])addEdge({fromKind:'entity',toKind:'entity',fromId:row.fromEntityId,toId:row.toEntityId,type:row.type,confidence:row.confidence,evidenceObservationIds:row.evidenceObservationIds,sourceDomains:row.sourceDomains});
- for(const row of input.observationEntityLinks??[])addEdge({fromKind:'observation',toKind:'entity',fromId:row.observationId,toId:row.entityId,type:row.type??'mentions',confidence:row.confidence,evidenceObservationIds:row.evidenceObservationIds??[row.observationId],sourceDomains:row.sourceDomains});
+ for(const row of input.observationEntityLinks??[])addEdge({fromKind:'observation',toKind:'entity',fromId:row.observationId,toId:row.entityId,type:row.type??'mentions',confidence:row.confidence,direction:'undirected',evidenceObservationIds:row.evidenceObservationIds??[row.observationId],sourceDomains:row.sourceDomains});
  for(const row of input.eventLinks??[])addEdge(row);
  for(const row of input.needCapabilityLinks??[])addEdge(row);
  for(const row of input.opportunityLinks??[])addEdge(row);
