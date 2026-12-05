@@ -74,27 +74,31 @@ async function run(){
    for(let a=0;a<activeInterests.length;a++)for(let b=a+1;b<activeInterests.length;b++)pairs.push([activeInterests[a],activeInterests[b]]);
    const pairOffset=pairs.length?((Math.max(0,Number(runId)-1)*MAX_PAIRS)%pairs.length):0;
    const rotatedPairs=pairs.length?[...pairs.slice(pairOffset),...pairs.slice(0,pairOffset)]:[];
-   for(const [left,right] of rotatedPairs.slice(0,MAX_PAIRS)){
+   const selectedPairs=rotatedPairs.slice(0,MAX_PAIRS);
+   const plans=await bridgeDiscovery.generatePlans(selectedPairs.map(([left,right],index)=>({id:String(index),interestA:left.topic,interestB:right.topic})));
+   bridgePlans+=plans.length;
+   const groups=[];
+   for(let index=0;index<selectedPairs.length;index++){
+    const [left,right]=selectedPairs[index],plan=plans[index];
     try{
-     const plan=await bridgeDiscovery.generateQueries({interestA:left.topic,interestB:right.topic});
-     bridgePlans++;
      const found=new Map();
-     for(const query of plan.queries.slice(0,2)){
+     for(const query of (plan?.queries??[left.topic+' '+right.topic]).slice(0,2)){
       const results=await search(query);synergyQueries++;
       for(const item of results){const url=canonicalUrl(item.url);if(!url)continue;const previous=found.get(url);if(!previous||Number(item.relevance??0)>Number(previous.relevance??0))found.set(url,{...item,url});}
      }
-     const candidates=[...found.values()].slice(0,20);
+     const candidates=[...found.values()].slice(0,12);
      bridgeJudged+=candidates.length;
-     const verified=await bridgeDiscovery.judge({interestA:left.topic,interestB:right.topic,candidates});
-     for(const item of verified){
-      const url=canonicalUrl(item.url);if(!url)continue;
-      const reason='Bridge: '+plan.bridge+' | Evidence: '+item.bridgeReason+' | score='+Number(item.bridgeScore).toFixed(2);
-      await saveDiscovery(client,{userId:user.id,url,title:String(item.title??''),snippet:(reason+'\n'+String(item.snippet??item.body??'')),provider:'synergy:'+String(item.provider??'web'),publishedAt:item.publishedAt});
-      bridgeAccepted++;
-      if(item.bridgeMode==='groq')bridgeAcceptedGroq++;else bridgeAcceptedFallback++;
-      saved++;
-     }
+     groups.push({id:String(index),interestA:left.topic,interestB:right.topic,bridge:plan?.bridge??'Intersection of two user interests',candidates});
     }catch(error){errors.push({userId:user.id,pair:[left.topic,right.topic],error:String(error).slice(0,180)});}
+   }
+   const verified=await bridgeDiscovery.judgeBatch(groups);
+   for(const item of verified){
+    const url=canonicalUrl(item.url);if(!url)continue;
+    const reason='Bridge: '+String(item.bridge??'Interest intersection')+' | Evidence: '+item.bridgeReason+' | score='+Number(item.bridgeScore).toFixed(2);
+    await saveDiscovery(client,{userId:user.id,url,title:String(item.title??''),snippet:(reason+'\n'+String(item.snippet??item.body??'')),provider:'synergy:'+String(item.provider??'web'),publishedAt:item.publishedAt});
+    bridgeAccepted++;
+    if(item.bridgeMode==='groq')bridgeAcceptedGroq++;else bridgeAcceptedFallback++;
+    saved++;
    }
   }
   const details={users:userCount,interests:interestCount,skippedInterests,individualQueries,synergyQueries,bridgePlans,bridgeJudged,bridgeAccepted,bridgeAcceptedGroq,bridgeAcceptedFallback,bridgeStats:bridgeDiscovery.getStats(),saved,errors:errors.slice(0,30)};
