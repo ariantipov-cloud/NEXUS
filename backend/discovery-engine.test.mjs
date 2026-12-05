@@ -84,6 +84,26 @@ test('verified knowledge-graph edges connect otherwise unrelated source observat
  assert.ok(out.items[0].match.explanations.some(x=>x.code==='knowledge_graph_link'));
 });
 
+test('a verified graph relationship can reveal an intersection absent from candidate text',async()=>{
+ const out=await createDiscoveryEngine().discover({
+  profile:{interests:['Acme Research','Beta Systems']},
+  candidates:[
+   {id:'obs-a',provider:'source-a',title:'Acme Research announces a new project',body:'Researchers report a technical milestone',url:'https://a.example/story'},
+   {id:'obs-b',provider:'source-b',title:'Beta Systems publishes a new capability',body:'The organization describes a new platform',url:'https://b.example/story'}
+  ],
+  knowledgeGraph:{
+   entities:[
+    {id:'entity-a',name:'Acme Research',aliases:[],evidenceObservationIds:['obs-a']},
+    {id:'entity-b',name:'Beta Systems',aliases:[],evidenceObservationIds:['obs-b']}
+   ],
+   relationships:[{id:'edge-1',fromEntityId:'entity-a',toEntityId:'entity-b',type:'co_develops_with',confidence:.95,evidenceObservationIds:['obs-a','obs-b']}]
+  }
+ });
+ assert.equal(out.items.length,1);
+ assert.equal(out.items[0].match.synergy,1);
+ assert.ok(out.items[0].match.explanations.some(x=>x.code==='graph_cross_interest'));
+ assert.deepEqual(out.items[0].match.synergyEvidence[0].evidenceObservationIds,['obs-a','obs-b']);
+});
 test('discovery exposes a temporal chain and flags emerging topics with independent evidence',async()=>{
  const now=Date.parse('2026-12-05T12:00:00Z');
  const candidates=[
