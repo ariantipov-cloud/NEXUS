@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import {readdir,readFile} from 'node:fs/promises';
 import pg from 'pg';
 import {createNexusRuntime} from './server.mjs';
+import {createPostgresKnowledgeRepository} from './postgres-knowledge-repository.mjs';
+import {normalizeObservation,normalizeEntity,normalizeRelationship} from './information-model.mjs';
 
 const {Pool}=pg;
 const databaseUrl=process.env.DATABASE_URL;
@@ -17,6 +19,16 @@ try{
  const migrations=(await readdir(new URL('./migrations/',import.meta.url))).filter(x=>x.endsWith('.sql')).sort();
  assert.equal(migrations.length,8,'all eight migrations must be present');
  for(const file of migrations)await client.query(await readFile(new URL('./migrations/'+file,import.meta.url),'utf8'));
+ const knowledge=createPostgresKnowledgeRepository(pool);
+ const observation=normalizeObservation({provider:'ci',url:'https://example.test/graph-evidence',title:'Acme funds Quantum Research Lab',body:'Acme funds Quantum Research Lab to develop advanced materials.'});
+ const acme=normalizeEntity({type:'company',name:'Acme'}),lab=normalizeEntity({type:'organization',name:'Quantum Research Lab'});
+ const relation=normalizeRelationship({fromEntityId:acme.id,toEntityId:lab.id,type:'funded',evidenceObservationIds:[observation.id],confidence:.91,extractedBy:'integration-smoke'});
+ await knowledge.persistGraph('ci-knowledge-user',{observations:[observation],entities:[{...acme,evidenceObservationIds:[observation.id]},{...lab,evidenceObservationIds:[observation.id]}],relationships:[relation]});
+ const legacy=await pool.query('SELECT id FROM nexus_observations WHERE canonical_url=$1',[observation.provenance.canonicalUrl]);
+ const graph=await knowledge.listGraph('ci-knowledge-user');
+ assert.equal(graph.entities.length,2);
+ assert.ok(graph.entities.every(entity=>entity.evidenceObservationIds.includes(legacy.rows[0].id)));
+ assert.equal(graph.relationships.length,1);
 }finally{client.release();await pool.end();}
 
 const env={
