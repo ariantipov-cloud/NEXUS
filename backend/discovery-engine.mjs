@@ -14,7 +14,6 @@ const wordsIn=c=>terms([c.title,c.body,c.summary,c.description,c.category,c.tags
 const canonical=value=>{try{const u=new URL(String(value));if(!['http:','https:'].includes(u.protocol))return null;u.hash='';for(const k of [...u.searchParams.keys()])if(/^(utm_|fbclid$|gclid$|ref$)/i.test(k))u.searchParams.delete(k);u.hostname=u.hostname.toLowerCase();return u.toString().replace(/\/$/,'');}catch{return null;}};
 const sourceOf=c=>text(c.provider??c.source??c.sourceName??'unknown').toLowerCase();
 const sourceList=c=>unique([sourceOf(c),...(c.alternateSources??[])]).filter(x=>x&&x!=='unknown');
-const sourceList=c=>unique([sourceOf(c),...(c.alternateSources??[])]).filter(x=>x&&x!=='unknown');
 const dateOf=c=>{const v=c.publishedAt??c.published_at??c.createdAt;const n=typeof v==='number'?(v<1e12?v*1000:v):Date.parse(v??'');return Number.isFinite(n)?n:null;};
 const titleKey=c=>norm(c.title)+'|'+norm(c.body??c.summary??c.description).slice(0,400);
 const idOf=(c,i)=>text(c.id)||canonical(c.canonicalUrl??c.url)||(sourceOf(c)+':'+titleKey(c)+':'+i);
