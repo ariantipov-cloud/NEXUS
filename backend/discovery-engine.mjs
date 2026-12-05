@@ -45,7 +45,7 @@ function personalMatch(candidate,profile,graphConnections=[]){
  const lexicalBridgePairs=[];
  for(let i=0;i<fullyMatched.length;i++)for(let j=i+1;j<fullyMatched.length;j++){
   const left=fullyMatched[i],right=fullyMatched[j];
-  if(interestBridgeEvidence(left.interest,right.interest,[candidate.title,candidate.body,candidate.summary,candidate.description].filter(Boolean).join(' ')).matched)lexicalBridgePairs.push([left.interest,right.interest]);
+  if(interestBridgeEvidence(left.interest,right.interest,[candidate.title,candidate.body,candidate.summary,candidate.description].filter(Boolean)).matched)lexicalBridgePairs.push([left.interest,right.interest]);
  }
  const lexicalSynergyInterests=unique(lexicalBridgePairs.flat());
  const graphSynergyEdges=[];
