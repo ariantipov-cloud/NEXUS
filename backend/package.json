@@ -14,7 +14,8 @@
     "check:android": "gradle -p . :android:app:assembleDebug",
     "start:api": "node server.mjs",
     "integration:smoke": "node integration-smoke.mjs",
-    "benchmark:temporal": "node temporal-benchmark.mjs"
+    "benchmark:temporal": "node temporal-benchmark.mjs",
+    "benchmark:opportunities": "node opportunity-benchmark.mjs"
   },
   "engines": {
     "node": ">=20"

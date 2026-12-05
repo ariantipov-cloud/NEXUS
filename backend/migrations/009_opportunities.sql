@@ -3,6 +3,8 @@ CREATE TABLE IF NOT EXISTS nexus_opportunities(
  user_id TEXT NOT NULL,
  fingerprint TEXT NOT NULL,
  title TEXT NOT NULL,
+ kind TEXT NOT NULL,
+ subtype TEXT NOT NULL,
  status TEXT NOT NULL CHECK(status IN ('detected','emerging','validated','actionable','developing','expired','invalidated')),
  score NUMERIC(6,5) NOT NULL DEFAULT 0,
  confidence NUMERIC(6,5) NOT NULL DEFAULT 0,

@@ -7,3 +7,15 @@ test('knowledge endpoints are tenant-scoped and expose stored observations and g
 test('knowledge endpoints fail closed when the store is not configured',async()=>{const h=createApiV1Handler({authenticate:async()=>({id:'u1'}),discovery:{},sources:{listPublicStatus:async()=>[]}});assert.equal((await h(req('/api/v1/knowledge/observations'))).status,503);});
 
 test('knowledge API reports schema-not-ready instead of generic server error',async()=>{const knowledgeStore={listObservations:async()=>{const e=Error('relation missing');e.code='42P01';throw e;}};const h=createApiV1Handler({authenticate:async()=>({id:'u1'}),discovery:{},sources:{listPublicStatus:async()=>[]},knowledgeStore});assert.equal((await h(req('/api/v1/knowledge/observations'))).status,503);});
+
+test('opportunity feedback is authenticated, tenant-scoped and validated',async()=>{
+ let received=null;
+ const discovery={recordOpportunityFeedback:async(userId,input)=>(received={userId,input},{id:'feedback-1'})};
+ const h=createApiV1Handler({authenticate:async()=>({id:'tenant-a'}),discovery,sources:{listPublicStatus:async()=>[]}});
+ const ok=await h(req('/api/v1/opportunities/opp_abc123/feedback','POST',{type:'validated',note:'confirmed'}));
+ assert.equal(ok.status,201);
+ assert.equal(received.userId,'tenant-a');
+ assert.equal(received.input.opportunityId,'opp_abc123');
+ assert.equal((await h(req('/api/v1/opportunities/opp_abc123/feedback','POST',{type:'invalid'}))).status,400);
+ assert.equal((await h(req('/api/v1/opportunities/opp_abc123/feedback','POST',{type:'useful',userId:'spoof'}))).status,400);
+});

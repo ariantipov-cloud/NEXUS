@@ -73,3 +73,43 @@ test('profile learning opt-out prevents feedback retrieval and model training',a
  assert.equal(modelSeen,null);
  assert.equal(out.diagnostics.personalizedRanking,false);
 });
+
+test('opportunity engine results are persisted and opportunity feedback is tenant-scoped',async()=>{
+ let saved=null,feedbackReadUser=null,recorded=null;
+ const service=createDiscoveryService({
+  profiles:{get:async()=>({interests:['tourism'],privacy:{allowProfileLearning:true}}),upsert:async()=>({})},
+  intentions:{list:async()=>[],get:async()=>null,insert:async()=>({}),update:async()=>({})},
+  observations:{listRecent:async()=>[]},
+  matches:{upsert:async()=>({id:'m'}),getForUser:async()=>null},
+  feedback:{insert:async()=>({})},
+  opportunities:{
+   listFeedback:async(userId)=>{feedbackReadUser=userId;return[{type:'useful',features:['market_gap']}];},
+   upsert:async(userId,item)=>(saved={userId,item,id:'db-opportunity-1'}),
+   getForUser:async(userId,id)=>userId==='tenant-a'&&id==='db-opportunity-1'?{id,kind:'market_gap',subtype:'demand_gap',domains:['tourism']}:null,
+   recordFeedback:async(userId,id,event)=>(recorded={userId,id,event})
+  },
+  engine:{discover:async()=>({items:[],diagnostics:{engineVersion:'test'}})},
+  opportunityEngine:{discover:async(input)=>({items:[{id:'opp_abc',fingerprint:'fingerprint',kind:'market_gap',subtype:'demand_gap',domains:['tourism'],score:.7}],diagnostics:{opportunities:1,feedbackEventsUsed:input.feedbackEvents.length}})}
+ });
+ const out=await service.discover('tenant-a');
+ assert.equal(feedbackReadUser,'tenant-a');
+ assert.equal(saved.userId,'tenant-a');
+ assert.equal(out.opportunities[0].recordId,'db-opportunity-1');
+ const event=await service.recordOpportunityFeedback('tenant-a',{opportunityId:'db-opportunity-1',type:'validated'});
+ assert.equal(event.userId,'tenant-a');
+ assert.deepEqual(recorded.event.features,['market_gap','demand_gap','tourism']);
+ await assert.rejects(()=>service.recordOpportunityFeedback('tenant-b',{opportunityId:'db-opportunity-1',type:'useful'}),/Opportunity not found/);
+});
+test('opportunity learning opt-out prevents opportunity feedback reads',async()=>{
+ let reads=0;
+ const service=createDiscoveryService({
+  profiles:{get:async()=>({privacy:{allowProfileLearning:false}})},
+  intentions:{list:async()=>[]},observations:{listRecent:async()=>[]},matches:{upsert:async()=>({})},feedback:{insert:async()=>({})},
+  opportunities:{listFeedback:async()=>{reads++;return[];}},
+  engine:{discover:async()=>({items:[],diagnostics:{}})},
+  opportunityEngine:{discover:async(input)=>({items:[],diagnostics:{feedbackEventsUsed:input.feedbackEvents.length}})}
+ });
+ const out=await service.discover('privacy-off');
+ assert.equal(reads,0);
+ assert.equal(out.diagnostics.opportunityFeedbackEventsUsed,0);
+});
