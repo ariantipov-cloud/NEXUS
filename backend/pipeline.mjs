@@ -25,7 +25,7 @@ export async function runNexusSearch({query,profile={},activeIntent=null,intelli
  }).filter(Boolean);
  const plan=buildQueryPlan(query,{intent,requiredLocation:intent.location??null,semanticVariants});
  const retrieval=await searchProviders({plan,providers,limitPerVariant:10});
- const intentions=[...(Array.isArray(profile.intentions)?profile.intentions:[]),...(activeIntent?[activeIntent]:[])];
+ const intentions=[...(Array.isArray(profile.activeIntentions)?profile.activeIntentions:[]),...(Array.isArray(profile.intentions)?profile.intentions:[]),...(activeIntent?[activeIntent]:[])];
  const geoRows=retrieval.results.filter(candidate=>candidate.provider==='osm');
  const ordinaryRows=retrieval.results.filter(candidate=>candidate.provider!=='osm');
  const rejectedByIntent=ordinaryRows.filter(candidate=>!evaluateCandidateConstraints(plan,candidate,clock()).accepted).length;
