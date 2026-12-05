@@ -42,7 +42,7 @@ export function createOpenAICompatibleIntelligence({baseUrl='http://127.0.0.1:11
  }};
 }
 /** Paid budget contract: reserve -> call -> settle; release on failure. */
-export function createResilientIntelligence({free,local=null,paid=null,mode='free',budgetStore=null,userId='anonymous',estimateUnits=()=>1,onError=()=>{}}={}){
+export function createResilientIntelligence({free,local=null,paid=null,mode='free',budgetStore=null,userId='anonymous',estimateUnits=()=>1,estimateActualUnits=(method,args,result)=>estimateUnits(method,args),onError=()=>{}}={}){
  if(!free)throw new Error('Free intelligence fallback is required');
  const paidEnabled=['hybrid','premium'].includes(mode)&&!!paid&&!!budgetStore;
  const primary=mode==='local'&&local?local:null;
@@ -51,14 +51,15 @@ export function createResilientIntelligence({free,local=null,paid=null,mode='fre
  async function invoke(method,args){
   let lastError=null;
   for(const adapter of candidates){
-   const isPaid=adapter===paid;let reservation=null;
+   const isPaid=adapter===paid;let reservation=null,upstreamSucceeded=false;
    try{
     if(isPaid){reservation=await budgetStore.reserve({userId,operation:method,estimatedUnits:estimateUnits(method,args)});if(!reservation)continue;}
     const result=await adapter[method](args);
-    if(isPaid)await budgetStore.settle(reservation,{actualUnits:result?.usage?.total_tokens??estimateUnits(method,args)});
+    if(isPaid)upstreamSucceeded=true;
+    if(isPaid)await budgetStore.settle(reservation,{actualUnits:estimateActualUnits(method,args,result)});
     active.set(method,adapter.provider??adapter.model??(isPaid?'paid':'free'));
     return {...result,runtime:{provider:adapter.provider??adapter.model??(isPaid?'paid':'free'),fallback:adapter!==candidates[0]}};
-   }catch(error){lastError=error;onError({provider:adapter.provider??adapter.model??'unknown',method,message:String(error?.message??error)});if(isPaid&&reservation){try{await budgetStore.release(reservation);}catch{}}}
+   }catch(error){lastError=error;onError({provider:adapter.provider??adapter.model??'unknown',method,message:String(error?.message??error)});if(isPaid&&reservation&&!upstreamSucceeded){try{await budgetStore.release(reservation);}catch{}}}
   }
   if(lastError)throw lastError;throw new Error(`No available NEXUS AI adapter for ${method}`);
  }
