@@ -112,3 +112,19 @@ test('Russian inflections produce a traceable temporal opportunity hypothesis',a
  assert.ok(item.explanations.some(x=>x.code==='observed_pattern'));
  assert.ok(item.hypothesis.sourceSignals.every(x=>x.url));
 });
+
+test('candidate generator promotes a three-source cross-domain intersection',()=>{
+ const base=Date.parse('2026-12-06T12:00:00Z');
+ const signals=[
+  {id:'intersection-need',publisherDomain:'hotel-forum.example',publishedAt:new Date(base-8*86400000).toISOString(),title:'Small hotels need affordable multilingual guest support automation',domains:['tourism'],demandSignals:['unmet_need'],entities:['guest support']},
+  {id:'intersection-tech',publisherDomain:'developer-news.example',publishedAt:new Date(base-5*86400000).toISOString(),title:'A translation API enables multilingual support automation for service teams',domains:['software'],supplySignals:['technology'],entities:['guest support']},
+  {id:'intersection-market',publisherDomain:'clinic-wire.example',publishedAt:new Date(base-2*86400000).toISOString(),title:'Clinics report rising demand for automated multilingual patient communication',domains:['healthcare'],demandSignals:['unmet_need'],entities:['guest support']}
+ ];
+ const candidates=generateOpportunityCandidates({signals});
+ const item=candidates.find(x=>x.kind==='cross_domain'&&x.subtype==='multi_source_intersection');
+ assert.ok(item);
+ assert.equal(item.signalIds.length,3);
+ assert.equal(item.hasDemand,true);
+ assert.equal(item.hasSupply,true);
+ assert.ok(item.weakSignal.motifs.length>0);
+});
