@@ -49,7 +49,11 @@ export function createOpportunityEngine({defaultLimit=10,minScore=.2}={}){
   const dnaRelations=findSimilarOpportunityDNA(opportunities.filter(x=>x.kind!=='opportunity_mutation'),{minScore:.24,limit:40});
   const dnaById=new Map();
   for(const relation of dnaRelations){for(const id of [relation.leftId,relation.rightId]){const list=dnaById.get(id)??[];list.push(relation);dnaById.set(id,list);}}
-  for(const opportunity of opportunities){opportunity.structuralAnalogies=(dnaById.get(opportunity.id)??[]).slice(0,5);}
+  for(const opportunity of opportunities){
+   opportunity.structuralAnalogies=(dnaById.get(opportunity.id)??[]).slice(0,5);
+   opportunity.hypothesis.intelligence={dna:opportunity.dna??null,causalHypotheses:opportunity.causalHypotheses??[],causalNetwork:opportunity.causalNetwork??null,lifecycle:opportunity.lifecycle??null,structuralAnalogies:opportunity.structuralAnalogies??[],mutation:opportunity.mutation??null};
+   opportunity.dimensions.intelligence={dnaScore:opportunity.dna?.complexity??0,causalEdgeCount:opportunity.causalHypotheses?.length??0,structuralAnalogyCount:opportunity.structuralAnalogies.length,mutationNovelty:opportunity.mutation?.novelty??null};
+  }
   opportunities.sort((a,b)=>(a.actionable===b.actionable?b.score-a.score:a.actionable?-1:1)||b.confidence-a.confidence);
   const selected=opportunities.slice(0,Math.max(1,Math.min(50,limit)));
   return {items:selected,diagnostics:{candidateCount:candidates.length,opportunities:opportunities.length,actionable:selected.filter(x=>x.actionable).length,validated:selected.filter(x=>x.validated).length,invalidated:opportunities.filter(x=>x.status==='invalidated').length,feedbackEventsUsed:model?.eventsUsed??0,personalized:!!model,elapsedMs:Date.now()-started,engineVersion:'2.0.0',causalHypotheses:causalEdges.length,structuralAnalogies:dnaRelations.length,mutations:mutations.length,lifecycleStates:Object.fromEntries([...new Set(opportunities.map(x=>x.lifecycle?.state??x.status))].map(state=>[state,opportunities.filter(x=>(x.lifecycle?.state??x.status)===state).length]))}};
