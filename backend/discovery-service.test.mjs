@@ -96,9 +96,10 @@ test('opportunity engine results are persisted and opportunity feedback is tenan
  assert.equal(saved.userId,'tenant-a');
  assert.equal(out.opportunities[0].recordId,'db-opportunity-1');
  assert.equal(out.opportunities[0].id,'db-opportunity-1');
- const event=await service.recordOpportunityFeedback('tenant-a',{opportunityId:'db-opportunity-1',type:'validated'});
+ const event=await service.recordOpportunityFeedback('tenant-a',{opportunityId:'db-opportunity-1',type:'validated',reasons:['evidence','buyer']});
  assert.equal(event.userId,'tenant-a');
- assert.deepEqual(recorded.event.features,['market_gap','demand_gap','tourism']);
+ assert.deepEqual(recorded.event.features,['market_gap','demand_gap','tourism','reason:evidence','reason:buyer']);
+ await assert.rejects(()=>service.recordOpportunityFeedback('tenant-a',{opportunityId:'db-opportunity-1',type:'useful',reasons:['invalid']}),/Unsupported opportunity feedback reason/);
  await assert.rejects(()=>service.recordOpportunityFeedback('tenant-b',{opportunityId:'db-opportunity-1',type:'useful'}),/Opportunity not found/);
 });
 test('opportunity learning opt-out prevents opportunity feedback reads',async()=>{
