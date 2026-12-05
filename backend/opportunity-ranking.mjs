@@ -1,4 +1,4 @@
-const clamp=n=>Math.max(0,Math.min(1,Number.isFinite(Number(n))?Number(n):0));
+const clamp=(n,a=0,b=1)=>Math.max(a,Math.min(b,Number.isFinite(Number(n))?Number(n):a));
 const unique=a=>[...new Set((a??[]).filter(Boolean))];
 const rowsFor=(opportunity,signals)=>{const ids=new Set((opportunity.signalIds??[]).map(String));return signals.filter(x=>ids.has(String(x.id)));};
 function parseAmount(value){
