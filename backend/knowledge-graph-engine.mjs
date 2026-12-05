@@ -18,7 +18,7 @@ export function buildTypedKnowledgeGraph(input={}){
  const addNode=(kind,row)=>{const id=clean(row?.id,256);if(!NODE_KINDS.has(kind)||!id)return;const key=nodeKey(kind,id),prior=nodes.get(key);nodes.set(key,{id,kind,label:clean(row.name??row.title??row.label,500)||id,metadata:prior?.metadata??row.metadata??{},temporal:{...(prior?.temporal??{}),...(row.temporal??{})}});};
  for(const row of observations)addNode('observation',{...row,title:row.title??row.content?.title,temporal:row.temporal??{publishedAt:row.publishedAt??row.published_at}});
  for(const row of entities)addNode('entity',row);
- for(const kind of ['event','need','capability','opportunity'])for(const row of Array.isArray(input[kind+'s'])?input[kind+'s']:[])addNode(kind,row);
+ for(const [kind,key] of [['event','events'],['need','needs'],['capability','capabilities'],['opportunity','opportunities']])for(const row of Array.isArray(input[key])?input[key]:[])addNode(kind,row);
  const observationIds=new Set(observations.map(x=>clean(x.id,256)).filter(Boolean));let acceptedEdgeCount=0,rejectedEdgeCount=0;
  const addEdge=(raw,defaults={})=>{
   const fromKind=clean(raw.fromKind??defaults.fromKind,40),toKind=clean(raw.toKind??defaults.toKind,40),fromId=clean(raw.fromId??defaults.fromId,256),toId=clean(raw.toId??defaults.toId,256),type=clean(raw.type??defaults.type,80).toLowerCase();
