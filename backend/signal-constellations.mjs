@@ -35,7 +35,7 @@ function components(rows,threshold){
 }
 export function detectSignalConstellations(signals=[],{now=Date.now(),windowDays=45,minSignals=3,minSources=2,minActiveDays=2}={}){
  const geoTypes=new Set(['place','location','city','country','region','address','geographic_area','landmark','district','state','province']);
- const rows=(signals??[]).map(raw=>({raw,id:canonical(raw),time:timeOf(raw),source:sourceOf(raw),domains:domainOf(raw),entities:(raw.entities??[]).filter(e=>typeof e==='string'||!geoTypes.has(norm(e?.type).replaceAll(' ','_'))).map(e=>norm(typeof e==='string'?e:e?.name)).filter(Boolean),terms:terms(textOf(raw))}))
+ const rows=(signals??[]).map(raw=>({raw,id:canonical(raw),time:timeOf(raw),source:sourceOf(raw),domains:domainOf(raw),entities:(raw.entities??[]).filter(e=>typeof e==='object'&&e?.name&&!geoTypes.has(norm(e?.type).replaceAll(' ','_'))).map(e=>norm(e.name)).filter(Boolean),terms:terms(textOf(raw))}))
   .filter(x=>x.id&&x.time!==null&&x.time<=now+86400000&&x.time>=now-windowDays*86400000&&x.terms.length>=2);
  const groups=components(rows,.13),out=[];
  for(const group of groups){
