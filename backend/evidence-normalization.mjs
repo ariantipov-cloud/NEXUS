@@ -50,15 +50,15 @@ export function normalizeObservation(input={},index=0){
  };
 }
 export function normalizeEvidenceBatch(rows=[]){
- const seen=new Set(),items=[],rejected=[];
+ const items=[],rejected=[],seen=new Set();let duplicateCount=0;
  for(let i=0;i<(Array.isArray(rows)?rows:[]).length;i++){
   const raw=rows[i];
   if(!raw||typeof raw!=='object'||Array.isArray(raw)){rejected.push({index:i,reason:'not_an_object'});continue;}
   const item=normalizeObservation(raw,i);
   if(!item.title&&!item.body&&!item.summary){rejected.push({index:i,reason:'empty_content'});continue;}
   const key=item.canonicalUrl?'url:'+item.canonicalUrl:'id:'+item.id;
-  if(seen.has(key)){rejected.push({index:i,reason:'duplicate_in_batch',key});continue;}
+  if(seen.has(key))duplicateCount++;
   seen.add(key);items.push(item);
  }
- return {items,rejected};
+ return {items,rejected,duplicateCount};
 }
