@@ -64,10 +64,10 @@ test('feed is prioritized by composite score and bounded by limit',async()=>{
 
 test('verified knowledge-graph edges connect otherwise unrelated source observations',async()=>{
  const engine=createDiscoveryEngine();
- const graph={entities:[{id:'entity-acme',name:'Acme Corporation'},{id:'entity-lab',name:'Quantum Research Lab'}],relationships:[{id:'rel-1',fromEntityId:'entity-acme',toEntityId:'entity-lab',type:'funded',confidence:.9,evidenceObservationIds:['obs-proof']}]};
+ const graph={entities:[{id:'entity-acme',name:'Acme Corporation',evidenceObservationIds:['a']},{id:'entity-lab',name:'Quantum Research Lab',evidenceObservationIds:['b']}],relationships:[{id:'rel-1',fromEntityId:'entity-acme',toEntityId:'entity-lab',type:'funded',confidence:.9,evidenceObservationIds:['obs-proof']}]};
  const out=await engine.discover({profile:{interests:['Acme Corporation']},knowledgeGraph:graph,candidates:[
-  {id:'a',provider:'web',title:'Acme Corporation announces strategic investment',body:'Corporate investment details',entities:['Acme Corporation'],url:'https://a.test/investment'},
-  {id:'b',provider:'news',title:'Quantum Research Lab opens new materials facility',body:'New materials research program',entities:['Quantum Research Lab'],url:'https://b.test/lab'}
+  {id:'a',provider:'web',title:'Acme Corporation announces strategic investment',body:'Corporate investment details',url:'https://a.test/investment'},
+  {id:'b',provider:'news',title:'Quantum Research Lab opens new materials facility',body:'New materials research program',url:'https://b.test/lab'}
  ]});
  assert.equal(out.items.length,1);
  assert.equal(out.items[0].clusterSize,2);
