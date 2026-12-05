@@ -3,28 +3,26 @@
 NEXUS is a personal opportunity-discovery system. It learns a user's explicitly provided interests and active intentions, observes accessible sources, identifies relevant opportunities, explains why each finding matters, and provides a path to action.
 
 ## Product principles
-
 - Discovery before generic search.
 - Relevance before volume.
-- Every discovery must preserve source provenance and explain its match to user context.
+- Every discovery preserves source provenance and explains its match to user context.
 - AI enriches and evaluates retrieved evidence; it does not invent sources or replace retrieval.
-- Free-first operation: paid providers are optional, explicit, budget-guarded enhancements.
+- Free-first operation: paid providers are optional, explicit, and budget-guarded.
 - Honest coverage: no claim of universal access to the web, Telegram, or private communications.
 
-## Engineering status
+## Repository structure
+- `backend/` — query planning, provider adapters, retrieval pipeline, deterministic ranking, tests, and backend package manifest.
+- `docs/` — engineering status, architecture, and provider evaluation plan.
+- `android/` — not yet imported; the available Android scaffold is currently retained in the engineering workspace archive pending a separate source/build audit.
 
-This repository has just been initialized. The existing engineering workspace and production baseline must be imported and reconciled before any deployment. Production Railway services must not be modified until the source is reproducible, tests pass, and rollback is available.
+## Current verified baseline
+- Private GitHub repository with verified push access.
+- Search core modules and regression tests have been committed.
+- Local consolidated workspace: 122 automated tests passed.
+- Synthetic benchmark: 4 regression fixtures, 1.0 precision / 1.0 recall on those fixtures only. This is **not** a live-web quality metric.
+- Provider adapters for Brave, Tavily, and Telegram exist in the workspace; live credentials, live responses, and production wiring remain unverified.
 
-## Planned structure
+## Production safety
+The committed source is a development baseline, not a replacement for the current Railway deployment. Do not deploy until the exact production source has been recovered losslessly, the full repository is reproducible, auth/configuration and migrations are reviewed, and rollback is prepared.
 
-- `backend/` — search, source adapters, discovery, API, persistence, and worker.
-- `android/` — native Android client.
-- `docs/` — product specification, architecture, audits, and operational runbooks.
-
-## Immediate priorities
-
-1. Import and verify the current engineering workspace.
-2. Recover the authoritative deployed Search API source without encoding corruption.
-3. Build a reproducible real-world search benchmark.
-4. Integrate and compare providers behind explicit configuration and budget controls.
-5. Implement persistent user context, matching, and scheduled discovery only after search quality is measurable.
+Paid provider spend, Railway plan upgrades, production migrations, and destructive production changes require explicit authorization.
