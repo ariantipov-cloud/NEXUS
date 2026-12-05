@@ -66,3 +66,23 @@ test('unsupported or empty evidence does not become an actionable opportunity',a
  const out=await createOpportunityEngine().discover({signals:[signal('a','one',3,{title:'Museum restoration begins',domains:['culture']}),signal('b','two',2,{title:'Airline changes baggage policy',domains:['aviation']})],now});
  assert.equal(out.items.length,0);
 });
+
+test('integration gaps and competitive pressure are explicitly evaluated',()=>{
+ const need={id:'integration-need',provider:'operators',title:'Teams complain that their systems are not integrated and incompatible',demandSignals:['integration_barrier'],domains:['software']};
+ const tool={id:'integration-tool',provider:'vendor',title:'Unified workflow platform and API for business automation',supplySignals:['technology','capability'],domains:['software'],existingSolutions:['Legacy suite']};
+ const candidates=generateOpportunityCandidates({signals:[need,tool]});
+ const gap=candidates.find(x=>x.kind==='market_gap');
+ assert.equal(gap.subtype,'integration_gap');
+ const base={kind:'market_gap',subtype:'integration_gap',signalIds:['integration-need','integration-tool'],domains:['software'],demandTypes:['integration_barrier'],supplyTypes:['technology'],compatibility:.7,structured:true,evidence:[]};
+ const noCompetition=validateOpportunity(base,{signals:[need,tool],now});
+ const withCompetition=validateOpportunity({...base,competitiveEvidence:['Legacy suite']},{signals:[need,tool],now});
+ assert.ok(withCompetition.dimensions.competitivePressure>noCompetition.dimensions.competitivePressure);
+ assert.ok(withCompetition.risk>noCompetition.risk);
+ assert.ok(withCompetition.nextActions.some(x=>x.includes('alternatives')));
+});
+test('opportunity fingerprints survive new observation IDs for the same semantic entities',()=>{
+ const first=generateOpportunityCandidates({signals:[{...demand,id:'demand-old',entities:['Acme Travel']},{...supply,id:'supply-old',entities:['Acme Travel']}]});
+ const second=generateOpportunityCandidates({signals:[{...demand,id:'demand-new',entities:['Acme Travel']},{...supply,id:'supply-new',entities:['Acme Travel']}]});
+ const a=first.find(x=>x.kind==='market_gap'),b=second.find(x=>x.kind==='market_gap');
+ assert.equal(a.candidateKey,b.candidateKey);
+});

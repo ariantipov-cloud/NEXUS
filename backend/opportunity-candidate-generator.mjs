@@ -9,7 +9,7 @@ export function generateOpportunityCandidates({signals=[],knowledgeGraph={}}={})
  for(const gap of gaps){
   const ids=unique([...gap.demandSignalIds,...gap.supplySignalIds]),rows=ids.map(id=>signalIndex.get(id)).filter(Boolean);
   if(rows.length<2&&!gap.structured)continue;
-  out.push({kind:'market_gap',subtype:gap.gapType,signalIds:ids,domains:gap.domains,evidence:gap.evidence,compatibility:gap.compatibility,structured:gap.structured,problem:gap.problem,solution:gap.solution,demandTypes:gap.demandTypes,supplyTypes:gap.supplyTypes});
+  out.push({kind:'market_gap',subtype:gap.gapType,signalIds:ids,domains:gap.domains,evidence:gap.evidence,compatibility:gap.compatibility,structured:gap.structured,problem:gap.problem,solution:gap.solution,demandTypes:gap.demandTypes,supplyTypes:gap.supplyTypes,entities:unique(rows.flatMap(x=>Array.isArray(x.entities)?x.entities.map(e=>typeof e==='string'?e:e?.name):[])),targetAudience:rows.map(x=>x.targetAudience??x.audience??x.customerSegments).find(Boolean)??null,competitiveEvidence:rows.flatMap(x=>[...(Array.isArray(x.competitors)?x.competitors:[]),...(Array.isArray(x.existingSolutions)?x.existingSolutions:[]),...(Array.isArray(x.alternatives)?x.alternatives:[])]).filter(Boolean)});
  }
  for(const bridge of bridges){
   const ids=bridge.signalIds??[],rows=ids.map(id=>index.get(id)).filter(Boolean);
@@ -17,7 +17,7 @@ export function generateOpportunityCandidates({signals=[],knowledgeGraph={}}={})
   const hasDemand=rows.some(row=>normalized.find(x=>x.id===row.id)?.demand.length);
   const hasSupply=rows.some(row=>normalized.find(x=>x.id===row.id)?.supply.length);
   if(!hasDemand&&!hasSupply&&!(bridge.graphConnections??[]).length)continue;
-  out.push({kind:'cross_domain',subtype:bridge.kind,signalIds:ids,domains:bridge.domains,evidence:bridge.evidence.length?bridge.evidence:evidenceFor(rows),compatibility:bridge.compatibility,graphConnections:bridge.graphConnections??[],hasDemand,hasSupply});
+  out.push({kind:'cross_domain',subtype:bridge.kind,signalIds:ids,domains:bridge.domains,evidence:bridge.evidence.length?bridge.evidence:evidenceFor(rows),compatibility:bridge.compatibility,graphConnections:bridge.graphConnections??[],hasDemand,hasSupply,entities:unique(rows.flatMap(x=>Array.isArray(x.entities)?x.entities.map(e=>typeof e==='string'?e:e?.name):[])),targetAudience:rows.map(x=>x.targetAudience??x.audience??x.customerSegments).find(Boolean)??null,competitiveEvidence:rows.flatMap(x=>[...(Array.isArray(x.competitors)?x.competitors:[]),...(Array.isArray(x.existingSolutions)?x.existingSolutions:[]),...(Array.isArray(x.alternatives)?x.alternatives:[])]).filter(Boolean)});
  }
  // Demand-to-supply matching: explicit/lexical supply can satisfy a distinct demand.
  const demands=normalized.filter(x=>x.demand.length),supplies=normalized.filter(x=>x.supply.length);
@@ -29,7 +29,7 @@ export function generateOpportunityCandidates({signals=[],knowledgeGraph={}}={})
   const lexicalOverlap=supplyTerms.filter(x=>sharedTerms.has(x)).length;
   const compatible=demand.demand.some(x=>x.type==='unmet_need'||x.type==='access_barrier'||x.type==='cost_pressure'||x.type==='manual_work');
   if(!compatible||(!sameDomain&&!demand.domains.length&&!supply.domains.length))continue;
-  out.push({kind:'supply_demand_match',subtype:'demand_to_capability',signalIds:[demand.id,supply.id],domains:unique([...demand.domains,...supply.domains]),evidence:evidenceFor([demand.raw,supply.raw]),compatibility:Math.min(.9,.48+lexicalOverlap*.05+(sameDomain ? .12 : 0)),demandTypes:demand.demand.map(x=>x.type),supplyTypes:supply.supply.map(x=>x.type),structured:demand.explicitDemand||supply.explicitSupply});
+  out.push({kind:'supply_demand_match',subtype:'demand_to_capability',signalIds:[demand.id,supply.id],domains:unique([...demand.domains,...supply.domains]),evidence:evidenceFor([demand.raw,supply.raw]),compatibility:Math.min(.9,.48+lexicalOverlap*.05+(sameDomain ? .12 : 0)),demandTypes:demand.demand.map(x=>x.type),supplyTypes:supply.supply.map(x=>x.type),structured:demand.explicitDemand||supply.explicitSupply,entities:unique([...(demand.entities??[]),...(supply.entities??[])]),targetAudience:demand.raw.targetAudience??demand.raw.audience??demand.raw.customerSegments??null,competitiveEvidence:[...(demand.raw.competitors??[]),...(demand.raw.existingSolutions??[]),...(demand.raw.alternatives??[])]});
  }
  const dedup=new Map();
  for(const item of out){
