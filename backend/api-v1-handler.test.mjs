@@ -49,3 +49,10 @@ test('GET opportunity detail rejects malformed IDs',async()=>{
  const response=await h(req('/api/v1/opportunities/bad!id','GET'));
  assert.equal(response.status,400);
 });
+
+test('GET opportunity detail returns 404 rather than disclosing cross-tenant records',async()=>{
+ const h=createApiV1Handler({authenticate:async()=>({id:'tenant-b'}),sources:{listPublicStatus:async()=>[]},discovery:{getOpportunity:async()=>null}});
+ const response=await h(req('/api/v1/opportunities/opp_123456','GET'));
+ assert.equal(response.status,404);
+ assert.deepEqual(await response.json(),{error:'opportunity_not_found'});
+});
