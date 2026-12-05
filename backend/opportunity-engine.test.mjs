@@ -226,3 +226,19 @@ test('two independent explicit contradictions invalidate a superficially promisi
  assert.equal(result.status,'invalidated');
  assert.equal(result.validated,false);
 });
+
+test('candidate generation carries semantically related contradictory evidence into validation',()=>{
+ const rows=[
+  {id:'ctx-need',publisherDomain:'hotel-buyer.example',title:'Hotels need affordable multilingual guest support',domains:['tourism'],demandSignals:['unmet_need'],entities:['guest support']},
+  {id:'ctx-supply',publisherDomain:'api-vendor.example',title:'Translation API enables multilingual guest support',domains:['software'],supplySignals:['technology'],entities:['guest support']},
+  {id:'ctx-negative-a',publisherDomain:'review-a.example',title:'Product failed and was discontinued for guest support',domains:['tourism'],evidencePolarity:'contradicting',entities:['guest support']},
+  {id:'ctx-negative-b',publisherDomain:'review-b.example',title:'Service was unprofitable and closed after poor guest support adoption',domains:['healthcare'],evidencePolarity:'contradicting',entities:['guest support']}
+ ];
+ const candidate=generateOpportunityCandidates({signals:rows}).find(x=>x.kind==='market_gap');
+ assert.ok(candidate);
+ assert.ok(candidate.signalIds.includes('ctx-negative-a'));
+ assert.ok(candidate.signalIds.includes('ctx-negative-b'));
+ const result=validateOpportunity(candidate,{signals:rows,now});
+ assert.equal(result.status,'invalidated');
+ assert.equal(result.evidenceAssessment.contradictingSourceCount,2);
+});
