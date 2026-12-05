@@ -12,7 +12,7 @@ function termHits(text,terms){
 function hasAny(text,terms){return termHits(text,terms).length>0;}
 function scoreGroup(text,interest){
  const hits=termHits(text,tokens(interest));
- return {interest,matchedTerms:hits,matched:hits.length>0,coverage:hits.length/Math.max(1,tokens(interest).length)};
+ const coverage=hits.length/Math.max(1,tokens(interest).length);\n return {interest,matchedTerms:hits,matched:coverage>=0.5,coverage};
 }
 export function matchCandidate(candidate,profile={},intentions=[]){
  const text=candidateText(candidate),blocked=(profile.exclusions??[]).filter(x=>hasAny(text,[x]));
@@ -25,7 +25,7 @@ export function matchCandidate(candidate,profile={},intentions=[]){
  for(const i of active){
   const terms=uniq([...(i.keywords??[]),i.title].filter(Boolean));
   const hits=termHits(text,terms),loc=i.location&&candidate.location&&norm(i.location)===norm(candidate.location);
-  if(hits.length||loc){
+  if(hits.length/Math.max(1,terms.length)>=0.5||loc){
    matchedIntentions.push({id:i.id??null,title:i.title,matchedTerms:hits,locationMatch:!!loc,priority:i.priority??3});
    intentionScore=Math.max(intentionScore,(hits.length/Math.max(1,terms.length))*((i.priority??3)/5));
   }
