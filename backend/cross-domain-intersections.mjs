@@ -71,7 +71,7 @@ export function discoverCrossDomainIntersections(signals=[],knowledgeGraph={},{
   const motifs=[...termCounts].filter(([,sources])=>sources.size>=2).map(([term,sources])=>({type:'term',value:term,sourceCount:sources.size})).sort((a,b)=>b.sourceCount-a.sourceCount).slice(0,8);
   const sharedEntities=[...entityCounts].filter(([,sources])=>sources.size>=2).map(([value,sources])=>({type:'entity',value,sourceCount:sources.size})).sort((a,b)=>b.sourceCount-a.sourceCount).slice(0,8);
   const signalIds=group.map(x=>x.id),evidence=group.map(x=>({id:x.id,title:x.raw.title??null,source:x.publisher,url:x.raw.url??null,publishedAt:x.raw.publishedAt??x.raw.published_at??null,domains:x.domains}));
-  const roles={demandSignalIds,supplySignalIds,contextSignalIds:signalIds.filter(id=>!demandSignals.includes(id)&&!supplySignals.includes(id))};
+  const roles={demandSignalIds:demandSignals,supplySignalIds:supplySignals,contextSignalIds:signalIds.filter(id=>!demandSignals.includes(id)&&!supplySignals.includes(id))};
   out.push({kind:'cross_domain_intersection',signalIds,domains,publishers,independentSourceCount:publishers.length,domainDistance:Number(domainDistance.toFixed(4)),timeSpanDays:spanDays===null?null:Number(spanDays.toFixed(2)),activeDays:activeDays.length,bridgeDensity:Number(density.toFixed(4)),pairLinks:links.slice(0,40),motifs,sharedEntities,roles,demandTypes,supplyTypes,hasDemand:demandSignals.length>0,hasSupply:supplySignals.length>0,evidence,compatibility:Number(score.toFixed(4)),candidateKey:['cross_domain_intersection',...domains.sort(),...signalIds.sort()].join(':')});
  }
  return out.sort((a,b)=>b.compatibility-a.compatibility).slice(0,Math.max(1,Math.min(100,limit)));
