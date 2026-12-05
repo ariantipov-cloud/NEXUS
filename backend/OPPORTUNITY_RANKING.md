@@ -27,3 +27,12 @@ Each result carries a deterministic rank score, confidence coverage, tier
 (`priority`, `investigate`, `watch`), component breakdown, market-scale evidence,
 commercial-proof counts and an authored rationale. Ties use confidence and stable
 IDs, so repeated runs do not reshuffle equal candidates randomly.
+
+## Persistence and API surface
+
+The final rank score, tier, confidence coverage and full component breakdown are
+stored in the opportunity `dimensions` JSON. The commercial thesis, evidence
+assessment and complete explanation trail are stored with the hypothesis. The
+PostgreSQL repository hydrates these fields for `GET /api/v1/opportunities`, and
+orders saved opportunities by rank score with a legacy-score fallback. Existing
+rows remain readable without a schema migration.
