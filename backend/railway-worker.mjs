@@ -2,7 +2,6 @@ import pg from 'pg';
 import {createBridgeDiscovery} from './bridge-discovery.mjs';
 import {normalizedTokens} from './text-normalization.mjs';
 import {interestCoverage} from './interest-semantics.mjs';
-import {domainPatterns} from './opportunity-gap-detector.mjs';
 
 const {Pool}=pg;
 const DATABASE_URL=process.env.DATABASE_URL;
@@ -25,24 +24,8 @@ export function buildSynergyQuery(left,right){
  if(!a||!b||a.toLocaleLowerCase()===b.toLocaleLowerCase())return '';
  return (a+' '+b).slice(0,180);
 }
-const BRIDGE_QUERY_RULES=[
- {left:/(велосипед|cycling|bicycle|bike)/i,right:/(гор(?:ы|н)|mountain|hiking|trek)/i,ru:'горный веломаршрут',en:'mountain bike route'},
- {left:/(велосипед|cycling|bicycle|bike)/i,right:/(экскурс|тур|travel|tour)/i,ru:'велотур',en:'bike tour'},
- {left:/(рассвет|sunrise|dawn)/i,right:/(экскурс|тур|travel|tour)/i,ru:'рассветная экскурсия',en:'sunrise tour'},
- {left:/(рассвет|sunrise|dawn)/i,right:/(гор(?:ы|н)|mountain|hiking)/i,ru:'рассвет в горах',en:'mountain sunrise'},
- {left:/(фото|photograph|camera)/i,right:/(велосипед|cycling|bike)/i,ru:'фотосъёмка велогонок',en:'cycling photography'},
- {left:/(фото|photograph|camera)/i,right:/(гор(?:ы|н)|mountain|hiking)/i,ru:'горный фототур',en:'mountain photo tour'},
- {left:/(видео|video|монтаж|edit)/i,right:/(бизнес|business|earn|money|работ)/i,ru:'видеоконтент заказы',en:'video content clients'},
- {left:/(экскурс|tour)/i,right:/(гор(?:ы|н)|mountain|hiking)/i,ru:'горная экскурсия',en:'mountain tour'}
-];
 export function buildBridgeExpansionQuery(left,right){
- const core=buildSynergyQuery(left,right);if(!core)return '';
- const a=String(left??''),b=String(right??''),pair=a+' '+b,russian=/[А-Яа-яЁё]/.test(pair);
- const rule=BRIDGE_QUERY_RULES.find(x=>(x.left.test(a)&&x.right.test(b))||(x.left.test(b)&&x.right.test(a)));
- if(!rule)return core;
- const phrase=russian?rule.ru:rule.en;
- const place=russian?( /нячанг/i.test(pair)?'Нячанг':/устюжн/i.test(pair)?'Устюжна':'' ):(pair.toLowerCase().includes('nha trang')?'Nha Trang':'');
- return [phrase,place].filter(Boolean).join(' ').slice(0,180);
+ return buildSynergyQuery(left,right);
 }
 export function selectPairCandidates(leftRows=[],rightRows=[],perSide=2,synergyRows=[],leftInterest='',rightInterest=''){
  const isCross=row=>{
@@ -73,7 +56,7 @@ export async function saveCoreObservation(client,{url,title='',snippet='',provid
  const canonical=canonicalUrl(url);if(!canonical)return null;
  const host=new URL(canonical).hostname.toLowerCase().replace(/^www\./,'');
  const text=[title,snippet].filter(Boolean).join(' ');
- const domains=Object.entries(domainPatterns).filter(([,pattern])=>pattern.test(text)).map(([name])=>name);
+ const domains=[];
  const tags=normalizedTokens(text).slice(0,40);
  let published=null;
  if(publishedAt!==null&&publishedAt!==undefined&&publishedAt!==''){
@@ -81,7 +64,7 @@ export async function saveCoreObservation(client,{url,title='',snippet='',provid
   const parsed=/^\d{14}$/.test(raw)?Date.UTC(Number(raw.slice(0,4)),Number(raw.slice(4,6))-1,Number(raw.slice(6,8)),Number(raw.slice(8,10)),Number(raw.slice(10,12)),Number(raw.slice(12,14))):Date.parse(raw);
   if(Number.isFinite(parsed))published=new Date(parsed).toISOString();
  }
- const metadata={ingestion:'nexus_worker',publisherDomain:host,domains,tags};
+ const metadata={ingestion:'nexus_worker',publisherDomain:host,domains,tags,semanticExtraction:'pending'};
  const sql='INSERT INTO nexus_observations(canonical_url,source_id,source_type,title,summary,published_at,observed_at,metadata) VALUES($1,$2,$3,$4,$5,$6,NOW(),$7::jsonb) ON CONFLICT(canonical_url) DO UPDATE SET source_id=EXCLUDED.source_id,source_type=EXCLUDED.source_type,title=CASE WHEN length(EXCLUDED.title)>0 THEN EXCLUDED.title ELSE nexus_observations.title END,summary=CASE WHEN length(EXCLUDED.summary)>length(nexus_observations.summary) THEN EXCLUDED.summary ELSE nexus_observations.summary END,published_at=COALESCE(nexus_observations.published_at,EXCLUDED.published_at),observed_at=NOW(),metadata=nexus_observations.metadata||EXCLUDED.metadata RETURNING id';
  const result=await client.query(sql,[canonical,String(provider)+':'+host,String(provider).slice(0,120),String(title??'').slice(0,500),String(snippet??'').slice(0,3000),published,JSON.stringify(metadata)]);
  return result.rows[0]?.id??null;
@@ -143,14 +126,14 @@ async function run(){
    const pairOffset=pairs.length?((Math.max(0,Number(runId)-1)*MAX_PAIRS)%pairs.length):0;
    const rotatedPairs=pairs.length?[...pairs.slice(pairOffset),...pairs.slice(0,pairOffset)]:[];
    const selectedPairs=rotatedPairs.slice(0,MAX_PAIRS);
-   const plans=await bridgeDiscovery.generateDeterministicPlans(selectedPairs.map(([left,right],index)=>({id:String(index),interestA:left.topic,interestB:right.topic})));
+   const plans=await bridgeDiscovery.generatePlans(selectedPairs.map(([left,right],index)=>({id:String(index),interestA:left.topic,interestB:right.topic})));
    bridgePlans+=plans.length;
    const groups=[];
    for(let index=0;index<selectedPairs.length;index++){
     const [left,right]=selectedPairs[index],plan=plans[index];
     const leftRows=interestResults.get(left.id)??[],rightRows=interestResults.get(right.id)??[];
-    const synergyQuery=buildSynergyQuery(left.topic,right.topic);
-    const expandedQuery=buildBridgeExpansionQuery(left.topic,right.topic);
+    const synergyQuery=plan?.queries?.[0]??buildSynergyQuery(left.topic,right.topic);
+    const expandedQuery=plan?.queries?.[1]??'';
     let synergyRows=[],expandedResults=0,expandedQueryAttempted=false;
     if(synergyQuery){
      synergyQueries++;
