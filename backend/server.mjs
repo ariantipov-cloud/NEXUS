@@ -38,7 +38,7 @@ export function createNexusHttpServer({api,providerRuntime,internalToken,logger=
    if((req.method==='GET'||req.method==='HEAD')&&STATIC_ASSETS.has(url.pathname)){
     const asset=await staticAsset(url.pathname);if(!asset){res.writeHead(404,{'content-type':'text/plain; charset=utf-8'});res.end('Not found');return;}
     const ext=asset.name.slice(asset.name.lastIndexOf('.'));
-    res.writeHead(200,{'content-type':STATIC_TYPES[ext]??'application/octet-stream','cache-control':asset.name==='index.html'||asset.name==='sw.js'?'no-cache':'public, max-age=3600','x-content-type-options':'nosniff','referrer-policy':'strict-origin-when-cross-origin','content-security-policy':\"default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data: https:; manifest-src 'self'; base-uri 'none'; frame-ancestors 'none'\"});
+    res.writeHead(200,{'content-type':STATIC_TYPES[ext]??'application/octet-stream','cache-control':asset.name==='index.html'||asset.name==='sw.js'?'no-cache':'public, max-age=3600','x-content-type-options':'nosniff','referrer-policy':'strict-origin-when-cross-origin','content-security-policy':"default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data: https:; manifest-src 'self'; base-uri 'none'; frame-ancestors 'none'"});
     res.end(req.method==='HEAD'?undefined:asset.body);return;
    }
    if(req.method==='GET'&&url.pathname==='/health'){
