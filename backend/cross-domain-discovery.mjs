@@ -1,4 +1,5 @@
 import {extractOpportunitySignals} from './opportunity-gap-detector.mjs';
+import {linkObservationEvidence} from './evidence-links.mjs';
 const clamp=(n,a=0,b=1)=>Math.max(a,Math.min(b,Number.isFinite(n)?n:a));
 const unique=v=>[...new Set(v.filter(Boolean))];
 const list=v=>Array.isArray(v)?v:[];
@@ -9,9 +10,10 @@ export function discoverCrossDomainBridges(signals=[],knowledgeGraph={}){
   const a=rows[i],b=rows[j];if(!a.id||!b.id||a.id===b.id)continue;
   const shared=a.domains.filter(x=>b.domains.includes(x)),left=a.domains.filter(x=>!shared.includes(x)),right=b.domains.filter(x=>!shared.includes(x));
   if(!left.length||!right.length)continue;
+  const link=linkObservationEvidence(a,b,knowledgeGraph);if(!link.linked)continue;
   const key=[a.id,b.id].sort().join('|');if(seen.has(key))continue;seen.add(key);
   const evidence=[a,b].map(x=>({id:x.id,source:x.source??x.provider??'unknown',url:x.url??null,title:x.title??null,publishedAt:x.publishedAt??x.published_at??null}));
-  out.push({kind:'cross_domain_bridge',signalIds:[a.id,b.id],domains:unique([...left,...right]),leftDomains:left,rightDomains:right,sharedDomains:shared,evidence,compatibility:clamp(.42+Math.min(.28,(left.length+right.length-2)*.08)),graphConnections:[]});
+  out.push({kind:'cross_domain_bridge',signalIds:[a.id,b.id],domains:unique([...left,...right]),leftDomains:left,rightDomains:right,sharedDomains:shared,evidence,compatibility:clamp(.3+link.score*.6),graphConnections:link.graphConnections??[],evidenceLinks:[{kind:link.kind,sharedTerms:link.sharedTerms,sharedEntities:link.sharedEntities,score:link.score}]});
  }
  const entities=new Map(list(knowledgeGraph.entities).map(x=>[String(x.id),x]));
  for(const relation of list(knowledgeGraph.relationships)){
