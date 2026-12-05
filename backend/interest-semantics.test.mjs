@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {interestCoverage} from './interest-semantics.mjs';
+import {interestCoverage,interestBridgeEvidence} from './interest-semantics.mjs';
 
 test('Russian inflections are normalized without domain synonym rules',()=>{
  assert.equal(interestCoverage('велосипеды','велосипедный маршрут').coverage,1);
@@ -16,4 +16,9 @@ test('location overlap cannot satisfy a missing subject term',()=>{
 });
 test('short technical interests remain matchable',()=>{
  assert.equal(interestCoverage('AI','AI research tools').coverage,1);
+});
+
+test('interest bridge evidence requires both interests in one statement',()=>{
+ assert.equal(interestBridgeEvidence('photography','cycling','Photography exhibition. Cycling event schedule.').matched,false);
+ assert.equal(interestBridgeEvidence('photography','cycling','Photography for cycling events.').matched,true);
 });
