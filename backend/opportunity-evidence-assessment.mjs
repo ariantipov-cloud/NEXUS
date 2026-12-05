@@ -12,12 +12,12 @@ function explicitPolarity(row){
  return null;
 }
 function directDemand(row){return ['customerInterview','customer_interview','waitlistCount','purchaseCount','paidPilot','signedContract','revenue','willingnessToPay','conversionRate','retentionRate','repeatUsage'].some(k=>row[k]!==undefined&&row[k]!==null&&row[k]!==false&&row[k]!=='');}
-function directFeasibility(row){return ['workingPrototype','pilotResult','deploymentCount','activeUsers','integrationComplete','provider','capability','technology','solution'].some(k=>row[k]!==undefined&&row[k]!==null&&row[k]!==false&&row[k]!=='');}
+function directFeasibility(row){return ['workingPrototype','pilotResult','deploymentCount','activeUsers','integrationComplete','capability','technology','solution'].some(k=>row[k]!==undefined&&row[k]!==null&&row[k]!==false&&row[k]!=='');}
 export function assessOpportunityEvidence(candidate,signals=[]){
  const byId=new Map(signals.map(x=>[String(x.id),x]));
  const rows=unique((candidate.signalIds??[]).map(String)).map(id=>byId.get(id)).filter(Boolean);
  const items=rows.map(row=>{
-  const content=text(row),explicit=explicitPolarity(row),negative=explicit==='contradicting'||NEGATIVE.test(content),positive=explicit==='supporting'||POSITIVE.test(content)||directDemand(row)||directFeasibility(row)||(row.demandSignals??[]).length>0||(row.supplySignals??[]).length>0;
+  const content=text(row),explicit=explicitPolarity(row),negative=explicit==='contradicting'||(!explicit&&NEGATIVE.test(content)),positive=explicit==='supporting'||(!explicit&&(POSITIVE.test(content)||directDemand(row)||directFeasibility(row)||(row.demandSignals??[]).length>0||(row.supplySignals??[]).length>0));
   const polarity=negative?'contradicting':positive?'supporting':'neutral';
   const demandProof=directDemand(row)||(row.demandSignals??[]).length>0||/(customer interview|waitlist|paid pilot|signed contract|purchase|paying customer|willingness to pay|плат.*клиент|лист ожидания|интервью.*клиент|оплат.*пилот)/iu.test(content);
   const feasibilityProof=directFeasibility(row)||(row.supplySignals??[]).length>0;
