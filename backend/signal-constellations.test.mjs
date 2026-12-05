@@ -39,3 +39,12 @@ test('Russian word forms converge into one multi-source weak-signal motif',()=>{
  assert.ok(out.length>0);
  assert.ok(out[0].weakSignal.motifs.some(x=>x.term==='отел'||x.term==='автоматизац'||x.term==='поддержк'));
 });
+
+test('does not form a constellation from one generic shared word plus domain and time proximity',()=>{
+ const rows=[
+  row('m1','physics-wire',1,'Quantum model predicts battery stability',['research']),
+  row('m2','museum-wire',2,'Museum model guides restoration design',['research']),
+  row('m3','aviation-wire',3,'Airline model forecasts passenger demand',['research'])
+ ];
+ assert.equal(detectSignalConstellations(rows,{now}).length,0);
+});
