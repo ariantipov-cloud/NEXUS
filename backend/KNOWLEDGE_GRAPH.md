@@ -25,6 +25,11 @@ source domains, and claim status to existing evidence-backed relationships. The
 repository normalizes, writes, and hydrates these fields while retaining the existing
 composite tenant keys and per-observation evidence links.
 
+Observation-to-entity evidence links are traversable in both directions, allowing
+independent observations to meet at a shared entity. The integration smoke test now
+loads the persisted tenant graph, composes it into the typed graph, and verifies a
+real evidence-backed path from an observation to an entity.
+
 The six-layer composition engine remains storage-agnostic: event, need, capability,
 and opportunity nodes can be composed from persisted domain records without forcing
 those concepts into a premature database redesign. The next integration step is to
