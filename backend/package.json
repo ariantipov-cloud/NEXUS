@@ -6,11 +6,12 @@
   "description": "Free-first discovery core with PostgreSQL repositories and bounded worker",
   "scripts": {
     "test": "node --test *.test.mjs",
-    "test:worker": "node --test railway-worker.test.mjs discovery-batch-handler.test.mjs discovery-batch-repository.test.mjs",
-    "check": "node --check *.mjs",
+    "test:worker": "node --test railway-worker.test.mjs bridge-discovery.test.mjs",
+    "check": "for f in *.mjs; do node --check \"$f\" || exit 1; done",
     "benchmark": "node core-benchmark.mjs",
     "start:worker": "node railway-worker.mjs",
-    "check:worker": "node --check railway-worker.mjs"
+    "check:worker": "node --check railway-worker.mjs",
+    "check:android": "gradle -p . :android:app:assembleDebug"
   },
   "engines": {
     "node": ">=20"
