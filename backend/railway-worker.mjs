@@ -27,7 +27,7 @@ export function buildSynergyQuery(left,right){
 const BRIDGE_QUERY_RULES=[
  {pattern:/(велосипед|велотур|cycling|bicycle|bike)/i,ru:['веломаршрут','велотур','велоклуб','прокат'],en:['cycling route','bike tour','cycling club','rental']},
  {pattern:/(гор|mountain|hiking|trek)/i,ru:['поход','треккинг','горный маршрут'],en:['hiking','trekking','mountain trail']},
- {pattern:/(экскурс|туризм|тур\\b|travel|tour)/i,ru:['гид','экскурсия','маршрут'],en:['guide','tour','itinerary']},
+ {pattern:/(экскурс|туризм|тур|travel|tour)/i,ru:['гид','экскурсия','маршрут'],en:['guide','tour','itinerary']},
  {pattern:/(рассвет|sunrise|dawn)/i,ru:['фотосъёмка','наблюдение','утренний тур'],en:['sunrise photography','viewing','morning tour']},
  {pattern:/(фото|photograph|camera|видео|video|монтаж|edit)/i,ru:['съёмка','контент','заказ'],en:['video creator','content','client work']},
  {pattern:/(заработ|бизнес|business|earn|money|job|работ)/i,ru:['заказы','услуги','спрос'],en:['clients','services','demand']}
@@ -53,6 +53,7 @@ function overlap(topic,text){
 }
 export function hasCrossInterestEvidence(left,right,rows=[]){
  return rows.some(row=>{
+  if(!canonicalUrl(row.url??row.canonicalUrl))return false;
   const text=[row.title,row.snippet,row.body].filter(Boolean).join(' ');
   return overlap(left,text).coverage>=0.5&&overlap(right,text).coverage>=0.5;
  });
@@ -103,7 +104,7 @@ async function run(){
   let coreObservationAvailable=false;
   try{const schema=await client.query("SELECT to_regclass('nexus_observations') AS table_name");coreObservationAvailable=Boolean(schema.rows[0]?.table_name);}catch{}
   const users=await client.query('SELECT id FROM nexus_demo_users ORDER BY created_at DESC LIMIT $1',[MAX_USERS]);
-  let userCount=0,interestCount=0,skippedInterests=0,individualQueries=0,individualResults=0,synergyQueries=0,synergyResults=0,bridgePlans=0,bridgeJudged=0,bridgeAccepted=0,bridgeAcceptedGroq=0,bridgeAcceptedFallback=0,coreObservationWrites=0,coreObservationErrors=[],saved=0,errors=[],pairDiagnostics=[];
+  let userCount=0,interestCount=0,skippedInterests=0,individualQueries=0,individualResults=0,synergyQueries=0,synergyResults=0,bridgePlans=0,bridgeCandidatesPrepared=0,bridgeJudged=0,bridgeAccepted=0,bridgeAcceptedGroq=0,bridgeAcceptedFallback=0,coreObservationWrites=0,coreObservationErrors=[],saved=0,errors=[],pairDiagnostics=[];
   for(const user of users.rows){
    const interests=await client.query('SELECT id,topic FROM nexus_demo_interests WHERE user_id=$1 ORDER BY id LIMIT $2',[user.id,MAX_INTERESTS]);
    if(!interests.rows.length)continue;
@@ -139,13 +140,14 @@ async function run(){
     const leftRows=interestResults.get(left.id)??[],rightRows=interestResults.get(right.id)??[];
     const synergyQuery=buildSynergyQuery(left.topic,right.topic);
     const expandedQuery=buildBridgeExpansionQuery(left.topic,right.topic);
-    let synergyRows=[],expandedResults=0;
+    let synergyRows=[],expandedResults=0,expandedQueryAttempted=false;
     if(synergyQuery){
      synergyQueries++;
      try{synergyRows=await search(synergyQuery);synergyResults+=synergyRows.length;}
      catch(error){errors.push({userId:user.id,synergy:[left.topic,right.topic],query:synergyQuery,error:String(error).slice(0,180)});}
      // Only spend a second retrieval when the direct pair query has no evidence for both sides.
      if(!hasCrossInterestEvidence(left.topic,right.topic,synergyRows)&&expandedQuery&&expandedQuery!==synergyQuery){
+      expandedQueryAttempted=true;
       synergyQueries++;
       try{
        const expandedRows=await search(expandedQuery);expandedResults=expandedRows.length;synergyResults+=expandedResults;
@@ -160,11 +162,13 @@ async function run(){
      }
     }
     const candidates=selectPairCandidates(leftRows,rightRows,2,synergyRows);
-    bridgeJudged+=candidates.length;
-    pairDiagnostics.push({pair:[left.topic,right.topic],mode:'dedicated_cross_interest_query',query:synergyQuery,expandedQuery:expandedResults?expandedQuery:null,candidateSources:{left:leftRows.length,right:rightRows.length,synergy:synergyRows.length,expanded:expandedResults},uniqueCandidates:candidates.length,judged:candidates.length});
+    bridgeCandidatesPrepared+=candidates.length;
+    pairDiagnostics.push({pair:[left.topic,right.topic],mode:'dedicated_cross_interest_query',query:synergyQuery,expandedQuery:expandedQueryAttempted?expandedQuery:null,candidateSources:{left:leftRows.length,right:rightRows.length,synergy:synergyRows.length,expanded:expandedResults},uniqueCandidates:candidates.length,judged:candidates.length});
     groups.push({id:String(index),interestA:left.topic,interestB:right.topic,bridge:plan?.bridge??'Interest intersection',candidates});
    }
+   const evaluatedBefore=bridgeDiscovery.getStats().judgeCandidatesEvaluated;
    const verified=await bridgeDiscovery.judgeBatch(groups);
+   bridgeJudged+=bridgeDiscovery.getStats().judgeCandidatesEvaluated-evaluatedBefore;
    for(const item of verified){
     const url=canonicalUrl(item.url);if(!url)continue;
     if(coreObservationAvailable){try{await saveCoreObservation(client,item);coreObservationWrites++;}catch(error){coreObservationErrors.push(String(error).slice(0,180));coreObservationAvailable=false;}}
@@ -175,7 +179,7 @@ async function run(){
     saved++;
    }
   }
-  const details={users:userCount,interests:interestCount,skippedInterests,individualQueries,individualResults,synergyQueries,synergyResults,bridgePlans,bridgeJudged,bridgeAccepted,bridgeAcceptedGroq,bridgeAcceptedFallback,coreObservationAvailable,coreObservationWrites,coreObservationErrors:coreObservationErrors.slice(0,10),bridgeStats:bridgeDiscovery.getStats(),pairDiagnostics:pairDiagnostics.slice(0,MAX_PAIRS),saved,errors:errors.slice(0,30)};
+  const details={users:userCount,interests:interestCount,skippedInterests,individualQueries,individualResults,synergyQueries,synergyResults,bridgePlans,bridgeCandidatesPrepared,bridgeJudged,bridgeAccepted,bridgeAcceptedGroq,bridgeAcceptedFallback,coreObservationAvailable,coreObservationWrites,coreObservationErrors:coreObservationErrors.slice(0,10),bridgeStats:bridgeDiscovery.getStats(),pairDiagnostics:pairDiagnostics.slice(0,MAX_PAIRS),saved,errors:errors.slice(0,30)};
   await client.query("UPDATE nexus_worker_runs SET status=$2,finished_at=NOW(),details=$3 WHERE id=$1",[runId,errors.length?'partial':'success',JSON.stringify(details)]);
   console.log('NEXUS_WORKER completed '+JSON.stringify(details));
  }catch(error){

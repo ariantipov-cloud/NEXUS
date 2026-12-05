@@ -57,6 +57,9 @@ test('batch bridge judging uses one Groq request and preserves pair labels',asyn
  assert.equal(rows[0].bridge,'Photography at cycling events');
  assert.equal(rows[0].bridgeMode,'groq');
  assert.equal(planner.getStats().judgeGroqSuccess,1);
+ assert.equal(planner.getStats().judgeCandidatesSubmitted,1);
+ assert.equal(planner.getStats().judgeCandidatesEvaluated,1);
+ assert.equal(planner.getStats().judgeCandidatesAccepted,1);
 });
 
 test('deterministic bridge plans avoid spending Groq calls on query generation',async()=>{
@@ -110,4 +113,15 @@ test('Russian morphology allows cross-interest fallback without single-interest 
  const accepted=lexicalFallback('велосипеды','экскурсии',rows);
  assert.equal(accepted.length,1);
  assert.equal(accepted[0].title,rows[0].title);
+});
+
+test('batch judge telemetry distinguishes the six AI budget from full lexical fallback evaluation',async()=>{
+ const planner=createBridgeDiscovery({apiKey:'test',fetchImpl:async()=>new Response('rate limited',{status:429})});
+ const group=(id,a,b)=>({id,interestA:a,interestB:b,candidates:Array.from({length:5},(_,i)=>({title:a+' '+b+' evidence '+i,snippet:'direct source evidence',url:'https://'+id+'.example/'+i}))});
+ const accepted=await planner.judgeBatch([group('p1','photography','cycling'),group('p2','boxing','video editing')]);
+ const stats=planner.getStats();
+ assert.equal(stats.judgeCandidatesSubmitted,6);
+ assert.equal(stats.judgeCandidatesFallback,10);
+ assert.equal(stats.judgeCandidatesEvaluated,10);
+ assert.equal(stats.judgeCandidatesAccepted,accepted.length);
 });

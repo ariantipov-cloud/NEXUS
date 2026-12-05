@@ -13,7 +13,7 @@ function lexicalFallback(a,b,candidates){
   .map(({_bridgeMatched,...row})=>({...row,bridgeMode:'lexical_fallback',bridgeReason:'Source contains direct terms from both interests: '+_bridgeMatched.left.join(', ')+' / '+_bridgeMatched.right.join(', ')}));
 }
 export function createBridgeDiscovery({apiKey='',model='openai/gpt-oss-20b',fetchImpl=fetch,timeoutMs=12000}={}){
- const stats={queryGroqSuccess:0,queryFallback:0,queryDeterministicPlans:0,judgeGroqSuccess:0,judgeFallback:0,judgeNoCandidates:0,queryFallbackReasons:[],judgeFallbackReasons:[]};
+ const stats={queryGroqSuccess:0,queryFallback:0,queryDeterministicPlans:0,judgeGroqSuccess:0,judgeFallback:0,judgeNoCandidates:0,judgeCandidatesSubmitted:0,judgeCandidatesFallback:0,judgeCandidatesEvaluated:0,judgeCandidatesAccepted:0,queryFallbackReasons:[],judgeFallbackReasons:[]};
  async function ask(messages){
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeoutMs);
   try{
@@ -73,9 +73,15 @@ export function createBridgeDiscovery({apiKey='',model='openai/gpt-oss-20b',fetc
      candidates.push({id:String(candidates.length),pairId:String(entry.group.id),interestA:entry.group.interestA,interestB:entry.group.interestB,bridge:entry.group.bridge,candidate:entry.candidate});
     }
    }
-   const fallback=()=>groups.flatMap(group=>lexicalFallback(group.interestA,group.interestB,group.candidates??[]).map(candidate=>({...candidate,pairId:String(group.id)})));
+   const fallback=()=>{
+    const inputCount=groups.reduce((count,group)=>count+(group.candidates??[]).length,0);
+    const rows=groups.flatMap(group=>lexicalFallback(group.interestA,group.interestB,group.candidates??[]).map(candidate=>({...candidate,pairId:String(group.id)})));
+    stats.judgeCandidatesFallback+=inputCount;stats.judgeCandidatesEvaluated+=inputCount;stats.judgeCandidatesAccepted+=rows.length;
+    return rows;
+   };
    if(!apiKey){stats.judgeFallback++;stats.judgeFallbackReasons.push('missing_api_key');return fallback();}
    if(!candidates.length){stats.judgeNoCandidates++;return [];}
+   stats.judgeCandidatesSubmitted+=candidates.length;
    try{
     const compact=candidates.map(item=>({id:item.id,interestA:item.interestA,interestB:item.interestB,bridge:item.bridge,title:clean(item.candidate.title).slice(0,160),snippet:clean(item.candidate.snippet??item.candidate.body).slice(0,220),url:item.candidate.url}));
     const data=await ask([
@@ -84,8 +90,10 @@ export function createBridgeDiscovery({apiKey='',model='openai/gpt-oss-20b',fetc
     ]);
     const allowed=new Set(candidates.map(item=>item.id)),rows=Array.isArray(data.results)?data.results:[];
     stats.judgeGroqSuccess++;
-    return rows.filter(row=>allowed.has(String(row.id))&&row.relevant===true&&clamp(row.score)>=0.72&&clean(row.reason).length>=10)
+    const accepted=rows.filter(row=>allowed.has(String(row.id))&&row.relevant===true&&clamp(row.score)>=0.72&&clean(row.reason).length>=10)
      .map(row=>{const item=candidates[Number(row.id)];return{...item.candidate,pairId:item.pairId,bridge:item.bridge,bridgeScore:clamp(row.score),bridgeMode:'groq',bridgeReason:clean(row.reason).slice(0,400)};});
+    stats.judgeCandidatesEvaluated+=candidates.length;stats.judgeCandidatesAccepted+=accepted.length;
+    return accepted;
    }catch(error){stats.judgeFallback++;stats.judgeFallbackReasons.push(String(error).slice(0,500));return fallback();}
   },
   async generateQueries({interestA,interestB,location=null}){

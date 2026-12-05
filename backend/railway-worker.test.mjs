@@ -83,12 +83,15 @@ test('deterministic bridge expansion adds domain-specific intent terms without d
 });
 test('expanded cross-interest retrieval is skipped only when one result directly covers both interests',()=>{
  assert.equal(hasCrossInterestEvidence('Велосипеды','Горы Нячанг',[
-  {title:'Велосипедный маршрут в горах Нячанга'}
+  {title:'Велосипедный маршрут в горах Нячанга',url:'https://example.test/both'}
  ]),true);
  assert.equal(hasCrossInterestEvidence('Велосипеды','Горы Нячанг',[
   {title:'Велосипедный клуб для начинающих'}
  ]),false);
  assert.equal(hasCrossInterestEvidence('Велосипеды','Горы Нячанг',[
-  {title:'Походы в горах Нячанга'}
+  {title:'Походы в горах Нячанга',url:'https://example.test/mountain'}
+ ]),false);
+ assert.equal(hasCrossInterestEvidence('Велосипеды','Горы Нячанг',[
+  {title:'Велосипеды Горы Нячанг'}
  ]),false);
 });
