@@ -7,7 +7,7 @@ function lexicalFallback(a,b,candidates){
   const left=interestCoverage(a,text),right=interestCoverage(b,text);
   return {...candidate,leftCoverage:left.coverage,rightCoverage:right.coverage,bridgeScore:clamp((left.coverage+right.coverage)/2),_bridgeMatched:{left:left.matchedTerms,right:right.matchedTerms}};
  }).filter(row=>row.leftCoverage>=1&&row.rightCoverage>=1)
-  .map(({_bridgeMatched,...row})=>({...row,bridgeMode:'lexical_fallback',bridgeReason:'Source fully covers both interests through normalized or synonymous evidence: '+_bridgeMatched.left.join(', ')+' / '+_bridgeMatched.right.join(', ')}));
+  .map(({_bridgeMatched,...row})=>({...row,bridgeMode:'lexical_fallback',bridgeReason:'Source contains normalized direct evidence for both interests: '+_bridgeMatched.left.join(', ')+' / '+_bridgeMatched.right.join(', ')}));
 }
 export function createBridgeDiscovery({apiKey='',model='openai/gpt-oss-20b',fetchImpl=fetch,timeoutMs=12000}={}){
  const stats={queryGroqSuccess:0,queryFallback:0,queryDeterministicPlans:0,judgeGroqSuccess:0,judgeFallback:0,judgeNoCandidates:0,judgeCandidatesSubmitted:0,judgeCandidatesFallback:0,judgeCandidatesEvaluated:0,judgeCandidatesAccepted:0,queryFallbackReasons:[],judgeFallbackReasons:[]};
@@ -40,7 +40,7 @@ export function createBridgeDiscovery({apiKey='',model='openai/gpt-oss-20b',fetc
    if(!apiKey){stats.queryFallback++;stats.queryFallbackReasons.push('missing_api_key');return pairs.map(fallback);}
    try{
     const data=await ask([
-     {role:'system',content:'You are NEXUS opportunity-bridge generator. For each supplied pair, find a plausible concrete real-world intersection: activities, events, communities, projects, learning, earning, tools or useful resources. Do not invent a specific event, offer, person or fact. Return JSON only: {plans:[{id:string,bridge:string,queries:string[]}]}. Preserve the language of each interest pair. Produce at most two concise search queries per pair that express a meaningful bridge, not just the two words concatenated. Keep every supplied id exactly.'},
+     {role:'system',content:'You are NEXUS opportunity-bridge generator. For each supplied pair, discover plausible non-obvious relationships across any subject area. Consider mechanisms, shared entities, dependencies, complementary capabilities, unmet needs, causal or temporal links, and signals that may connect distant fields. Do not force results into a predefined set of industries or opportunity types. Do not invent a specific event, offer, person or fact. Return JSON only: {plans:[{id:string,bridge:string,queries:string[]}]}. Preserve the language of each interest pair. Produce at most two concise search queries per pair that express a testable relationship or mechanism, not just the two words concatenated. Keep every supplied id exactly.'},
      {role:'user',content:JSON.stringify({pairs:pairs.map(p=>({id:String(p.id),interestA:p.interestA,interestB:p.interestB,location:p.location??null}))})}
     ]);
     const rows=Array.isArray(data.plans)?data.plans:[];
