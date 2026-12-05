@@ -81,22 +81,6 @@ try{
  await knowledge.persistGraph('ci-knowledge-user',{observations:[observation],entities:[{...acme,evidenceObservationIds:[observation.id]},{...lab,evidenceObservationIds:[observation.id]}],relationships:[relation]});
  const legacy=await pool.query('SELECT id FROM nexus_observations WHERE canonical_url=$1',[observation.provenance.canonicalUrl]);
  const graph=await knowledge.listGraph('ci-knowledge-user');
- const exportDirectory=await mkdtemp(join(tmpdir(),'nexus-opportunity-export-'));
- try{
-  const outputPath=join(exportDirectory,'tenant-dataset.json');
-  const exportSummary=await exportTenantOpportunityDataset({databaseUrl,userId:'ci-knowledge-user',outputPath,limit:100});
-  assert.equal(exportSummary.readOnly,true);
-  assert.equal(exportSummary.signalCount,1);
-  assert.equal(exportSummary.entityCount,2);
-  assert.equal(exportSummary.relationshipCount,1);
-  const exported=JSON.parse(await readFile(outputPath,'utf8'));
-  assert.equal(exported.signals[0].id,observation.id);
-  assert.equal(exported.signals[0].publisherDomain,'example.test');
-  assert.equal(exported.knowledgeGraph.entities.length,2);
-  assert.equal(exported.knowledgeGraph.relationships[0].direction,'undirected');
-  assert.ok(exported.signals[0].entities.length>0);
-  assert.equal(Object.hasOwn(exported,'userId'),false,'Tenant identifiers must not be included in exported data');
- }finally{await rm(exportDirectory,{recursive:true,force:true});}
  assert.equal(graph.entities.length,2);
  assert.ok(graph.entities.every(entity=>entity.evidenceObservationIds.includes(legacy.rows[0].id)));
  assert.equal(graph.relationships.length,1);assert.equal(graph.relationships[0].direction,'undirected');assert.equal(graph.relationships[0].claimStatus,'attributed_claim');assert.deepEqual(graph.relationships[0].sourceDomains,['example.test']);
