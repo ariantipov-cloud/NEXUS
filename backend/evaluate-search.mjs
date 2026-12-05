@@ -3,7 +3,7 @@ const canonical=raw=>{try{const u=new URL(String(raw));if(!['http:','https:'].in
 const norm=value=>String(value??'').normalize('NFKC').toLocaleLowerCase().replace(/[\p{P}\p{S}]+/gu,' ').replace(/\s+/g,' ').trim();
 const percentile=(values,p)=>{if(!values.length)return null;const sorted=[...values].sort((a,b)=>a-b);return sorted[Math.min(sorted.length-1,Math.max(0,Math.ceil(p*sorted.length)-1))];};
 export function evaluateSearchRun(corpus,{now=Date.now()}={}){
- const queries=Array.isArray(corpus?.queries)?corpus.queries:[],precision=[],recall=[],latencies=[],providerRelevant={},errors=new Set();
+ const queries=Array.isArray(corpus?.queries)?corpus.queries:[],precision=[],recall=[],latencies=[],providerRelevant={},relevantOwners=new Set(),errors=new Set();
  let total=0,duplicates=0,dated=0,fresh=0,locationChecked=0,locationCorrect=0,attributed=0;
  for(const query of queries){
   const rows=Array.isArray(query.results)?[...query.results].sort((a,b)=>Number(a.rank??999)-Number(b.rank??999)):[],expected=new Set((query.relevantUrls??[]).map(canonical).filter(Boolean)),seen=new Set(),top=[];
@@ -14,7 +14,7 @@ export function evaluateSearchRun(corpus,{now=Date.now()}={}){
   recall.push(expected.size?new Set(allHits.map(row=>canonical(row.url))).size/expected.size:null);
   for(const row of rows){
    total++;const url=canonical(row.url);
-   if(url){if(seen.has(url))duplicates++;seen.add(url);attributed++;if(expected.has(url)&&row.provider){const list=providerRelevant[row.provider]??new Set();list.add(url);providerRelevant[row.provider]=list;}}
+   if(url){if(seen.has(url))duplicates++;seen.add(url);attributed++;const contributionKey=String(query.id??query.query??'')+'|'+url;if(expected.has(url)&&row.provider&&!relevantOwners.has(contributionKey)){const list=providerRelevant[row.provider]??new Set();list.add(url);providerRelevant[row.provider]=list;relevantOwners.add(contributionKey);}}
    if(query.freshnessDays!==undefined&&query.freshnessDays!==null){const ts=Date.parse(row.publishedAt??'');if(Number.isFinite(ts)){dated++;if(ts<=now&&now-ts<=Number(query.freshnessDays)*86400000)fresh++;}}
    if(query.location){locationChecked++;if(norm(row.location)===norm(query.location))locationCorrect++;}
   }
