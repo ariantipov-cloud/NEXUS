@@ -106,8 +106,15 @@ export function createOsmProvider({fetchImpl=fetch,timeoutMs=15000,radiusMeters=
    if(!name)return null;
    const lat=Number(el.lat??el.center?.lat),lon=Number(el.lon??el.center?.lon);
    const details=Object.entries(tags).filter(([k])=>['tourism','leisure','amenity','natural','route','sport','access','opening_hours'].includes(k)).map(([k,v])=>`${k}: ${v}`).join('; ');
+   const semanticTags=[];
+   if(tags.leisure==='park'||tags.leisure==='garden')semanticTags.push('park green space outdoor recreation nature walking picnic');
+   if(tags.natural==='beach'||tags.sport==='swimming')semanticTags.push('beach coast swimming sea outdoor recreation');
+   if(tags.route==='bicycle'||tags.route==='mtb'||tags.bicycle==='yes')semanticTags.push('cycling bicycle bike route');
+   if(tags.tourism==='attraction'||tags.tourism==='viewpoint')semanticTags.push('tourist attraction sightseeing viewpoint');
+   if(tags.leisure==='sports_centre'||tags.leisure==='pitch')semanticTags.push('sports fitness activity');
+   if(tags.amenity==='restaurant'||tags.amenity==='cafe')semanticTags.push('food restaurant cafe dining');
    const type=el.type??'node',id=el.id;
-   return normalizeCandidate('osm',{title:name,url:`https://www.openstreetmap.org/${type}/${id}`,description:details||'OpenStreetMap map feature',location:center.label,category:null});
+   return normalizeCandidate('osm',{title:name,url:`https://www.openstreetmap.org/${type}/${id}`,description:[details,...semanticTags].filter(Boolean).join('; ')||'OpenStreetMap map feature',location:center.label,category:null});
   }).filter(Boolean);
   cache.set(key,{value:results,expires:Date.now()+cacheTtlMs});
   return results.slice(0,limit);
