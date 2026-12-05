@@ -20,10 +20,19 @@ The first demonstrable MVP must work on a free-first baseline. Paid search, adva
 - PostgreSQL repositories, rate limiter, server composition, and additive SQL migrations.
 - CI workflow and updated architecture/provider contracts.
 
-## Latest repository verification\n- Commit `d592e18`: backend syntax, regression tests, and synthetic benchmark passed in GitHub Actions (run 48).\n- Commit `a1fe79a`: canonical observation/entity/relationship normalizers and tests; backend CI passed.\n- Commit `b525a7d`: retrieval now emits canonical observations and applies deterministic profile-interest/active-intention scoring before optional AI reranking; backend CI passed.\n- Budget settlement now records actual vendor charges even when they exceed the estimate and flags the reservation as over-budget. Migration `006_provider_budget_overrun_flag.sql` adds the flag for existing ledgers.\n\n## Verification limits\n- The information model is currently a validated in-code contract. Persistent observation storage, entity resolution, relationship extraction, and graph traversal are not implemented yet.\n- GitHub Actions passed after the backend API/auth/database modules and migrations were added. The later Android CI job and per-file syntax-check refinement have not yet been observed to pass.
+## Latest repository verification
+- Commit `d592e18`: backend syntax, regression tests, and synthetic benchmark passed in GitHub Actions (run 48).
+- Commit `a1fe79a`: canonical observation/entity/relationship normalizers and tests; backend CI passed.
+- Commit `b525a7d`: retrieval emits canonical observations and applies deterministic profile-interest/active-intention scoring before optional AI reranking; backend CI passed.
+- Commit `7b189ce`: tenant-scoped knowledge repository, graph migration 007, persistence wiring, authenticated knowledge read endpoints, and API tests; backend CI passed.
+- Budget settlement now records actual vendor charges even when they exceed the estimate and flags the reservation as over-budget. Migration `006_provider_budget_overrun_flag.sql` adds the flag for existing ledgers.
+
+## Verification limits
+- Canonical observations, entities, and evidence-backed relationships now have a tenant-scoped PostgreSQL repository and migration 007. Search runtime persists observations when the repository is configured and schema is applied. Automatic entity extraction/resolution and relationship discovery are not implemented yet.
+- GitHub Actions passed after the backend API/auth/database modules and migrations were added. The later Android CI job and per-file syntax-check refinement have not yet been observed to pass.
 - GitHub currently contains a partial import of the consolidated workspace; full original worker, persistence, Android source, and tests still need exact reconciliation rather than reconstruction from memory.
 - Android Gradle build/device behavior is not yet verified.
-- SQL migrations have not been applied to any database. Migration 002 references existing demo tables and is not a general clean-install migration.
+- SQL migrations have not been applied to any database. Migration 007 must be applied before persistent knowledge endpoints work in an environment. Migration 002 references existing demo tables and is not a general clean-install migration.
 
 ## Production blockers
 - Railway Search API source was not recovered in lossless form; a previous inline build failed with a Bun parser error. Do not overwrite production from lossy extraction.

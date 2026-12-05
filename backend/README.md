@@ -24,7 +24,7 @@ npm run benchmark
 - `pipeline.mjs`: retrieval, normalization, deterministic filters, optional AI reranking and fallback.
 - `free-pipeline.mjs`: free-first/paid-budget policy.
 - `ai-runtime.mjs`: structured intent understanding and candidate reranking.
-- `postgres-repositories.mjs`: tenant-scoped persistence.
+- `postgres-repositories.mjs`: profile/intention/discovery persistence.\n- `postgres-knowledge-repository.mjs`: tenant-scoped observations, entities, evidence-backed relationships, and bounded graph reads.\n- `migrations/007_knowledge_graph.sql`: additive schema for the knowledge store.
 - `server-app.mjs` and `api-v1-handler.mjs`: authenticated API composition.
 - `railway-worker.mjs`: bounded worker implementation, not deployed.
 
