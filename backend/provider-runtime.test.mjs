@@ -30,3 +30,32 @@ test('internal bounded search can skip tenant knowledge persistence',async()=>{
  await runtime.discover({query:'cycling club',persistKnowledge:false});
  assert.equal(persisted,0);
 });
+
+
+test('OSM context flows through the real control plane and runtime into personal discovery',async()=>{
+ const {createProviderControlPlane}=await import('./provider-control-plane.mjs');
+ const {createOsmProvider}=await import('./providers.mjs');
+ const calls=[];
+ const fetchImpl=async(url,init={})=>{
+  const target=String(url);calls.push(target);
+  if(target.startsWith('https://nominatim.openstreetmap.org/search')){
+   return{ok:true,status:200,json:async()=>[{lat:'12.2388',lon:'109.1967',display_name:'Nha Trang, Khanh Hoa, Vietnam'}]};
+  }
+  if(target==='https://overpass-api.de/api/interpreter'){
+   return{ok:true,status:200,json:async()=>({elements:[{type:'node',id:42,lat:12.24,lon:109.19,tags:{name:'Nha Trang Green Park',leisure:'park'}}]})};
+  }
+  throw Error('unexpected provider request: '+target);
+ };
+ const store={get:async()=>({mode:'free',providers:{gdelt:{enabled:false},github:{enabled:false},hackernews:{enabled:false}}}),set:async()=>{}};
+ const osm=createOsmProvider({fetchImpl,minIntervalMs:0,userAgent:'NEXUS-test'});
+ const controlPlane=createProviderControlPlane({env:{},fetchImpl,configStore:store,adapters:{osm}});
+ const runtime=createProviderRuntime({controlPlane});
+ const result=await runtime.discover({query:'park Nha Trang',profile:{interests:['park walking nature']}});
+ assert.ok(calls.some(x=>x.startsWith('https://nominatim.openstreetmap.org/search')));
+ assert.ok(calls.includes('https://overpass-api.de/api/interpreter'));
+ assert.ok(result.diagnostics.enabledProviders.includes('osm'));
+ assert.equal(result.diagnostics.geoContextRetrieved,1);
+ assert.equal(result.diagnostics.geoContextMatched,1);
+ assert.equal(result.results[0]?.provider,'osm');
+ assert.match(result.results[0]?.title??'',/Nha Trang Green Park/);
+});
