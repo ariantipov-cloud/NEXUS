@@ -5,6 +5,7 @@ import {buildCausalHypotheses,summarizeCausalNetwork} from './causal-hypothesis-
 import {evaluateOpportunityLifecycle} from './opportunity-lifecycle.mjs';
 import {mutateOpportunities} from './opportunity-mutation.mjs';
 import {formulateOpportunityThesis} from './opportunity-thesis.mjs';
+import {rankOpportunities} from './opportunity-ranking.mjs';
 const clamp=(n,a=0,b=1)=>Math.max(a,Math.min(b,Number.isFinite(n)?n:a));
 const hash=value=>{let h=2166136261;for(const c of String(value)){h^=c.charCodeAt(0);h=Math.imul(h,16777619);}return (h>>>0).toString(36);};
 function excluded(candidate,profile){
@@ -64,9 +65,9 @@ export function createOpportunityEngine({defaultLimit=10,minScore=.2}={}){
    opportunity.dimensions.missingCommercialEvidence=opportunity.thesis?.missingEvidence?.length??0;
    opportunity.dimensions.intelligence={dnaScore:opportunity.dna?.complexity??0,causalEdgeCount:opportunity.causalHypotheses?.length??0,structuralAnalogyCount:opportunity.structuralAnalogies.length,mutationNovelty:opportunity.mutation?.novelty??null};
   }
-  opportunities.sort((a,b)=>(a.actionable===b.actionable?b.score-a.score:a.actionable?-1:1)||b.confidence-a.confidence);
-  const selected=opportunities.slice(0,Math.max(1,Math.min(50,limit)));
-  return {items:selected,diagnostics:{candidateCount:candidates.length,opportunities:opportunities.length,actionable:selected.filter(x=>x.actionable).length,validated:selected.filter(x=>x.validated).length,invalidated:opportunities.filter(x=>x.status==='invalidated').length,feedbackEventsUsed:model?.eventsUsed??0,personalized:!!model,elapsedMs:Date.now()-started,engineVersion:'2.3.0',crossDomainIntersections:candidates.filter(x=>x.subtype==='multi_source_intersection').length,causalHypotheses:causalEdges.length,structuralAnalogies:dnaRelations.length,mutations:mutations.length,lifecycleStates:Object.fromEntries([...new Set(opportunities.map(x=>x.lifecycle?.state??x.status))].map(state=>[state,opportunities.filter(x=>(x.lifecycle?.state??x.status)===state).length]))}};
+  const rankedOpportunities=rankOpportunities(opportunities,{signals,now});
+  const selected=rankedOpportunities.slice(0,Math.max(1,Math.min(50,limit)));
+  return {items:selected,diagnostics:{candidateCount:candidates.length,opportunities:opportunities.length,actionable:selected.filter(x=>x.actionable).length,validated:selected.filter(x=>x.validated).length,invalidated:opportunities.filter(x=>x.status==='invalidated').length,feedbackEventsUsed:model?.eventsUsed??0,personalized:!!model,elapsedMs:Date.now()-started,engineVersion:'2.4.0',crossDomainIntersections:candidates.filter(x=>x.subtype==='multi_source_intersection').length,causalHypotheses:causalEdges.length,structuralAnalogies:dnaRelations.length,mutations:mutations.length,rankTiers:Object.fromEntries(['priority','investigate','watch'].map(tier=>[tier,rankedOpportunities.filter(x=>x.rankTier===tier).length])),topRankScore:rankedOpportunities[0]?.rankScore??null,lifecycleStates:Object.fromEntries([...new Set(opportunities.map(x=>x.lifecycle?.state??x.status))].map(state=>[state,opportunities.filter(x=>(x.lifecycle?.state??x.status)===state).length]))}};
  }};
 }
 export {generateOpportunityCandidates};
