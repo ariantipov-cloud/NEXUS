@@ -76,3 +76,27 @@ test('batch judge enforces a six-source budget before calling the model',async()
  await planner.judgeBatch([{id:'p1',interestA:'photography',interestB:'cycling',candidates}]);
  assert.equal(submitted,6);
 });
+
+test('lexical fallback tolerates partial morphology-free evidence from both interests but rejects single-interest matches',()=>{
+ const rows=[
+  {title:'Photography at a cycling race',snippet:'Local event coverage'},
+  {title:'Photography workshop',snippet:'Portrait lighting'},
+  {title:'Cycling race calendar',snippet:'Upcoming road events'}
+ ];
+ const accepted=lexicalFallback('photography','cycling',rows);
+ assert.deepEqual(accepted.map(x=>x.title),['Photography at a cycling race']);
+ assert.ok(accepted[0].bridgeScore>=0.5);
+ assert.match(accepted[0].bridgeReason,/both interests/);
+});
+test('batch judge round-robins pairs within the six-candidate evidence budget',async()=>{
+ let submitted=[];
+ const planner=createBridgeDiscovery({apiKey:'test',fetchImpl:async(_url,init)=>{
+  submitted=JSON.parse(JSON.parse(init.body).messages[1].content).candidates;
+  return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({results:[]})}}]}),{status:200});
+ }});
+ const group=(id,a,b)=>({id,interestA:a,interestB:b,candidates:Array.from({length:5},(_,i)=>({title:id+' candidate '+i,snippet:'source evidence '+i,url:'https://'+id+'.example/'+i}))});
+ await planner.judgeBatch([group('p1','photography','cycling'),group('p2','boxing','video editing'),group('p3','tea','history')]);
+ assert.equal(submitted.length,6);
+ assert.deepEqual(submitted.map(x=>x.id),['0','1','2','3','4','5']);
+ assert.deepEqual(submitted.map(x=>x.interestA),['photography','boxing','tea','photography','boxing','tea']);
+});
