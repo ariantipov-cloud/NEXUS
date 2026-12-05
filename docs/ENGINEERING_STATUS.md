@@ -58,3 +58,5 @@ The benchmark is synthetic regression coverage only. It is not evidence of live-
 - Added focused engine and service integration tests. A previously existing Unicode tokenization defect in the free intelligence baseline was corrected: the regular expression had escaped Unicode property classes twice, causing Russian/English profile-overlap tokenization to fail.
 - CI is being used as the authoritative runtime check. Do not treat the engine as production-ready until the complete branch test suite passes and labelled live relevance evaluation is completed.
 - This is development-branch code only. No Railway production API or database migrations were changed.
+
+- Follow-on graph integration: extracted entities now retain the observation IDs that substantiate them; migration 008 adds tenant-scoped entity-evidence links; the PostgreSQL knowledge repository exposes bounded graph snapshots; discovery can connect otherwise unrelated observations through validated relationship edges and explain the edge plus its supporting evidence. Integration smoke now expects all eight migrations. Migration is not applied to production.
