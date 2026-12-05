@@ -1,0 +1,58 @@
+import assert from 'node:assert/strict';
+import {readdir,readFile} from 'node:fs/promises';
+import pg from 'pg';
+import {createNexusRuntime} from './server.mjs';
+
+const {Pool}=pg;
+const databaseUrl=process.env.DATABASE_URL;
+if(!databaseUrl)throw new Error('DATABASE_URL is required for integration smoke test');
+const pool=new Pool({connectionString:databaseUrl});
+const client=await pool.connect();
+let runtime=null;
+try{
+ const migrations=(await readdir(new URL('./migrations/',import.meta.url))).filter(x=>x.endsWith('.sql')).sort();
+ assert.equal(migrations.length,7,'all seven migrations must be present');
+ for(const file of migrations)await client.query(await readFile(new URL('./migrations/'+file,import.meta.url),'utf8'));
+}finally{client.release();await pool.end();}
+
+const env={
+ ...process.env,
+ DATABASE_URL:databaseUrl,
+ NEXUS_INTERNAL_TOKEN:'ci-internal-token-'.repeat(4),
+ NEXUS_AUTH_MODE:'hs256',
+ NEXUS_AUTH_SECRET:'ci-only-secret-that-is-long-enough-for-hmac-sha256-0123456789',
+ NEXUS_AUTH_ISSUER:'https://nexus-ci.invalid',
+ NEXUS_AUTH_AUDIENCE:'nexus-ci'
+};
+const fetchImpl=async(url,options={})=>{
+ const target=new URL(String(url));
+ if(target.hostname!=='api.gdeltproject.org')throw new Error('Unexpected outbound request in smoke test: '+target.hostname);
+ return new Response(JSON.stringify({articles:[{
+  title:'Cycling club community event',
+  url:'https://example.test/cycling-club-event',
+  seendate:'20261205100000',
+  domain:'example.test'
+ }]}),{status:200,headers:{'content-type':'application/json'}});
+};
+runtime=await createNexusRuntime({env,fetchImpl,logger:{error(){},warn(){}}});
+const address=await new Promise((resolve,reject)=>{
+ runtime.server.once('error',reject);
+ runtime.server.listen(0,'127.0.0.1',()=>resolve(runtime.server.address()));
+});
+const base='http://127.0.0.1:'+address.port;
+try{
+ const health=await fetch(base+'/health');
+ assert.equal(health.status,200);
+ const unauthorized=await fetch(base+'/api/search?q=cycling%20club');
+ assert.equal(unauthorized.status,401);
+ const response=await fetch(base+'/api/search?q=cycling%20club',{headers:{'x-nexus-internal-token':env.NEXUS_INTERNAL_TOKEN}});
+ assert.equal(response.status,200);
+ const body=await response.json();
+ assert.ok(body.results.some(x=>x.url==='https://example.test/cycling-club-event'));
+ const apiHealth=await fetch(base+'/api/v1/health');
+ assert.equal(apiHealth.status,401,'versioned API must reject anonymous callers');
+ console.log('NEXUS integration smoke passed: migrations, PostgreSQL, provider runtime, internal auth, legacy search contract, and API auth guard');
+}finally{
+ await new Promise(resolve=>runtime.server.close(resolve));
+ await runtime.db.end();
+}
