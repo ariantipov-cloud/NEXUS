@@ -1,0 +1,15 @@
+const id=v=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,80}$/.test(v);
+const clean=(v,n=240)=>String(v??'').normalize('NFKC').trim().slice(0,n);
+const list=(v,max=30)=>[...new Set((Array.isArray(v)?v:[]).map(x=>clean(x)).filter(Boolean))].slice(0,max);
+const allowed=(v,values,fallback)=>values.includes(v)?v:fallback;
+export function createProfile(input={}){
+ const p={id:id(input.id)?input.id:undefined,userId:clean(input.userId,120),language:clean(input.language||'ru',12),timezone:clean(input.timezone||'UTC',64),interests:list(input.interests),exclusions:list(input.exclusions),preferredSources:list(input.preferredSources,20),location:input.location?{country:clean(input.location.country,80),region:clean(input.location.region,100),city:clean(input.location.city,100),radiusKm:Number.isFinite(input.location.radiusKm)?Math.max(0,Math.min(500,input.location.radiusKm)):null}:null,privacy:{useLocation:input.privacy?.useLocation===true,allowProfileLearning:input.privacy?.allowProfileLearning!==false,allowNotifications:input.privacy?.allowNotifications===true},createdAt:input.createdAt??null,updatedAt:input.updatedAt??null};
+ return p;
+}
+export function createIntention(input={}){
+ const title=clean(input.title,180);if(!title)throw new TypeError('Intention title is required');
+ return {id:id(input.id)?input.id:undefined,userId:clean(input.userId,120),title,description:clean(input.description,1200),keywords:list(input.keywords,20),category:clean(input.category,60)||'general',location:input.location?clean(input.location,120):null,status:allowed(input.status,['active','paused','completed','archived'],'active'),priority:Number.isFinite(input.priority)?Math.max(1,Math.min(5,Math.round(input.priority))):3,expiresAt:input.expiresAt?new Date(input.expiresAt).toISOString():null,createdAt:input.createdAt??null,updatedAt:input.updatedAt??null};
+}
+export function profileContext(profile={},intentions=[]){
+ const p=createProfile(profile);return {language:p.language,location:p.privacy.useLocation?p.location:null,interests:p.interests,exclusions:p.exclusions,activeIntentions:intentions.map(createIntention).filter(x=>x.status==='active').map(({title,description,keywords,category,location,priority})=>({title,description,keywords,category,location,priority}))};
+}
