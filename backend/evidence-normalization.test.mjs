@@ -47,3 +47,20 @@ test('discovery exposes normalized publisher domains in evidence and source scor
  assert.equal(out.items[0].temporal.independentSourceCount,1);
  assert.equal(out.items[0].evidence[0].source,'publisher.example');
 });
+
+
+test('unsafe and non-web source URLs never enter the evidence envelope',()=>{
+ const row=normalizeObservation({id:'unsafe-1',provider:'aggregator',title:'Untrusted link',url:'javascript:alert(1)'});
+ assert.equal(row.url,null);
+ assert.equal(row.canonicalUrl,null);
+ assert.equal(row.evidence.url,null);
+ assert.equal(row.publisherDomain,'aggregator');
+ const ftp=normalizeObservation({id:'unsafe-2',provider:'feed',title:'FTP link',url:'ftp://example.com/file'});
+ assert.equal(ftp.url,null);
+ assert.equal(ftp.evidence.url,null);
+});
+
+test('publisher identity rejects non-HTTP schemes in explicit domain fields',()=>{
+ const row=normalizeObservation({id:'unsafe-domain',provider:'feed',publisherDomain:'javascript://evil.example',title:'Safe title',url:'https://publisher.example/story'});
+ assert.equal(row.publisherDomain,'publisher.example');
+});
