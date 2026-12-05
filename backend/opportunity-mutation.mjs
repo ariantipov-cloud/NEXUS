@@ -3,7 +3,7 @@ import {validateOpportunity} from './opportunity-validation.mjs';
 const clamp=(n,a=0,b=1)=>Math.max(a,Math.min(b,Number.isFinite(n)?n:a));
 const hash=s=>{let h=2166136261;for(const c of String(s)){h^=c.charCodeAt(0);h=Math.imul(h,16777619);}return(h>>>0).toString(36);};
 export function mutateOpportunities(opportunities=[],{signals=[],now=Date.now(),limit=12,minParentScore=.42}={}){
- const parents=opportunities.filter(x=>x.confidence>=.48&&x.score>=minParentScore&&!['invalidated','expired'].includes(x.status)).slice(0,30),out=[];
+ const parents=opportunities.filter(x=>x.kind!=='opportunity_mutation'&&x.confidence>=.48&&x.score>=minParentScore&&!['invalidated','expired'].includes(x.status)).slice(0,30),out=[];
  for(let i=0;i<parents.length;i++)for(let j=i+1;j<parents.length;j++){
   const a=parents[i],b=parents[j],dnaA=a.dna??buildOpportunityDNA(a),dnaB=b.dna??buildOpportunityDNA(b),relation=compareOpportunityDNA(dnaA,dnaB);
   const domains=[...new Set([...(a.domains??[]),...(b.domains??[])])],distinct=(a.domains??[]).some(x=>!(b.domains??[]).includes(x))&&(b.domains??[]).some(x=>!(a.domains??[]).includes(x));
