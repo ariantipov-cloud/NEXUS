@@ -28,3 +28,16 @@ Understand context → Observe sources → Interpret → Match → Select → Ex
 
 ## Current implementation qualification
 The workspace contains reusable modules for query planning, provider adapters, ranking, AI orchestration, PostgreSQL repositories, authentication, API handlers, and a worker. They are not yet connected as a verified end-to-end production deployment.
+
+
+## Unified discovery engine (development branch)
+The new `backend/discovery-engine.mjs` composes retrieval candidates into user-facing discoveries:
+1. Optional enrichers add only grounded metadata and are isolated per candidate on failure.
+2. Canonical URL and content identity collapse exact duplicates while retaining alternate-source provenance.
+3. A lightweight evidence graph clusters related observations using lexical overlap, shared entities, place and temporal proximity.
+4. Personal matching evaluates active intentions, interests, exclusions and cross-interest synergy.
+5. A transparent score vector separates relevance, synergy, freshness, source diversity, novelty, actionability, confidence and negative feedback.
+6. Explanations cite the matched profile signals, source diversity and grouped evidence.
+7. The feed is sorted by composite score; custom scorers and enrichers are optional extension points.
+
+The engine is deterministic and dependency-free. It does not fetch sources, infer facts without evidence, or replace the retrieval pipeline. Thresholds are conservative defaults and require evaluation on manually labelled Russian/English live examples before production use. This module is not yet wired into the deployed API or Railway worker.
