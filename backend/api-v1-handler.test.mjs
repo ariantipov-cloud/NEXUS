@@ -23,10 +23,10 @@ test('opportunity feedback is authenticated, tenant-scoped and validated',async(
 
 test('opportunity history endpoint is authenticated and passes bounded tenant-scoped filters',async()=>{
  let seen=null;
- const h=createApiV1Handler({authenticate:async()=>({id:'tenant-history'}),discovery:{listOpportunities:async(userId,opts)=>(seen={userId,opts},[{id:'op-1'}])},sources:{listPublicStatus:async()=>[]}});
+ const h=createApiV1Handler({authenticate:async()=>({id:'tenant-history'}),discovery:{listOpportunities:async(userId,opts)=>(seen={userId,opts},[{id:'op-1',rankScore:.82,rankTier:'priority',thesis:{oneLine:'Grounded thesis'},evidenceAssessment:{supportingSourceCount:3},rankBreakdown:{version:'commercial-ranking-v1'},explanations:[{code:'evidence_coverage'}]}])},sources:{listPublicStatus:async()=>[]}});
  const r=await h(req('/api/v1/opportunities?limit=12&status=validated'));
  assert.equal(r.status,200);
- assert.deepEqual((await r.json()).items,[{id:'op-1'}]);
+ const items=(await r.json()).items;assert.equal(items[0].rankScore,.82);assert.equal(items[0].rankTier,'priority');assert.equal(items[0].thesis.oneLine,'Grounded thesis');assert.equal(items[0].evidenceAssessment.supportingSourceCount,3);assert.equal(items[0].rankBreakdown.version,'commercial-ranking-v1');assert.equal(items[0].explanations[0].code,'evidence_coverage');
  assert.equal(seen.userId,'tenant-history');
  assert.deepEqual(seen.opts,{limit:12,status:'validated'});
 });
