@@ -29,6 +29,21 @@ test('different domain labels alone are not evidence of a meaningful bridge',()=
  assert.equal(discoverCrossDomainBridges([left,right]).length,0);
  assert.equal(generateOpportunityCandidates({signals:[left,right]}).length,0);
 });
+test('knowledge-graph relationships can connect unrelated vocabularies without domain labels',()=>{
+ const left={id:'signal-a',provider:'source-a',title:'Unexpected orbital debris observation',url:'https://a.example/story'};
+ const right={id:'signal-b',provider:'source-b',title:'New autonomous collision avoidance protocol',url:'https://b.example/story'};
+ const graph={
+  entities:[
+   {id:'entity-a',type:'phenomenon',name:'Orbital debris',evidenceObservationIds:['signal-a']},
+   {id:'entity-b',type:'technology',name:'Collision avoidance',evidenceObservationIds:['signal-b']}
+  ],
+  relationships:[{id:'edge-1',fromEntityId:'entity-a',toEntityId:'entity-b',type:'mitigated_by',confidence:.91,evidenceObservationIds:['signal-a','signal-b']}]
+ };
+ const bridges=discoverCrossDomainBridges([left,right],graph);
+ assert.ok(bridges.some(x=>x.kind==='knowledge_graph_bridge'&&x.graphConnections[0].type==='mitigated_by'));
+ const candidates=generateOpportunityCandidates({signals:[left,right],knowledgeGraph:graph});
+ assert.ok(candidates.some(x=>x.kind==='cross_domain'&&x.graphConnections.some(edge=>edge.type==='mitigated_by')));
+});
 test('candidate generator combines gap, cross-domain and supply-demand evidence',()=>{
  const candidates=generateOpportunityCandidates({signals:[demand,supply]});
  assert.ok(candidates.some(x=>x.kind==='market_gap'));
