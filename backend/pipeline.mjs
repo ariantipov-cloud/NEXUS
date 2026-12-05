@@ -1,11 +1,13 @@
 import {buildQueryPlan,rankCandidates} from './query-planner.mjs';
 import {searchProviders} from './providers.mjs';
+import {matchCandidate} from './matching.mjs';
+import {normalizeObservation} from './information-model.mjs';
 
 /**
- * Safe pipeline: LLM interprets and judges; deterministic code owns hard constraints.
- * LLM may reorder eligible candidates, never resurrect rejected ones.
+ * Retrieval proposes candidates; deterministic query constraints and personal context
+ * score them; AI may reorder eligible IDs but cannot create or resurrect evidence.
  */
-export async function runNexusSearch({query,profile={},activeIntent=null,intelligence,providers,limit=10}){
+export async function runNexusSearch({query,profile={},activeIntent=null,intelligence,providers,limit=10,clock=()=>Date.now()}){
  if(!intelligence)throw new Error('NEXUS intelligence adapter is required');
  const understanding=await intelligence.understandQuery({query,profile,activeIntent});
  const intent=understanding.data;
@@ -16,7 +18,14 @@ export async function runNexusSearch({query,profile={},activeIntent=null,intelli
  }).filter(Boolean);
  const plan=buildQueryPlan(query,{intent,requiredLocation:intent.location??null,semanticVariants});
  const retrieval=await searchProviders({plan,providers,limitPerVariant:10});
- const deterministic=rankCandidates(plan,retrieval.results,{limit:40});
+ const queryEligible=rankCandidates(plan,retrieval.results,{limit:40});
+ const intentions=[...(Array.isArray(profile.intentions)?profile.intentions:[]),...(activeIntent?[activeIntent]:[])];
+ const hasPersonalContext=(profile.interests?.length??0)>0||intentions.some(x=>(x?.status??'active')==='active');
+ const deterministic=queryEligible.map(candidate=>{
+  const personalMatch=matchCandidate(candidate,profile,intentions);
+  const discoveryScore=hasPersonalContext?candidate.match.score*.7+personalMatch.score*.3:candidate.match.score;
+  return{...candidate,personalMatch,discoveryScore:Number(discoveryScore.toFixed(4))};
+ }).sort((a,b)=>b.discoveryScore-a.discoveryScore).slice(0,40);
  let judged={ranked:[],usage:null};
  if(deterministic.length){
   try{judged=await intelligence.rerankCandidates({query,intent,profile,candidates:deterministic.map((c,i)=>({...c,id:String(i)}))});}
@@ -25,7 +34,9 @@ export async function runNexusSearch({query,profile={},activeIntent=null,intelli
  const byId=new Map(deterministic.map((c,i)=>[String(i),c]));
  const aiRows=(judged.ranked??[]).filter(r=>byId.has(String(r.id))&&Number(r.relevance)>=0.35);
  const aiResults=aiRows.map(r=>({...byId.get(String(r.id)),aiRelevance:r.relevance,aiReason:r.reason,matchedNeeds:r.matchedNeeds,risks:r.risks}));
- // A failed/empty judge must not erase deterministic discoveries. AI can improve ordering, not availability.
- const final=(aiResults.length?aiResults:deterministic.map(c=>({...c,aiRelevance:null,aiReason:null,rankingFallback:'deterministic'}))).slice(0,limit);
- return {query,intent,discoveryAngles:intent.discoveryAngles??[],results:final,diagnostics:{providerRuns:retrieval.providerRuns,retrieved:retrieval.results.length,deterministicEligible:deterministic.length,finalCount:final.length,aiModel:intelligence.model,rankingMode:aiResults.length?'ai':'deterministic_fallback',rerankError:judged.error??null,usage:{understanding:understanding.usage,reranking:judged.usage}}};
+ const selected=(aiResults.length?aiResults:deterministic.map(c=>({...c,aiRelevance:null,aiReason:null,rankingFallback:'deterministic'}))).slice(0,limit);
+ const observedAt=new Date(clock()).toISOString();
+ const observations=selected.map(c=>normalizeObservation({provider:c.provider??c.source??'unknown',sourceId:c.url?null:`${c.provider??c.source??'unknown'}:${c.title??'untitled'}`,url:c.url,canonicalUrl:c.canonicalUrl,title:c.title,body:c.body,publishedAt:c.publishedAt,language:intent.language??null,contentType:c.category??'document'},{observedAt}));
+ const results=selected.map((c,i)=>({...c,observationId:observations[i].id}));
+ return {query,intent,discoveryAngles:intent.discoveryAngles??[],results,observations,diagnostics:{providerRuns:retrieval.providerRuns,retrieved:retrieval.results.length,deterministicEligible:deterministic.length,finalCount:results.length,personalContextApplied:hasPersonalContext,aiModel:intelligence.model,rankingMode:aiResults.length?'ai':'deterministic_fallback',rerankError:judged.error??null,usage:{understanding:understanding.usage,reranking:judged.usage}}};
 }

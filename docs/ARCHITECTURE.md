@@ -68,3 +68,6 @@ The retrieval layer is not the final data model. New ingestion and analysis comp
 - **Relationship**: a directed, typed edge between two distinct entities. Every edge must cite one or more observation IDs as evidence and carries a bounded confidence value.
 
 The pure normalizers live in `backend/information-model.mjs`. They establish stable identities and validation without committing the project to a database schema prematurely. Persistence, entity resolution across providers, extraction, and graph traversal remain separate follow-on work. A relationship is not a fact merely because a model proposed it: it must retain evidence observation IDs for review.
+
+### Retrieval-to-knowledge integration
+The current search pipeline now emits canonical observation records alongside ranked candidates. Each returned candidate carries an `observationId`; the record retains source provenance and stable identity. Deterministic ranking also incorporates profile interests and active intentions before optional AI reranking. This is an initial bridge from retrieval into the future information model, not yet persistent knowledge storage or graph extraction.
