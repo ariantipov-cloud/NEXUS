@@ -108,3 +108,19 @@ test('accepted bridge diagnostics retain pair, title, source and decision eviden
  ]);
  assert.deepEqual(sample,{pair:'Велосипеды × Горы Нячанг',title:'Горный веломаршрут Нячанг',source:'example.test',score:.83,mode:'lexical_fallback',reason:'Both interests have semantic evidence'});
 });
+
+test('pair candidate selection promotes a cross-interest result over higher-ranked single-side noise',()=>{
+ const selected=selectPairCandidates(
+  [{title:'Велосипедный клуб',url:'https://example.test/bike',relevance:1}],
+  [{title:'Горы Нячанг hiking',url:'https://example.test/mountain',relevance:1}],
+  2,
+  [
+   {title:'Generic travel news',url:'https://example.test/noise-1',relevance:1},
+   {title:'More generic travel news',url:'https://example.test/noise-2',relevance:.99},
+   {title:'Горный веломаршрут Нячанг',url:'https://example.test/cross',relevance:.2}
+  ],
+  'Велосипеды','Горы Нячанг'
+ );
+ assert.ok(selected.some(row=>row.url==='https://example.test/cross'));
+ assert.equal(selected[0].url,'https://example.test/cross');
+});

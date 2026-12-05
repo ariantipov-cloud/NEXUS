@@ -44,11 +44,16 @@ export function buildBridgeExpansionQuery(left,right){
  const place=russian?( /нячанг/i.test(pair)?'Нячанг':/устюжн/i.test(pair)?'Устюжна':'' ):(pair.toLowerCase().includes('nha trang')?'Nha Trang':'');
  return [phrase,place].filter(Boolean).join(' ').slice(0,180);
 }
-export function selectPairCandidates(leftRows=[],rightRows=[],perSide=2,synergyRows=[]){
- const select=rows=>{const seen=new Set();return [...rows].sort((a,b)=>Number(b.relevance??0)-Number(a.relevance??0)).filter(row=>{const url=canonicalUrl(row.url??row.canonicalUrl);if(!url||seen.has(url))return false;seen.add(url);return true;}).slice(0,Math.max(1,perSide));};
+export function selectPairCandidates(leftRows=[],rightRows=[],perSide=2,synergyRows=[],leftInterest='',rightInterest=''){
+ const isCross=row=>{
+  if(!leftInterest||!rightInterest)return false;
+  const text=[row.title,row.snippet,row.body].filter(Boolean).join(' ');
+  return interestCoverage(leftInterest,text).coverage>=0.5&&interestCoverage(rightInterest,text).coverage>=0.5;
+ };
+ const select=rows=>{const seen=new Set();return [...rows].sort((a,b)=>(Number(isCross(b))-Number(isCross(a)))||Number(b.relevance??0)-Number(a.relevance??0)).filter(row=>{const url=canonicalUrl(row.url??row.canonicalUrl);if(!url||seen.has(url))return false;seen.add(url);return true;}).slice(0,Math.max(1,perSide));};
  const merged=new Map();
  for(const row of [...select(synergyRows),...select(leftRows),...select(rightRows)]){const url=canonicalUrl(row.url??row.canonicalUrl);if(url&&!merged.has(url))merged.set(url,{...row,url,queryOrigin:synergyRows.includes(row)?'cross_interest':'single_interest'});}
- return [...merged.values()].sort((a,b)=>Number(b.relevance??0)-Number(a.relevance??0)).slice(0,Math.max(1,perSide)*2);
+ return [...merged.values()].sort((a,b)=>(Number(isCross(b))-Number(isCross(a)))||Number(b.relevance??0)-Number(a.relevance??0)).slice(0,Math.max(1,perSide)*2);
 }
 function overlap(topic,text){return interestCoverage(topic,text);}
 export function hasCrossInterestEvidence(left,right,rows=[]){
@@ -151,23 +156,24 @@ async function run(){
      synergyQueries++;
      try{synergyRows=await search(synergyQuery);synergyResults+=synergyRows.length;}
      catch(error){errors.push({userId:user.id,synergy:[left.topic,right.topic],query:synergyQuery,error:String(error).slice(0,180)});}
-     // Only spend a second retrieval when the direct pair query has no evidence for both sides.
-     if(!hasCrossInterestEvidence(left.topic,right.topic,synergyRows)&&expandedQuery&&expandedQuery!==synergyQuery){
-      expandedQueryAttempted=true;
-      synergyQueries++;
-      try{
-       const expandedRows=await search(expandedQuery);expandedResults=expandedRows.length;synergyResults+=expandedResults;
-       const merged=new Map();
-       for(const row of [...synergyRows,...expandedRows]){
-        const url=canonicalUrl(row.url??row.canonicalUrl);if(!url)continue;
-        const prior=merged.get(url);
-        if(!prior||Number(row.relevance??0)>Number(prior.relevance??0))merged.set(url,{...row,url});
-       }
-       synergyRows=[...merged.values()];
-      }catch(error){errors.push({userId:user.id,synergy:[left.topic,right.topic],query:expandedQuery,error:String(error).slice(0,180)});}
-     }
     }
-    const candidates=selectPairCandidates(leftRows,rightRows,2,synergyRows);
+    let candidates=selectPairCandidates(leftRows,rightRows,2,synergyRows,left.topic,right.topic);
+    // Expand only if the actual candidate budget contains no result spanning both interests.
+    if(!hasCrossInterestEvidence(left.topic,right.topic,candidates)&&expandedQuery&&expandedQuery!==synergyQuery){
+     expandedQueryAttempted=true;
+     synergyQueries++;
+     try{
+      const expandedRows=await search(expandedQuery);expandedResults=expandedRows.length;synergyResults+=expandedResults;
+      const merged=new Map();
+      for(const row of [...synergyRows,...expandedRows]){
+       const url=canonicalUrl(row.url??row.canonicalUrl);if(!url)continue;
+       const prior=merged.get(url);
+       if(!prior||Number(row.relevance??0)>Number(prior.relevance??0))merged.set(url,{...row,url});
+      }
+      synergyRows=[...merged.values()];
+      candidates=selectPairCandidates(leftRows,rightRows,2,synergyRows,left.topic,right.topic);
+     }catch(error){errors.push({userId:user.id,synergy:[left.topic,right.topic],query:expandedQuery,error:String(error).slice(0,180)});}
+    }
     bridgeCandidatesPrepared+=candidates.length;
     pairDiagnostics.push({pair:[left.topic,right.topic],mode:'dedicated_cross_interest_query',query:synergyQuery,expandedQuery:expandedQueryAttempted?expandedQuery:null,candidateSources:{left:leftRows.length,right:rightRows.length,synergy:synergyRows.length,expanded:expandedResults},uniqueCandidates:candidates.length,judged:candidates.length});
     groups.push({id:String(index),interestA:left.topic,interestB:right.topic,bridge:plan?.bridge??'Interest intersection',candidates});
