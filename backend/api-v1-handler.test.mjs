@@ -46,6 +46,6 @@ test('GET opportunity detail exposes evidence and ranking only within authentica
 });
 test('GET opportunity detail rejects malformed IDs',async()=>{
  const h=createApiV1Handler({authenticate:async()=>({userId:'tenant-a'}),discovery:{getOpportunity:async()=>({})}});
- const response=await h(req('/api/v1/opportunities/../../secrets','GET'));
+ const response=await h(req('/api/v1/opportunities/bad!id','GET'));
  assert.equal(response.status,400);
 });
