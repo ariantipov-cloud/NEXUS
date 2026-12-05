@@ -22,6 +22,7 @@ The first demonstrable MVP must work on a free-first baseline. Paid search, adva
 
 ## Latest repository verification
 - Commit `33b4c16`: knowledge persistence is wired into provider runtime; authenticated read endpoints and provider-runtime persistence/fallback tests pass in GitHub Actions.
+- Commit `3cfdb91`: source provenance is retained per provider, canonical URLs deduplicate across providers, and alias-aware entity resolution refuses ambiguous matches; backend CI passed.
 - Commit `d592e18`: backend syntax, regression tests, and synthetic benchmark passed in GitHub Actions (run 48).
 - Commit `a1fe79a`: canonical observation/entity/relationship normalizers and tests; backend CI passed.
 - Commit `b525a7d`: retrieval emits canonical observations and applies deterministic profile-interest/active-intention scoring before optional AI reranking; backend CI passed.
