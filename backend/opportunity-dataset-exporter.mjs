@@ -17,7 +17,7 @@ export function mapPostgresRowsToEvaluationDataset({userId,observations=[],entit
    id:String(row.id),title:String(row.title??''),summary:String(row.body??row.summary??''),
    provider:row.provider??'unknown',sourceType:row.content_type??row.source_type??'document',
    url:canonical??row.source_url??row.sourceUrl??null,canonicalUrl:canonical??null,
-   publisherDomain:typeof publisherDomain==='string'?publisherDomain:publisherDomain,
+   publisherDomain:typeof publisherDomain==='string'?publisherDomain:null,publisherName:row.attribution??null,
    publishedAt:row.published_at??row.publishedAt??null,observedAt:row.observed_at??row.observedAt??null,
    language:row.language??null,entities:(entityEvidence.get(String(row.id))??[]).map(x=>({id:x.id,name:x.name,type:x.type})),
    provenance:{attribution:row.attribution??null,sourceCount:sources.length,sources}
@@ -31,7 +31,7 @@ export function mapPostgresRowsToEvaluationDataset({userId,observations=[],entit
   validFrom:row.valid_from??row.validFrom??null,validTo:row.valid_to??row.validTo??null,
   sourceDomains:row.source_domains??row.sourceDomains??[],claimStatus:row.claim_status??row.claimStatus??'association'
  }));
- return {name:name??'nexus-tenant-export',userId,exportedAt:new Date().toISOString(),signals,knowledgeGraph:{entities:graphEntities,relationships:graphRelationships}};
+ return {name:name??'nexus-tenant-export',exportedAt:new Date().toISOString(),signals,knowledgeGraph:{entities:graphEntities,relationships:graphRelationships}};
 }
 
 export async function exportTenantOpportunityDataset({databaseUrl,userId,outputPath,limit=1000}={}){
