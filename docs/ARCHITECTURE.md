@@ -47,6 +47,12 @@ The engine is deterministic and dependency-free. It does not fetch sources, infe
 Entity mentions now retain the observation IDs that support them. Migration `008_knowledge_entity_evidence.sql` stores those tenant-scoped links separately from entity identity. The knowledge repository exposes a bounded `listGraph` snapshot, and the discovery service passes that graph into the engine. The engine can therefore connect two otherwise unrelated observations when a validated relationship links entities mentioned by each observation. The resulting discovery carries the relationship type, confidence and evidence observation IDs. This is a candidate-generation signal, not proof that the underlying relationship is true; extraction still requires exact source quotes and confidence validation.
 
 
+## Domain-neutral evidence and opportunity linking
+
+The semantic core uses open-vocabulary entity types and relationship predicates rather than a fixed list of industries or topic aliases. A domain label by itself is not evidence of a relationship. Demand/supply and cross-domain candidates require either a verified knowledge-graph edge, a shared explicitly extracted entity, or multiple specific terms supported by both source observations. Partial interest matches remain relevance signals and cannot be promoted to cross-interest synergy.
+
+The Worker can optionally run bounded, quote-validated knowledge extraction and persist tenant-scoped entities and relationships. It is disabled by default, requires an explicit server-side feature flag and API key, and checks for the complete graph schema before writing. Ordinary free-first ingestion does not invent entities or silently call an unknown-cost model.
+
 ## Temporal intelligence and adaptive ranking
 The discovery engine now builds an event timeline for each evidence cluster, measures independent source coverage and temporal spread, detects emerging topic terms across multiple dates, and estimates trend strength and a bounded 7/14/30-day significance horizon. These are transparent heuristics with explicit confidence and noise-risk fields, not causal claims or calibrated probabilities. Emerging-trend eligibility requires at least three dated observations, two independent providers, activity on multiple dates, sufficient trend strength, and noise risk below the configured ceiling.
 
