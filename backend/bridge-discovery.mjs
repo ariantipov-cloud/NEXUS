@@ -17,7 +17,7 @@ export function createBridgeDiscovery({apiKey='',model='openai/gpt-oss-20b',fetc
    const response=await fetchImpl('https://api.groq.com/openai/v1/chat/completions',{
     method:'POST',
     headers:{authorization:'Bearer '+apiKey,'content-type':'application/json'},
-    body:JSON.stringify({model,temperature:0.1,max_tokens:300,response_format:{type:'json_object'},messages}),
+    body:JSON.stringify({model,temperature:0.1,max_tokens:160,response_format:{type:'json_object'},messages}),
     signal:controller.signal
    });
    if(!response.ok){const detail=await response.text();const meta=['retry-after','x-ratelimit-limit-requests','x-ratelimit-remaining-requests','x-ratelimit-limit-tokens','x-ratelimit-remaining-tokens','x-ratelimit-reset-requests','x-ratelimit-reset-tokens'].map(key=>{const value=response.headers?.get?.(key);return value?key+'='+value:null;}).filter(Boolean).join(' ');throw new Error('groq_http_'+response.status+' '+detail.replace(/\\s+/g,' ').slice(0,240)+' '+meta);}
@@ -59,10 +59,10 @@ export function createBridgeDiscovery({apiKey='',model='openai/gpt-oss-20b',fetc
    const candidates=[];
    for(const group of groups){
     for(const candidate of (group.candidates??[])){
-     if(candidates.length>=12)break;
+     if(candidates.length>=6)break;
      candidates.push({id:String(candidates.length),pairId:String(group.id),interestA:group.interestA,interestB:group.interestB,bridge:group.bridge,candidate});
     }
-    if(candidates.length>=12)break;
+    if(candidates.length>=6)break;
    }
    const fallback=()=>groups.flatMap(group=>lexicalFallback(group.interestA,group.interestB,group.candidates??[]).map(candidate=>({...candidate,pairId:String(group.id)})));
    if(!apiKey){stats.judgeFallback++;stats.judgeFallbackReasons.push('missing_api_key');return fallback();}
