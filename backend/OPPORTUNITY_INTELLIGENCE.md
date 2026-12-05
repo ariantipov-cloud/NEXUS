@@ -38,3 +38,11 @@ The discovery service loads prior lifecycle snapshots before scoring and passes 
 Run the complete backend test suite with npm test, or the focused suite with npm run test:opportunity.
 
 The synthetic tests cover DNA analogy, causal edge ordering and disclaimers, lifecycle transitions, mutation qualification, weak-signal discovery, and persistence of prior lifecycle state. Synthetic tests verify deterministic logic, not real-world causal truth, forecast accuracy, demand or profitability.
+
+## Unified evidence model (foundation)
+
+The canonical information model is defined in `information-model.mjs`: observations, entities and directed relationships have stable identities and normalized provenance. The knowledge repository stores tenant-scoped graph records while mirroring canonical public observations into the shared worker observation index. Graph relationships and entity mentions retain explicit observation evidence.
+
+Opportunity records retain their existing JSON evidence snapshot for API compatibility. Migration `010_opportunity_evidence.sql` adds normalized, tenant-scoped foreign-key links from each opportunity to canonical worker observations. This makes evidence traceable and referentially valid without breaking existing consumers. Only UUID observation IDs that exist in `nexus_observations` become normalized links; synthetic or legacy identifiers remain in the compatibility snapshot and are not falsely linked.
+
+The production API schema guard now requires this migration. The PostgreSQL integration smoke verifies that worker observations flow into discovery, that an opportunity is persisted, and that its normalized evidence links resolve to the original observation rows.
