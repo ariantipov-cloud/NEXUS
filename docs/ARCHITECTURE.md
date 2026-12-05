@@ -1,7 +1,35 @@
 # NEXUS architecture baseline
 
 ## Product definition
-NEXUS is a personal opportunity-discovery system. It learns explicitly provided interests and active intentions, observes accessible sources, detects meaningful matches, explains why a finding matters, and offers a next action.
+NEXUS is a personal opportunity-discovery system. It builds context from explicitly provided interests and active intentions, observes permitted sources, identifies relevant opportunities, explains each match, and offers a path to action.
+
+## Product strategy: working free core, optional paid boosters
+The first demonstrable MVP must work without paid APIs, subscriptions, or premium infrastructure. It may be modest in coverage or throughput, but it must complete the core user journey reliably enough to demonstrate and test:
+1. Create or edit interests and active intentions.
+2. Collect results from at least one permitted, usable source.
+3. Normalize and deduplicate observations.
+4. Rank relevant opportunities against user context.
+5. Explain the match and retain source provenance.
+6. Show a discovery feed and accept useful/not-relevant feedback.
+7. Continue operating when optional services are absent or unavailable.
+
+Paid services are upgrades, never foundations. They may improve speed, breadth, freshness, ranking quality, explanations, media enrichment, or scale. Examples include Brave Search, OpenAI models, image-generation services, paid data libraries, and cloud infrastructure. None is allowed to become a hidden hard dependency for the basic discovery loop.
+
+## Capability tiers
+### Baseline (free-first)
+- At least one source adapter that can operate under verified free terms or another user-approved accessible source.
+- Deterministic query planning, filters, normalization, canonicalization, deduplication, ranking, and explanations.
+- Local or self-hosted processing where practical.
+- A usable fallback when optional AI, search, image, or cloud providers are disabled, rate-limited, unavailable, or over budget.
+- Explicit coverage and freshness limitations rather than fake completeness.
+
+### Optional boosters
+- Additional search providers such as Brave or other paid web indexes.
+- Stronger OpenAI models for intent extraction, query expansion, grounded reranking, classification, and explanation.
+- Image generation or image enrichment for presentation, never required to identify an opportunity.
+- Paid datasets, libraries, storage, queues, compute, or cloud services to improve speed, scale, uptime, and coverage.
+
+Each booster is an adapter behind a capability interface and a feature/configuration flag. It must have a timeout, bounded retries, error isolation, observable latency and cost, and a deterministic fallback. Paid requests require explicit enablement and budget reservation. A missing key, exhausted budget, or provider outage must not break the free path. No paid calls may happen silently.
 
 ## Core loop
 Understand context → Observe sources → Interpret → Match → Select → Explain → Act → Learn.
@@ -10,21 +38,25 @@ Understand context → Observe sources → Interpret → Match → Select → Ex
 - Android client: onboarding, context editing, discovery feed, detail, feedback, account controls.
 - API: authenticated profile, intention, discovery, feedback, and action endpoints.
 - Retrieval core: query planning, provider orchestration, normalization, canonicalization, deduplication, deterministic relevance filters, optional AI reranking.
-- Source adapters: web/news providers, Telegram integration, and future RSS/official APIs.
-- PostgreSQL: user context, observations, candidate matches, feedback, retrieval runs, and quotas.
+- Source adapters: free/accessible web and official sources, optional paid search providers, Telegram integration only for permitted accessible sources, and future RSS/official APIs.
+- PostgreSQL: user context, observations, candidate matches, feedback, retrieval runs, quotas, and audit records.
 - Worker: bounded scheduled collection with leases, idempotency, retries, and backoff.
-- AI layer: intent extraction, query expansion, grounded classification/reranking, and explanations.
+- AI layer: deterministic baseline plus optional models for intent extraction, query expansion, grounded classification/reranking, and explanations.
+- Media enrichment: optional image search/generation, separate from retrieval and matching.
 
 ## Non-negotiable design constraints
 - Search is an internal capability, not the product identity.
+- The free baseline must complete a demonstrable end-to-end journey.
+- Paid capabilities improve the baseline; they do not unlock basic product existence.
 - AI cannot invent source evidence or replace retrieval.
 - Deterministic fallback must preserve useful candidates when AI fails.
-- Free-first mode must exclude paid and unknown-cost providers.
-- Paid calls require explicit configuration and budget reservation.
+- Free mode excludes paid and unknown-cost providers.
+- Paid calls require explicit configuration, visible capability state, and budget reservation.
 - Provider outages must be isolated; partial results and provider errors must be visible.
 - Every discovery preserves source URL, provider, timestamps, and match explanation.
 - Location is used only when explicitly supplied/consented.
 - Telegram coverage is limited to accessible sources; never claim universal coverage.
+- Never classify a provider as free without verifying current quotas, commercial-use terms, and limits.
 
 ## Current implementation qualification
 The workspace contains reusable modules for query planning, provider adapters, ranking, AI orchestration, PostgreSQL repositories, authentication, API handlers, and a worker. They are not yet connected as a verified end-to-end production deployment.
