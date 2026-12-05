@@ -15,6 +15,8 @@ const pool=new Pool({connectionString:DATABASE_URL,ssl:process.env.PGSSLMODE==='
 
 const tokens=value=>(String(value??'').normalize('NFKC').toLocaleLowerCase().match(/[\p{L}\p{N}]{3,}/gu)??[]);
 const unique=values=>[...new Set(values)];
+const GENERIC_INTEREST_TERMS=new Set(['новости','новость','news','updates','update','информация','инфо','general']);
+export function isMeaningfulInterest(topic){return unique(tokens(topic)).some(term=>!GENERIC_INTEREST_TERMS.has(term));}
 function overlap(topic,text){
  const terms=unique(tokens(topic)),haystack=new Set(tokens(text));
  const matched=terms.filter(term=>haystack.has(term));
@@ -47,12 +49,14 @@ async function run(){
   if(!ENABLED){await client.query("UPDATE nexus_worker_runs SET status='disabled',finished_at=NOW(),details=$2 WHERE id=$1",[runId,JSON.stringify({reason:'NEXUS_WORKER_ENABLED is not true'})]);console.log('NEXUS_WORKER disabled by configuration');return;}
   if(!DATABASE_URL||!API_URL||!INTERNAL_TOKEN)throw new Error('missing_required_configuration');
   const users=await client.query('SELECT id FROM nexus_demo_users ORDER BY created_at DESC LIMIT $1',[MAX_USERS]);
-  let userCount=0,interestCount=0,individualQueries=0,synergyQueries=0,bridgePlans=0,bridgeJudged=0,bridgeAccepted=0,saved=0,errors=[];
+  let userCount=0,interestCount=0,skippedInterests=0,individualQueries=0,synergyQueries=0,bridgePlans=0,bridgeJudged=0,bridgeAccepted=0,saved=0,errors=[];
   for(const user of users.rows){
    const interests=await client.query('SELECT id,topic FROM nexus_demo_interests WHERE user_id=$1 ORDER BY id LIMIT $2',[user.id,MAX_INTERESTS]);
    if(!interests.rows.length)continue;
    userCount++;
-   for(const interest of interests.rows){
+   const activeInterests=interests.rows.filter(interest=>isMeaningfulInterest(interest.topic));
+   skippedInterests+=interests.rows.length-activeInterests.length;
+   for(const interest of activeInterests){
     interestCount++;
     try{
      const results=await search(interest.topic);individualQueries++;
@@ -67,7 +71,7 @@ async function run(){
     }catch(error){errors.push({userId:user.id,interest:interest.topic,error:String(error).slice(0,180)});}
    }
    const pairs=[];
-   for(let a=0;a<interests.rows.length;a++)for(let b=a+1;b<interests.rows.length;b++)pairs.push([interests.rows[a],interests.rows[b]]);
+   for(let a=0;a<activeInterests.length;a++)for(let b=a+1;b<activeInterests.length;b++)pairs.push([activeInterests[a],activeInterests[b]]);
    const pairOffset=pairs.length?((Math.max(0,Number(runId)-1)*MAX_PAIRS)%pairs.length):0;
    const rotatedPairs=pairs.length?[...pairs.slice(pairOffset),...pairs.slice(0,pairOffset)]:[];
    for(const [left,right] of rotatedPairs.slice(0,MAX_PAIRS)){
@@ -91,7 +95,7 @@ async function run(){
     }catch(error){errors.push({userId:user.id,pair:[left.topic,right.topic],error:String(error).slice(0,180)});}
    }
   }
-  const details={users:userCount,interests:interestCount,individualQueries,synergyQueries,bridgePlans,bridgeJudged,bridgeAccepted,saved,errors:errors.slice(0,30)};
+  const details={users:userCount,interests:interestCount,skippedInterests,individualQueries,synergyQueries,bridgePlans,bridgeJudged,bridgeAccepted,saved,errors:errors.slice(0,30)};
   await client.query("UPDATE nexus_worker_runs SET status=$2,finished_at=NOW(),details=$3 WHERE id=$1",[runId,errors.length?'partial':'success',JSON.stringify(details)]);
   console.log('NEXUS_WORKER completed '+JSON.stringify(details));
  }catch(error){
