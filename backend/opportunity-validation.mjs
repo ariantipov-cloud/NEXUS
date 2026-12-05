@@ -3,9 +3,9 @@ const unique=v=>[...new Set(v.filter(Boolean))];
 const date=v=>{const n=typeof v==='number'?(v<1e12?v*1000:v):Date.parse(v??'');return Number.isFinite(n)?n:null;};
 function publisherIdentity(row){
  const explicit=row.publisherDomain??row.sourceDomain??row.domain;
- if(explicit){try{return new URL(String(explicit).includes('://')?String(explicit):'https://'+String(explicit)).hostname.toLowerCase().replace(/^www\\./,'');}catch{}}
+ if(explicit){try{return new URL(String(explicit).includes('://')?String(explicit):'https://'+String(explicit)).hostname.toLowerCase().replace(/^www\./,'');}catch{}}
  const raw=row.canonicalUrl??row.url??row.provenance?.url;
- if(raw){try{const u=new URL(raw);if(['http:','https:'].includes(u.protocol))return u.hostname.toLowerCase().replace(/^www\\./,'');}catch{}}
+ if(raw){try{const u=new URL(raw);if(['http:','https:'].includes(u.protocol))return u.hostname.toLowerCase().replace(/^www\./,'');}catch{}}
  return String(row.provider??row.source??row.sourceType??'unknown').toLowerCase();
 }
 const NEGATIVE=/(failed|shut down|closed|cancelled|no demand|unprofitable|discontinued|опроверг|закрыл|закрыт|отмен|не востреб|убыт|провал|нет спроса)/iu;
