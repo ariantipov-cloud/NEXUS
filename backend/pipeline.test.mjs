@@ -22,3 +22,18 @@ test('deterministic candidates survive AI provider failure',async()=>{
  const providers=[{name:'web',search:async()=>[{title:'Cycling club',body:'Group cycling rides',url:'https://x.test/club'}]}];
  const out=await runNexusSearch({query:'cycling club',intelligence,providers}); assert.equal(out.results.length,1); assert.equal(out.diagnostics.rankingMode,'deterministic_fallback'); assert.equal(out.diagnostics.rerankError,'AI unavailable');
 });
+
+
+test('hard must-have and must-not-have constraints are enforced before AI ranking',async()=>{
+ let judged=0;
+ const intelligence={model:'test',understandQuery:async()=>({data:{category:'general',sourceScope:'all',dateFilter:'none',location:null,discoveryAngles:[],mustHave:['beginner'],mustNotHave:['paid']}}),rerankCandidates:async({candidates})=>{judged=candidates.length;return {ranked:candidates.map(c=>({id:c.id,relevance:.95,reason:'eligible'}))};}};
+ const providers=[{name:'web',search:async()=>[
+  {title:'Cycling club for beginners',body:'Free group rides',url:'https://x.test/good'},
+  {title:'Cycling club for beginners',body:'Paid membership',url:'https://x.test/paid'},
+  {title:'Cycling club',body:'Free group rides',url:'https://x.test/no-beginner'}
+ ]}];
+ const out=await runNexusSearch({query:'cycling club',intelligence,providers});
+ assert.deepEqual(out.results.map(x=>x.url),['https://x.test/good']);
+ assert.equal(judged,1);
+ assert.equal(out.diagnostics.rejectedByIntent,2);
+});
