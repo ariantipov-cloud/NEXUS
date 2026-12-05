@@ -5,13 +5,13 @@ NEXUS is a personal opportunity-discovery system. It learns a user's explicitly 
 ## Product principles
 - Discovery before generic search.
 - Relevance before volume.
-- Every discovery preserves source provenance and explains its match to user context.
+- Every discovery preserves source provenance, a stable observation identity, and its match to user context.
 - AI enriches and evaluates retrieved evidence; it does not invent sources or replace retrieval.
 - Free-first operation: paid providers are optional, explicit, and budget-guarded.
 - Honest coverage: no claim of universal access to the web, Telegram, or private communications.
 
 ## Repository structure
-- `backend/` — query planning, provider adapters, retrieval pipeline, deterministic ranking, tests, and backend package manifest.
+- `backend/` — query planning, provider adapters, retrieval pipeline, deterministic personalization, canonical observation/entity/relationship model, tests, and backend package manifest.
 - `docs/` — engineering status, architecture, and provider evaluation plan.
 - `android/` — not yet imported; the available Android scaffold is currently retained in the engineering workspace archive pending a separate source/build audit.
 
