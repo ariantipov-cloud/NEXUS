@@ -121,7 +121,7 @@ test('candidate generator promotes a three-source cross-domain intersection',()=
   {id:'intersection-market',publisherDomain:'clinic-wire.example',publishedAt:new Date(base-2*86400000).toISOString(),title:'Clinics report rising demand for automated multilingual patient communication',domains:['healthcare'],demandSignals:['unmet_need'],entities:['guest support']}
  ];
  const candidates=generateOpportunityCandidates({signals});
- const item=candidates.find(x=>x.kind==='cross_domain'&&x.subtype==='multi_source_intersection');
+ const item=candidates.find(x=>x.candidateVariants?.includes('cross_domain:multi_source_intersection'));
  assert.ok(item);
  assert.equal(item.signalIds.length,3);
  assert.equal(item.hasDemand,true);
@@ -139,7 +139,8 @@ test('opportunity engine validates a multi-source cross-domain intersection thro
  const result=await createOpportunityEngine().discover({signals,now:base});
  const item=result.items.find(x=>x.candidateVariants?.includes('cross_domain:multi_source_intersection'));
  assert.ok(item);
- assert.equal(item.kind,'cross_domain');
+ assert.equal(item.kind,'market_gap');
+ assert.ok(item.candidateVariants.includes('cross_domain:multi_source_intersection'));
  assert.ok(item.validated);
  assert.ok(item.hypothesis.statement);
  assert.equal(result.diagnostics.crossDomainIntersections,1);
@@ -153,7 +154,7 @@ test('opportunity engine attaches a grounded commercial thesis and exposes missi
   {id:'thesis-market',publisherDomain:'clinic-wire.example',publishedAt:new Date(base-2*86400000).toISOString(),title:'Clinics report rising demand for automated multilingual patient communication',domains:['healthcare'],demandSignals:['unmet_need'],entities:['guest support']}
  ];
  const result=await createOpportunityEngine().discover({signals,now:base});
- const item=result.items.find(x=>x.subtype==='multi_source_intersection');
+ const item=result.items.find(x=>x.candidateVariants?.includes('cross_domain:multi_source_intersection'));
  assert.ok(item);
  assert.ok(item.thesis.oneLine.includes('small hotel operators'));
  assert.equal(item.thesis.buyer.basis,'explicit_source_field');
