@@ -1,16 +1,13 @@
-import {normalizedTokens} from './text-normalization.mjs';
+import {interestCoverage} from './interest-semantics.mjs';
 const clamp=(n,min=0,max=1)=>Math.max(min,Math.min(max,Number(n)||0));
 const clean=s=>String(s??'').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim();
-const tokens=s=>new Set(normalizedTokens(s));
 function lexicalFallback(a,b,candidates){
- const left=tokens(a),right=tokens(b);
- const score=(wanted,found)=>wanted.size?([...wanted].filter(term=>found.has(term)).length/wanted.size):0;
  return candidates.map(candidate=>{
-  const found=tokens([candidate.title,candidate.snippet,candidate.body].filter(Boolean).join(' '));
-  const leftCoverage=score(left,found),rightCoverage=score(right,found);
-  return {...candidate,leftCoverage,rightCoverage,bridgeScore:clamp((leftCoverage+rightCoverage)/2),_bridgeMatched:{left:[...left].filter(term=>found.has(term)),right:[...right].filter(term=>found.has(term))}};
- }).filter(row=>left.size>0&&right.size>0&&row.leftCoverage>=0.5&&row.rightCoverage>=0.5)
-  .map(({_bridgeMatched,...row})=>({...row,bridgeMode:'lexical_fallback',bridgeReason:'Source contains direct terms from both interests: '+_bridgeMatched.left.join(', ')+' / '+_bridgeMatched.right.join(', ')}));
+  const text=[candidate.title,candidate.snippet,candidate.body].filter(Boolean).join(' ');
+  const left=interestCoverage(a,text),right=interestCoverage(b,text);
+  return {...candidate,leftCoverage:left.coverage,rightCoverage:right.coverage,bridgeScore:clamp((left.coverage+right.coverage)/2),_bridgeMatched:{left:left.matchedTerms,right:right.matchedTerms}};
+ }).filter(row=>row.leftCoverage>=0.5&&row.rightCoverage>=0.5)
+  .map(({_bridgeMatched,...row})=>({...row,bridgeMode:'lexical_fallback',bridgeReason:'Source contains normalized or synonymous evidence for both interests: '+_bridgeMatched.left.join(', ')+' / '+_bridgeMatched.right.join(', ')}));
 }
 export function createBridgeDiscovery({apiKey='',model='openai/gpt-oss-20b',fetchImpl=fetch,timeoutMs=12000}={}){
  const stats={queryGroqSuccess:0,queryFallback:0,queryDeterministicPlans:0,judgeGroqSuccess:0,judgeFallback:0,judgeNoCandidates:0,judgeCandidatesSubmitted:0,judgeCandidatesFallback:0,judgeCandidatesEvaluated:0,judgeCandidatesAccepted:0,queryFallbackReasons:[],judgeFallbackReasons:[]};

@@ -51,3 +51,10 @@ test('short technical interests such as AI are not lost by morphology normalizat
  assert.equal(r.accepted,true);
  assert.deepEqual(r.matchedInterests,['ai']);
 });
+
+test('profile matching recognizes a semantic bicycle tour as both bicycle and excursion interests',()=>{
+ const r=matchCandidate({title:'Велотур по Нячангу',body:'Утренняя поездка с гидом'}, {interests:['велосипеды','экскурсии']},[]);
+ assert.equal(r.accepted,true);
+ assert.equal(r.synergy.detected,true);
+ assert.equal(r.synergy.interestCount,2);
+});

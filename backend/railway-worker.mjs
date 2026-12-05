@@ -1,6 +1,7 @@
 import pg from 'pg';
 import {createBridgeDiscovery} from './bridge-discovery.mjs';
 import {normalizedTokens} from './text-normalization.mjs';
+import {interestCoverage} from './interest-semantics.mjs';
 import {domainPatterns} from './opportunity-gap-detector.mjs';
 
 const {Pool}=pg;
@@ -25,20 +26,23 @@ export function buildSynergyQuery(left,right){
  return (a+' '+b).slice(0,180);
 }
 const BRIDGE_QUERY_RULES=[
- {pattern:/(велосипед|велотур|cycling|bicycle|bike)/i,ru:['веломаршрут','велотур','велоклуб','прокат'],en:['cycling route','bike tour','cycling club','rental']},
- {pattern:/(гор(?:ы|н)|mountain|hiking|trek)/i,ru:['поход','треккинг','горный маршрут'],en:['hiking','trekking','mountain trail']},
- {pattern:/(экскурс|туризм|тур|travel|tour)/i,ru:['гид','экскурсия','маршрут'],en:['guide','tour','itinerary']},
- {pattern:/(рассвет|sunrise|dawn)/i,ru:['фотосъёмка','наблюдение','утренний тур'],en:['sunrise photography','viewing','morning tour']},
- {pattern:/(фото|photograph|camera|видео|video|монтаж|edit)/i,ru:['съёмка','контент','заказ'],en:['video creator','content','client work']},
- {pattern:/(заработ|бизнес|business|earn|money|job|работ)/i,ru:['заказы','услуги','спрос'],en:['clients','services','demand']}
+ {left:/(велосипед|cycling|bicycle|bike)/i,right:/(гор(?:ы|н)|mountain|hiking|trek)/i,ru:'горный веломаршрут',en:'mountain bike route'},
+ {left:/(велосипед|cycling|bicycle|bike)/i,right:/(экскурс|тур|travel|tour)/i,ru:'велотур',en:'bike tour'},
+ {left:/(рассвет|sunrise|dawn)/i,right:/(экскурс|тур|travel|tour)/i,ru:'утренний тур',en:'sunrise tour'},
+ {left:/(рассвет|sunrise|dawn)/i,right:/(гор(?:ы|н)|mountain|hiking)/i,ru:'рассвет в горах',en:'mountain sunrise'},
+ {left:/(фото|photograph|camera)/i,right:/(велосипед|cycling|bike)/i,ru:'фотосъёмка велогонок',en:'cycling photography'},
+ {left:/(фото|photograph|camera)/i,right:/(гор(?:ы|н)|mountain|hiking)/i,ru:'горный фототур',en:'mountain photo tour'},
+ {left:/(видео|video|монтаж|edit)/i,right:/(бизнес|business|earn|money|работ)/i,ru:'видеоконтент заказы',en:'video content clients'},
+ {left:/(экскурс|tour)/i,right:/(гор(?:ы|н)|mountain|hiking)/i,ru:'горная экскурсия',en:'mountain tour'}
 ];
 export function buildBridgeExpansionQuery(left,right){
  const core=buildSynergyQuery(left,right);if(!core)return '';
- const pair=String(left+' '+right),russian=/[А-Яа-яЁё]/.test(pair),terms=[];
- for(const rule of BRIDGE_QUERY_RULES)if(rule.pattern.test(pair))terms.push(...(russian?rule.ru:rule.en));
- terms.push(...(russian?['сообщество','мероприятие','проект']:['community','event','project']));
- const expanded=[...new Set(terms)].slice(0,9);
- return (core+' '+expanded.join(' ')).slice(0,180);
+ const a=String(left??''),b=String(right??''),pair=a+' '+b,russian=/[А-Яа-яЁё]/.test(pair);
+ const rule=BRIDGE_QUERY_RULES.find(x=>(x.left.test(a)&&x.right.test(b))||(x.left.test(b)&&x.right.test(a)));
+ if(!rule)return core;
+ const phrase=russian?rule.ru:rule.en;
+ const place=russian?( /нячанг/i.test(pair)?'Нячанг':/устюжн/i.test(pair)?'Устюжна':'' ):(/nha\\s*trang/i.test(pair)?'Nha Trang':'');
+ return [phrase,place].filter(Boolean).join(' ').slice(0,180);
 }
 export function selectPairCandidates(leftRows=[],rightRows=[],perSide=2,synergyRows=[]){
  const select=rows=>{const seen=new Set();return [...rows].sort((a,b)=>Number(b.relevance??0)-Number(a.relevance??0)).filter(row=>{const url=canonicalUrl(row.url??row.canonicalUrl);if(!url||seen.has(url))return false;seen.add(url);return true;}).slice(0,Math.max(1,perSide));};
@@ -46,11 +50,7 @@ export function selectPairCandidates(leftRows=[],rightRows=[],perSide=2,synergyR
  for(const row of [...select(synergyRows),...select(leftRows),...select(rightRows)]){const url=canonicalUrl(row.url??row.canonicalUrl);if(url&&!merged.has(url))merged.set(url,{...row,url,queryOrigin:synergyRows.includes(row)?'cross_interest':'single_interest'});}
  return [...merged.values()].sort((a,b)=>Number(b.relevance??0)-Number(a.relevance??0)).slice(0,Math.max(1,perSide)*2);
 }
-function overlap(topic,text){
- const terms=unique(tokens(topic)),haystack=new Set(tokens(text));
- const matched=terms.filter(term=>haystack.has(term));
- return {matched,coverage:terms.length?matched.length/terms.length:0};
-}
+function overlap(topic,text){return interestCoverage(topic,text);}
 export function hasCrossInterestEvidence(left,right,rows=[]){
  return rows.some(row=>{
   if(!canonicalUrl(row.url??row.canonicalUrl))return false;

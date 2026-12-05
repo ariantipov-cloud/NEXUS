@@ -95,3 +95,10 @@ test('expanded cross-interest retrieval is skipped only when one result directly
   {title:'Велосипеды Горы Нячанг'}
  ]),false);
 });
+
+test('semantic bridge queries stay concise and do not force every synonym into one query',()=>{
+ assert.equal(buildBridgeExpansionQuery('Велосипеды','Горы Нячанг'),'горный веломаршрут Нячанг');
+ assert.equal(buildBridgeExpansionQuery('Велосипеды','Экскурсии'),'велотур');
+ assert.equal(buildBridgeExpansionQuery('Рассветы','Экскурсии'),'утренний тур');
+ assert.equal(buildBridgeExpansionQuery('Горы Нячанг','Устюжна'),'Горы Нячанг Устюжна');
+});

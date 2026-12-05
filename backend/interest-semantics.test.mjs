@@ -1,0 +1,17 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {interestCoverage} from './interest-semantics.mjs';
+
+test('bike tour evidence can satisfy bicycle and excursion interests',()=>{
+ assert.equal(interestCoverage('велосипеды','велотур по Нячангу').coverage,1);
+ assert.equal(interestCoverage('экскурсии','велотур по Нячангу').coverage,1);
+});
+test('mountain route aliases retain both mountain and bicycle constraints',()=>{
+ assert.equal(interestCoverage('велосипеды','горный веломаршрут Нячанг').coverage,1);
+ assert.equal(interestCoverage('горы Нячанг','горный веломаршрут Нячанг').coverage,1);
+ assert.equal(interestCoverage('горы Нячанг','веломаршрут без гор и без Нячанга').coverage,0);
+});
+test('sunrise excursion aliases connect morning tours to both interests',()=>{
+ assert.equal(interestCoverage('рассветы','утренний тур').coverage,1);
+ assert.equal(interestCoverage('экскурсии','утренний тур').coverage,1);
+});

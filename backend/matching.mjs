@@ -1,4 +1,5 @@
 import {normalizeToken} from './text-normalization.mjs';
+import {interestCoverage} from './interest-semantics.mjs';
 const tokens=s=>[...new Set((String(s??'').normalize('NFKC').toLocaleLowerCase().match(/[\p{L}\p{N}]{2,}/gu)??[]).map(normalizeToken).filter(token=>token.length>=2))];
 const uniq=a=>[...new Set(a)],norm=s=>String(s??'').normalize('NFKC').toLocaleLowerCase().trim();
 function candidateText(c){return [c.title,c.body,c.summary,c.category,c.location].filter(Boolean).join(' ');}
@@ -9,11 +10,10 @@ function termHits(text,terms){
 }
 function hasAny(text,terms){return termHits(text,terms).length>0;}
 function scoreGroup(text,interest){
+ const {matchedTerms,coverage}=interestCoverage(interest,text);
  const parts=uniq(tokens(interest));
- const hits=termHits(text,[interest]);
- const coverage=hits.length/Math.max(1,parts.length);
  const minimumCoverage=parts.length<=1?1:Math.max(2,Math.ceil(parts.length*0.5))/parts.length;
- return {interest,matchedTerms:hits,matched:coverage>=minimumCoverage,coverage};
+ return {interest,matchedTerms,matched:coverage>=minimumCoverage,coverage};
 }
 export function matchCandidate(candidate,profile={},intentions=[]){
  const text=candidateText(candidate),blocked=(profile.exclusions??[]).filter(x=>hasAny(text,[x]));
