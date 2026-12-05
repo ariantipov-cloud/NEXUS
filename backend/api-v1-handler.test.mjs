@@ -12,11 +12,12 @@ test('opportunity feedback is authenticated, tenant-scoped and validated',async(
  let received=null;
  const discovery={recordOpportunityFeedback:async(userId,input)=>(received={userId,input},{id:'feedback-1'})};
  const h=createApiV1Handler({authenticate:async()=>({id:'tenant-a'}),discovery,sources:{listPublicStatus:async()=>[]}});
- const ok=await h(req('/api/v1/opportunities/opp_abc123/feedback','POST',{type:'validated',note:'confirmed'}));
+ const ok=await h(req('/api/v1/opportunities/opp_abc123/feedback','POST',{type:'validated',note:'confirmed',reasons:['evidence','buyer']}));
  assert.equal(ok.status,201);
  assert.equal(received.userId,'tenant-a');
  assert.equal(received.input.opportunityId,'opp_abc123');
  assert.equal((await h(req('/api/v1/opportunities/opp_abc123/feedback','POST',{type:'invalid'}))).status,400);
+ assert.equal((await h(req('/api/v1/opportunities/opp_abc123/feedback','POST',{type:'useful',reasons:['made_up']}))).status,400);
  assert.equal((await h(req('/api/v1/opportunities/opp_abc123/feedback','POST',{type:'useful',userId:'spoof'}))).status,400);
 });
 
