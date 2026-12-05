@@ -213,3 +213,16 @@ test('opportunity feedback learns dimension preferences and applies them to matc
  assert.ok(high.learning.matchedFeatures.includes('reason:evidence'));
  assert.ok(high.learning.adjustment>0);
 });
+
+test('two independent explicit contradictions invalidate a superficially promising opportunity',()=>{
+ const rows=[
+  {id:'support',publisherDomain:'buyer.example',title:'Hotels need multilingual guest support',demandSignals:['unmet_need']},
+  {id:'contra-a',publisherDomain:'review-a.example',title:'Product failed',evidencePolarity:'contradicting'},
+  {id:'contra-b',publisherDomain:'review-b.example',title:'Service was discontinued',evidencePolarity:'contradicting'}
+ ];
+ const candidate={kind:'cross_domain',subtype:'multi_source_intersection',signalIds:rows.map(x=>x.id),domains:['tourism','software'],demandTypes:['unmet_need'],supplyTypes:['technology'],hasDemand:true,hasSupply:true,structured:true,compatibility:.9,evidence:[]};
+ const result=validateOpportunity(candidate,{signals:rows,now});
+ assert.equal(result.evidenceAssessment.contradictionScore,.95);
+ assert.equal(result.status,'invalidated');
+ assert.equal(result.validated,false);
+});
