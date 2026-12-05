@@ -1,5 +1,9 @@
 import {generateOpportunityCandidates} from './opportunity-candidate-generator.mjs';
 import {learnOpportunityPreferences,scoreOpportunityWithLearning,validateOpportunity} from './opportunity-validation.mjs';
+import {buildOpportunityDNA,findSimilarOpportunityDNA} from './opportunity-dna.mjs';
+import {buildCausalHypotheses,summarizeCausalNetwork} from './causal-hypothesis-engine.mjs';
+import {evaluateOpportunityLifecycle} from './opportunity-lifecycle.mjs';
+import {mutateOpportunities} from './opportunity-mutation.mjs';
 const clamp=(n,a=0,b=1)=>Math.max(a,Math.min(b,Number.isFinite(n)?n:a));
 const hash=value=>{let h=2166136261;for(const c of String(value)){h^=c.charCodeAt(0);h=Math.imul(h,16777619);}return (h>>>0).toString(36);};
 function excluded(candidate,profile){
@@ -26,9 +30,27 @@ export function createOpportunityEngine({defaultLimit=10,minScore=.2}={}){
     {code:'independent_sources',text:'Независимых источников: '+opportunity.hypothesis.independentSources+'; наблюдений: '+opportunity.hypothesis.observationCount,evidence:opportunity.hypothesis.evidenceSignalIds??[]}
    ]});
   }
+  const causalEdges=buildCausalHypotheses(signals,{limit:60});
+  const causalBySignal=new Map();
+  for(const edge of causalEdges){for(const id of [edge.fromId,edge.toId]){const list=causalBySignal.get(id)??[];list.push(edge);causalBySignal.set(id,list);}}
+  for(const opportunity of opportunities){
+   opportunity.causalHypotheses=(opportunity.signalIds??[]).flatMap(id=>causalBySignal.get(String(id))??[]).filter((edge,index,all)=>all.findIndex(x=>x.fromId===edge.fromId&&x.toId===edge.toId)===index).slice(0,8);
+   opportunity.causalNetwork=summarizeCausalNetwork(opportunity.causalHypotheses);
+   opportunity.lifecycle=evaluateOpportunityLifecycle(opportunity,{signals,now});
+   opportunity.dna=buildOpportunityDNA(opportunity);
+   opportunity.explanations.push({code:'opportunity_dna',text:'Структурный профиль возможности сформирован для поиска аналогий между отраслями.',evidence:opportunity.signalIds??[]});
+   if(opportunity.causalHypotheses.length)opportunity.explanations.push({code:'causal_hypotheses',text:'Найдены временные и текстовые связи; причинность не доказана.',evidence:opportunity.causalHypotheses.flatMap(x=>[x.fromId,x.toId])});
+   opportunity.explanations.push({code:'opportunity_lifecycle',text:'Текущая стадия жизненного цикла: '+opportunity.lifecycle.state,evidence:opportunity.signalIds??[]});
+  }
+  const mutations=mutateOpportunities(opportunities,{signals,now,limit:Math.min(12,limit)});
+  opportunities.push(...mutations);
+  const dnaRelations=findSimilarOpportunityDNA(opportunities.filter(x=>x.kind!=='opportunity_mutation'),{minScore:.24,limit:40});
+  const dnaById=new Map();
+  for(const relation of dnaRelations){for(const id of [relation.leftId,relation.rightId]){const list=dnaById.get(id)??[];list.push(relation);dnaById.set(id,list);}}
+  for(const opportunity of opportunities){opportunity.structuralAnalogies=(dnaById.get(opportunity.id)??[]).slice(0,5);}
   opportunities.sort((a,b)=>(a.actionable===b.actionable?b.score-a.score:a.actionable?-1:1)||b.confidence-a.confidence);
   const selected=opportunities.slice(0,Math.max(1,Math.min(50,limit)));
-  return {items:selected,diagnostics:{candidateCount:candidates.length,opportunities:opportunities.length,actionable:selected.filter(x=>x.actionable).length,validated:selected.filter(x=>x.validated).length,invalidated:opportunities.filter(x=>x.status==='invalidated').length,feedbackEventsUsed:model?.eventsUsed??0,personalized:!!model,elapsedMs:Date.now()-started,engineVersion:'1.0.0'}};
+  return {items:selected,diagnostics:{candidateCount:candidates.length,opportunities:opportunities.length,actionable:selected.filter(x=>x.actionable).length,validated:selected.filter(x=>x.validated).length,invalidated:opportunities.filter(x=>x.status==='invalidated').length,feedbackEventsUsed:model?.eventsUsed??0,personalized:!!model,elapsedMs:Date.now()-started,engineVersion:'2.0.0',causalHypotheses:causalEdges.length,structuralAnalogies:dnaRelations.length,mutations:mutations.length,lifecycleStates:Object.fromEntries([...new Set(opportunities.map(x=>x.lifecycle?.state??x.status))].map(state=>[state,opportunities.filter(x=>(x.lifecycle?.state??x.status)===state).length]))}};
  }};
 }
 export {generateOpportunityCandidates};
