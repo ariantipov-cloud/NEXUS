@@ -28,7 +28,7 @@ export function matchCandidate(candidate,profile={},intentions=[]){
  const synergyPairs=[];
  for(let i=0;i<fullyMatchedGroups.length;i++)for(let j=i+1;j<fullyMatchedGroups.length;j++){
   const left=fullyMatchedGroups[i],right=fullyMatchedGroups[j];
-  if(interestBridgeEvidence(left.interest,right.interest,text).matched)synergyPairs.push([left.interest,right.interest]);
+  if(interestBridgeEvidence(left.interest,right.interest,[candidate.title,candidate.body,candidate.summary,candidate.description].filter(Boolean)).matched)synergyPairs.push([left.interest,right.interest]);
  }
  const synergyInterests=uniq(synergyPairs.flat()),synergyGroups=synergyInterests.map(interest=>{const group=fullyMatchedGroups.find(x=>x.interest===interest);return{interest,matchedTerms:group?.matchedTerms??[]};});
  const synergyScore=synergyGroups.length>=2?Math.min(1,(synergyGroups.length-1)/Math.max(1,interestGroups.length-1)):0;
