@@ -1,7 +1,7 @@
 import {analyzeTemporalSignals,applyRankingLearning} from './temporal-intelligence.mjs';
 import {normalizeObservation} from './evidence-normalization.mjs';
 import {normalizedTokens} from './text-normalization.mjs';
-import {interestCoverage} from './interest-semantics.mjs';
+import {interestCoverage,interestBridgeEvidence} from './interest-semantics.mjs';
 /**
  * NEXUS Discovery Engine v1: deterministic, evidence-first composition layer.
  * Retrieval supplies evidence; this module discovers, groups, scores and explains it.
@@ -42,6 +42,12 @@ function personalMatch(candidate,profile,graphConnections=[]){
   if(coverage>=.5||location)intentionMatches.push({title,matchedTerms:found,coverage,locationMatch:!!location,priority:clamp(Number(item?.priority??3)/5)});
  }
  // Partial matches contribute relevance, never cross-interest synergy.
+ const lexicalBridgePairs=[];
+ for(let i=0;i<fullyMatched.length;i++)for(let j=i+1;j<fullyMatched.length;j++){
+  const left=fullyMatched[i],right=fullyMatched[j];
+  if(interestBridgeEvidence(left.interest,right.interest,[candidate.title,candidate.body,candidate.summary,candidate.description].filter(Boolean).join(' ')).matched)lexicalBridgePairs.push([left.interest,right.interest]);
+ }
+ const lexicalSynergyInterests=unique(lexicalBridgePairs.flat());
  const graphSynergyEdges=[];
  for(const edge of graphConnections){
   const fromText=[edge.fromName,...(edge.fromAliases??[])].filter(Boolean).join(' '),toText=[edge.toName,...(edge.toAliases??[])].filter(Boolean).join(' ');
@@ -50,12 +56,12 @@ function personalMatch(candidate,profile,graphConnections=[]){
   if(fromInterest&&toInterest)graphSynergyEdges.push({relationshipId:edge.relationshipId??edge.id??null,type:edge.type,fromInterest,toInterest,fromName:edge.fromName,toName:edge.toName,evidenceObservationIds:edge.evidenceObservationIds??[]});
  }
  const graphInterestCount=unique(graphSynergyEdges.flatMap(x=>[x.fromInterest,x.toInterest])).length;
- const synergyCount=Math.max(fullyMatched.length,graphInterestCount);
+ const synergyCount=Math.max(lexicalSynergyInterests.length,graphInterestCount);
  const synergy=synergyCount>=2?clamp((synergyCount-1)/Math.max(1,profile.interests.length-1)):0,interestScore=hits.length/Math.max(1,profile.interests.length);
  const intentionScore=intentionMatches.reduce((m,x)=>Math.max(m,x.coverage*x.priority),0),score=clamp(.58*intentionScore+.27*interestScore+.15*synergy),explanations=[];
  if(intentionMatches.length)explanations.push({code:'active_intention',text:'Совпадает с намерением «'+intentionMatches[0].title+'»',evidence:intentionMatches[0].matchedTerms});
  if(hits.length)explanations.push({code:'interest_match',text:'Совпадают интересы: '+hits.map(x=>x.interest).join(', '),evidence:unique(hits.flatMap(x=>x.matchedTerms))});
- if(synergy)explanations.push({code:'cross_interest',text:'Пересечение '+synergyCount+' интересов: '+unique([...fullyMatched.map(x=>x.interest),...graphSynergyEdges.flatMap(x=>[x.fromInterest,x.toInterest])]).join(' × '),evidence:unique([...hits.flatMap(x=>x.matchedTerms),...graphSynergyEdges.flatMap(x=>x.evidenceObservationIds)])});
+ if(synergy)explanations.push({code:'cross_interest',text:'Пересечение '+synergyCount+' интересов: '+unique([...lexicalSynergyInterests,...graphSynergyEdges.flatMap(x=>[x.fromInterest,x.toInterest])]).join(' × '),evidence:unique([...hits.flatMap(x=>x.matchedTerms),...graphSynergyEdges.flatMap(x=>x.evidenceObservationIds)])});
  if(graphSynergyEdges.length)for(const edge of graphSynergyEdges)explanations.push({code:'graph_cross_interest',text:edge.fromInterest+' связан с '+edge.toInterest+' через подтверждённую связь «'+edge.type+'»',evidence:edge.evidenceObservationIds});
  if(candidate.location&&profile.location?.city&&norm(candidate.location)===norm(profile.location.city))explanations.push({code:'location_match',text:'Подходит по городу: '+candidate.location,evidence:[candidate.location]});
  return {accepted:score>0||(!profile.interests.length&&intentionMatches.length>0),score:Number(score.toFixed(4)),excluded:false,explanations,interestGroups:hits,intentionMatches,synergy,synergyEvidence:graphSynergyEdges};
