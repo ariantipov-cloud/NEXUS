@@ -31,7 +31,7 @@ test('an evidence-backed graph relation can link observations with no lexical ov
    {id:'need',name:'Cooling access',knowledgeEvidenceObservationIds:['d']},
    {id:'tech',name:'Thermal storage',knowledgeEvidenceObservationIds:['s']}
   ],
-  relationships:[{id:'r1',fromEntityId:'need',toEntityId:'tech',type:'may_address',confidence:.88,evidenceObservationIds:['d']]
+  relationships:[{id:'r1',fromEntityId:'need',toEntityId:'tech',type:'may_address',confidence:.88,evidenceObservationIds:['d']}]
  };
  const link=linkObservationEvidence(demand,supply,graph);
  assert.equal(link.linked,true);
