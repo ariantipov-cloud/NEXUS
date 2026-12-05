@@ -75,7 +75,7 @@ async function run(){
    const pairOffset=pairs.length?((Math.max(0,Number(runId)-1)*MAX_PAIRS)%pairs.length):0;
    const rotatedPairs=pairs.length?[...pairs.slice(pairOffset),...pairs.slice(0,pairOffset)]:[];
    const selectedPairs=rotatedPairs.slice(0,MAX_PAIRS);
-   const plans=await bridgeDiscovery.generatePlans(selectedPairs.map(([left,right],index)=>({id:String(index),interestA:left.topic,interestB:right.topic})));
+   const plans=await bridgeDiscovery.generateDeterministicPlans(selectedPairs.map(([left,right],index)=>({id:String(index),interestA:left.topic,interestB:right.topic})));
    bridgePlans+=plans.length;
    const groups=[];
    for(let index=0;index<selectedPairs.length;index++){
