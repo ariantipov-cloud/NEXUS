@@ -17,6 +17,10 @@ An adapter must explicitly declare `costClass: 'free'` to run without a budget r
 
 No extractor is enabled by default. No API key is required for ordinary free-first discovery. API credentials belong only in server-side configuration.
 
+## Built-in adapter
+
+`createOpenAICompatibleKnowledgeExtractor({ baseUrl, apiKey, model, costClass })` provides a ready `/chat/completions` adapter with JSON output, request timeout, and server-side authorization header. Its default cost class is `unknown`, so it will not run until an operator explicitly supplies a positive cost estimate and budget store. Set `costClass: 'free'` only for a genuinely free/local endpoint whose commercial terms and compute costs have been verified.
+
 ## Adapter interface
 
 ```js
