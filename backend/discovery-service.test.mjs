@@ -95,6 +95,7 @@ test('opportunity engine results are persisted and opportunity feedback is tenan
  assert.equal(feedbackReadUser,'tenant-a');
  assert.equal(saved.userId,'tenant-a');
  assert.equal(out.opportunities[0].recordId,'db-opportunity-1');
+ assert.equal(out.opportunities[0].id,'db-opportunity-1');
  const event=await service.recordOpportunityFeedback('tenant-a',{opportunityId:'db-opportunity-1',type:'validated'});
  assert.equal(event.userId,'tenant-a');
  assert.deepEqual(recorded.event.features,['market_gap','demand_gap','tourism']);
