@@ -9,7 +9,7 @@ const STOP = new Set((
 ).split(/\s+/));
 const TEMPORAL = new Set(('сегодня завтра вчера сейчас сегодня вечером сегодня утром на выходных выходные этой неделе на этой неделе в этом месяце за месяц последние 30 дней today tomorrow yesterday tonight this weekend this week this month last month past 30 days').split(/\s+/));
 const RU_SUFFIXES = ['иями','ями','ами','его','ого','ему','ому','иях','ах','ях','иям','ием','ией','ыми','ими','ать','ять','ить','еть','ться','ов','ев','ей','ам','ям','ом','ем','ой','ый','ий','ая','яя','ое','ее','ые','ие','ую','юю','а','я','ы','и','у','ю','е','о'];
-const EN_SUFFIXES = ['ingly','edly','ation','ments','ment','ness','ing','ers','er','ies','ied','ed','es','s'];
+const EN_SUFFIXES = ['ingly','edly','ation','ments','ment','ness','ing','ers','ies','ied','ed','es','s'];
 const LOCATION_ALIASES = [
  {key:'nha_trang',re:/нячанг|нячанга|нячанге|nha\s*trang/i},
  {key:'hanoi',re:/ханой|ханое|ханоя|hanoi/i},
@@ -117,7 +117,7 @@ export function scoreCandidate(plan,candidate={}){
 export function evaluateCandidateConstraints(plan,candidate={},now=Date.now()){
  const intent=plan?.intent??{},reasons=[];
  const evidence=meaningful([candidate.title,candidate.body,candidate.snippet].filter(Boolean).join(' '));
- const hasConstraint=term=>{const parts=meaningful(term);return parts.length>0&&parts.every(part=>hasTerm(evidence,part));};
+ const hasConstraint=term=>{const parts=meaningful(term);return parts.length>0&&parts.every(part=>hasTerm(evidence,part)||(part.endsWith('er')&&evidence.some(token=>stem(token)===stem(part.slice(0,-2)))));};
  const missing=intent.mustHave??[];for(const term of missing)if(!hasConstraint(term))reasons.push('must_have_missing:'+String(term).slice(0,80));
  const forbidden=intent.mustNotHave??[];for(const term of forbidden)if(hasConstraint(term))reasons.push('must_not_have_present:'+String(term).slice(0,80));
  let source='unknown',date='unknown',category='unknown';
