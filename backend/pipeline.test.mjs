@@ -50,3 +50,13 @@ test('OSM context is not promoted without a matching personal interest',async()=
  const out=await runNexusSearch({query:'интересные места',profile:{interests:['cryptocurrency trading']},intelligence,providers});
  assert.equal(out.results.length,0);assert.equal(out.diagnostics.geoContextMatched,0);
 });
+
+test('saved active intentions from authenticated profile context participate in matching',async()=>{
+ const intelligence={model:'free',understandQuery:async()=>({data:{category:'general',sourceScope:'all',location:null,dateFilter:'none',discoveryAngles:[]}}),rerankCandidates:async({candidates})=>({ranked:candidates.map(c=>({id:c.id,relevance:.9,reason:'matched saved intention'}))})};
+ const providers=[{name:'web',search:async()=>[{title:'Local bicycle repair workshop',body:'Mechanics offering weekend maintenance classes',url:'https://example.test/repair-class'}]}];
+ const profile={interests:[],activeIntentions:[{title:'Find a bicycle repair course',description:'Learn to maintain my bike',keywords:['bicycle','repair','course'],category:'learning',status:'active',priority:4}]};
+ const out=await runNexusSearch({query:'bicycle repair course',profile,intelligence,providers});
+ assert.equal(out.results.length,1);
+ assert.equal(out.results[0].personalMatch.matchedIntentions.length,1);
+ assert.match(out.results[0].personalMatch.explanations.join(' '),/Find a bicycle repair course/);
+});
