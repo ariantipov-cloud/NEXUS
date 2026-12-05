@@ -63,3 +63,16 @@ test('persisted opportunity listing sorts by commercial rank with legacy score f
  await repo.opportunities.listForUser('tenant-a',{limit:10});
  assert.match(query,/COALESCE\(\(dimensions->>'rankScore'\)::numeric,score\) DESC/);
 });
+
+test('persisted opportunity restores rank breakdown, commercial thesis, evidence assessment and explanations',async()=>{
+ const row={...opportunityRow,dimensions:{rankScore:.84,rankTier:'priority',rankConfidence:.78,rankBreakdown:{version:'commercial-ranking-v1',score:.84,popularityMetricsUsed:false}},hypothesis:{commercialThesis:{oneLine:'Test grid flexibility for data-centre operators',evidence:{supporting:[]},evidenceAssessment:{supportingSourceCount:3}},explanations:[{code:'evidence_coverage',text:'Three independent sources'}]}};
+ const db={async query(){return{rows:[row],rowCount:1};}};
+ const repo=createPostgresRepositories(db);
+ const result=await repo.opportunities.getForUser('tenant-a',row.id);
+ assert.equal(result.rankScore,.84);
+ assert.equal(result.rankTier,'priority');
+ assert.equal(result.rankBreakdown.version,'commercial-ranking-v1');
+ assert.equal(result.thesis.oneLine,'Test grid flexibility for data-centre operators');
+ assert.equal(result.evidenceAssessment.supportingSourceCount,3);
+ assert.equal(result.explanations[0].code,'evidence_coverage');
+});
