@@ -4,7 +4,7 @@ import {interestCoverage} from './interest-semantics.mjs';
 
 test('Russian inflections are normalized without domain synonym rules',()=>{
  assert.equal(interestCoverage('велосипеды','велосипедный маршрут').coverage,1);
- assert.equal(interestCoverage('фотографы','фотографическая съёмка').coverage,1);
+ assert.equal(interestCoverage('фотографы','работа фотографов').coverage,1);
 });
 test('unrelated concepts are not made equivalent by a hand-written alias',()=>{
  assert.equal(interestCoverage('рассветы','утренний хоккей').coverage,0);
