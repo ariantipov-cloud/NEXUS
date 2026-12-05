@@ -42,6 +42,7 @@ export function createDiscoveryService({profiles,intentions,observations,matches
    requireUser(userId);if(!opportunities?.getForUser||!opportunities?.recordFeedback)throw new Error('Opportunity feedback is unavailable');
    if(!OPPORTUNITY_FEEDBACK.has(input?.type))throw new TypeError('Unsupported opportunity feedback type');
    const owned=await opportunities.getForUser(userId,String(input.opportunityId??''));if(!owned)throw new Error('Opportunity not found for this user');
+   if(input.reasons!==undefined&&!Array.isArray(input.reasons))throw new TypeError('Opportunity feedback reasons must be an array');
    const reasons=Array.isArray(input.reasons)?[...new Set(input.reasons)]:[];
    if(reasons.length>8||reasons.some(x=>!OPPORTUNITY_FEEDBACK_REASONS.has(x)))throw new TypeError('Unsupported opportunity feedback reason');
    const features=[owned.kind,owned.subtype,...(owned.domains??[]),...reasons.map(x=>'reason:'+x)].filter(Boolean);
