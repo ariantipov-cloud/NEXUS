@@ -17,7 +17,7 @@ Executed locally with Node.js 22:
 The benchmark is synthetic regression coverage, not live-web relevance evidence. Android Gradle build has not yet been verified.
 
 ## GitHub import status
-The GitHub repository currently contains a **partial import** of the consolidated workspace. Persistence/auth/API/worker modules, migrations, Android scaffold, and their tests still need to be reconciled and imported. The local test result does not yet prove a clean GitHub checkout passes.
+The GitHub repository currently contains a **partial import** of the consolidated workspace. Persistence/auth/API/worker modules, migrations, Android scaffold, and their tests still need to be reconciled and imported. GitHub Actions has now passed on a clean checkout of the currently committed partial backend: syntax check, regression tests, and synthetic benchmark. This does not validate the files that have not yet been imported.
 
 ## Production baseline and restrictions
 - Railway Search API source was not recovered in lossless form.
