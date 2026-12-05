@@ -1,9 +1,6 @@
 name: NEXUS Android APK
 
 on:
-  push:
-    branches:
-      - nexus/android-shell-2026-12-06
   pull_request:
     paths:
       - 'backend/android/**'
