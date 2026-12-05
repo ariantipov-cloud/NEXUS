@@ -47,6 +47,30 @@ export function createTavilyProvider({apiKey,fetchImpl=fetch,timeoutMs=9000,sear
   return (data.results??[]).map(r=>normalizeCandidate('tavily',{title:r.title,url:r.url,description:r.content,publishedAt:r.published_date??null}));
  }};
 }
+
+/** Public GitHub issues and repository discovery. Unauthenticated public API; cache and throttle in production. */
+export function createGitHubProvider({fetchImpl=fetch,timeoutMs=9000}={}){
+ return {name:'github',maxQueriesPerRun:1,async search(query,{limit=8}={}){
+  const url=new URL('https://api.github.com/search/issues');
+  url.searchParams.set('q',String(query).slice(0,180)+' is:public');
+  url.searchParams.set('per_page',String(Math.min(10,Math.max(1,limit))));
+  const data=await requestJson(fetchImpl,url.toString(),{headers:{Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'}},'github',timeoutMs);
+  return (data.items??[]).map(r=>normalizeCandidate('github',{title:r.title,url:r.html_url,description:r.body??'',publishedAt:r.created_at,category:'community_issue'}));
+ }};
+}
+/** Hacker News public Algolia search, useful for projects, launches and help requests. */
+export function createHackerNewsProvider({fetchImpl=fetch,timeoutMs=9000}={}){
+ return {name:'hackernews',maxQueriesPerRun:1,async search(query,{limit=8,days=null}={}){
+  const url=new URL('https://hn.algolia.com/api/v1/search_by_date');
+  url.searchParams.set('query',String(query).slice(0,180));
+  url.searchParams.set('tags','story');
+  url.searchParams.set('hitsPerPage',String(Math.min(10,Math.max(1,limit))));
+  if(days)url.searchParams.set('numericFilters',`created_at_i>${Math.floor(Date.now()/1000)-days*86400}`);
+  const data=await requestJson(fetchImpl,url.toString(),{headers:{Accept:'application/json'}},'hackernews',timeoutMs);
+  return (data.hits??[]).map(r=>normalizeCandidate('hackernews',{title:r.title??r.story_title,url:r.url??(r.objectID?`https://news.ycombinator.com/item?id=${r.objectID}`:''),description:r.story_text??r.comment_text??'',publishedAt:r.created_at,category:'technology_discussion'})).filter(r=>r.url);
+ }};
+}
+
 /** Inject the existing Telegram MTProto search function; do not scrape private data. */
 export function createTelegramProvider(searchFn){
  if(typeof searchFn!=='function')throw new Error('Telegram search function is required');
