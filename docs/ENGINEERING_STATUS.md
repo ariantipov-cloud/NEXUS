@@ -21,6 +21,10 @@ The first demonstrable MVP must work on a free-first baseline. Paid search, adva
 - CI workflow and updated architecture/provider contracts.
 
 ## Latest repository verification
+- Commit `f1e05ca`: optional evidence-validated knowledge extraction, exact source quote checks for every extracted entity and relationship, strict type/confidence/ID validation, fail-safe observation-only persistence, and explicit budget reservation for metered extraction. GitHub Actions run 83 passed: syntax check, full regression suite, synthetic benchmark.
+- The extraction adapter is deliberately opt-in and is not configured by default. Quote traceability is not semantic truth; real labelled evaluation remains required.
+
+## Latest repository verification
 - Commit `33b4c16`: knowledge persistence is wired into provider runtime; authenticated read endpoints and provider-runtime persistence/fallback tests pass in GitHub Actions.
 - Commit `3cfdb91`: source provenance is retained per provider, canonical URLs deduplicate across providers, and alias-aware entity resolution refuses ambiguous matches; backend CI passed.
 - Commit `d592e18`: backend syntax, regression tests, and synthetic benchmark passed in GitHub Actions (run 48).
@@ -30,7 +34,7 @@ The first demonstrable MVP must work on a free-first baseline. Paid search, adva
 - Budget settlement now records actual vendor charges even when they exceed the estimate and flags the reservation as over-budget. Migration `006_provider_budget_overrun_flag.sql` adds the flag for existing ledgers.
 
 ## Verification limits
-- Canonical observations, entities, and evidence-backed relationships now have a tenant-scoped PostgreSQL repository and migration 007. Search runtime persists observations when the repository is configured and schema is applied. Automatic entity extraction/resolution and relationship discovery are not implemented yet.
+- Canonical observations, entities, and evidence-backed relationships now have a tenant-scoped PostgreSQL repository and migration 007. Search runtime persists observations when the repository is configured and schema is applied. An optional evidence-validated extraction interface now exists. No extractor is configured by default; automatic extraction is not active until an operator wires an adapter and explicit cost policy. Entity resolution across new extracted aliases and graph-driven opportunity scoring remain future work.
 - GitHub Actions passed after the backend API/auth/database modules and migrations were added. The later Android CI job and per-file syntax-check refinement have not yet been observed to pass.
 - GitHub currently contains a partial import of the consolidated workspace; full original worker, persistence, Android source, and tests still need exact reconciliation rather than reconstruction from memory.
 - Android Gradle build/device behavior is not yet verified.
