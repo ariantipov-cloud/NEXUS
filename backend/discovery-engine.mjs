@@ -20,8 +20,9 @@ const dateOf=c=>{const v=c.publishedAt??c.published_at??c.createdAt;const n=type
 const titleKey=c=>norm(c.title)+'|'+norm(c.body??c.summary??c.description).slice(0,400);
 const idOf=(c,i)=>text(c.id)||canonical(c.canonicalUrl??c.url)||(sourceOf(c)+':'+titleKey(c)+':'+i);
 function profileSignals(profile={},intentions=[]){
- const active=[...(profile.activeIntentions??[]),...(profile.intentions??[]),...intentions].filter(x=>typeof x==='string'||!x?.status||x.status==='active');
- return {interests:(profile.interests??[]).map(x=>typeof x==='string'?x:x?.name??x?.title??'').filter(Boolean),exclusions:(profile.exclusions??[]).map(x=>typeof x==='string'?x:x?.name??x?.title??'').filter(Boolean),active};
+ const active=[...(Array.isArray(profile.activeIntentions)?profile.activeIntentions:[]),...(Array.isArray(profile.intentions)?profile.intentions:[]),...(Array.isArray(intentions)?intentions:[])].filter(x=>typeof x==='string'||!x?.status||x.status==='active');
+ const interests=Array.isArray(profile.interests)?profile.interests:[],exclusions=Array.isArray(profile.exclusions)?profile.exclusions:[];
+ return {interests:interests.map(x=>typeof x==='string'?x:x?.name??x?.title??'').filter(Boolean),exclusions:exclusions.map(x=>typeof x==='string'?x:x?.name??x?.title??'').filter(Boolean),active};
 }
 function overlapGroup(candidate,interest){
  const hay=new Set(wordsIn(candidate)),wanted=terms(interest),hits=wanted.filter(x=>hay.has(x)),coverage=wanted.length?hits.length/wanted.length:0;
@@ -101,7 +102,7 @@ function explain(cluster,match,dimensions){
  */
 export function createDiscoveryEngine({enrichers=[],scorers=[],clusterThreshold=.34}={}){
  return {async discover({candidates=[],profile={},intentions=[],knowledgeGraph={},feedbackByCandidate={},rankingModel=null,now=Date.now(),limit=20}={}){
-  const started=Date.now(),signals=profileSignals(profile,intentions),adapterErrors=[];let enriched=candidates.filter(c=>c&&typeof c==='object'&&!Array.isArray(c)).map((c,i)=>normalizeObservation({...c,title:c.title??c.content?.title,body:c.body??c.content?.body,summary:c.summary??c.content?.summary,url:c.url??c.provenance?.url,canonicalUrl:c.canonicalUrl??c.provenance?.canonicalUrl,publishedAt:c.publishedAt??c.temporal?.publishedAt,location:c.location??c.geo?.label},i));
+  const started=Date.now(),signals=profileSignals(profile,intentions),adapterErrors=[],inputRows=Array.isArray(candidates)?candidates:[];let enriched=inputRows.filter(c=>c&&typeof c==='object'&&!Array.isArray(c)).map((c,i)=>normalizeObservation({...c,title:c.title??c.content?.title,body:c.body??c.content?.body,summary:c.summary??c.content?.summary,url:c.url??c.provenance?.url,canonicalUrl:c.canonicalUrl??c.provenance?.canonicalUrl,publishedAt:c.publishedAt??c.temporal?.publishedAt,location:c.location??c.geo?.label},i)).filter(c=>c.title||c.body||c.summary);const invalidCandidateCount=inputRows.length-enriched.length;
   for(const enrich of enrichers)enriched=await Promise.all(enriched.map(async candidate=>{try{const patch=await enrich({candidate,profile});return patch?normalizeObservation({...candidate,...patch}):candidate;}catch(error){adapterErrors.push({adapter:enrich.name??'enricher',candidateId:candidate.id??null,error:String(error?.message??error)});return candidate;}}));
   const dedup=deduplicate(enriched),clusters=makeClusters(dedup.items,clusterThreshold,knowledgeGraph),items=[];
   for(const cluster of clusters){
@@ -113,7 +114,7 @@ export function createDiscoveryEngine({enrichers=[],scorers=[],clusterThreshold=
    items.push({id:idOf(representative.candidate,0),title:representative.candidate.title??'Без названия',summary:representative.candidate.summary??representative.candidate.description??representative.candidate.body??'',url:representative.candidate.canonicalUrl??representative.candidate.url??null,source:sourceOf(representative.candidate),sources:unique(cluster.flatMap(sourceList)),location:representative.candidate.location??null,publishedAt:representative.candidate.publishedAt??representative.candidate.published_at??null,score:Number(score.toFixed(4)),dimensions,temporal,match:{...match,explanations:[...explain(cluster,match,dimensions),...custom.map(x=>({code:'extension_score',text:String(x),evidence:[]}))]},evidence:cluster.flatMap(c=>[{id:c.id??null,title:c.title??null,url:c.canonicalUrl??c.url??null,source:sourceOf(c),publishedAt:c.publishedAt??c.published_at??null},...(c.duplicateEvidence??[])]),clusterSize:cluster.length,graphConnections:cluster.graphConnections??[],duplicateCount:cluster.reduce((n,c)=>n+Number(c.duplicateCount??0),0)});
   }
   items.sort((a,b)=>b.score-a.score||b.dimensions.confidence-a.dimensions.confidence);
-  return {items:items.slice(0,Math.max(1,Math.min(100,limit))),diagnostics:{inputCount:candidates.length,afterEnrichment:enriched.length,afterDeduplication:dedup.items.length,duplicateCount:dedup.duplicateCount,clusters:clusters.length,discoveries:items.length,emergingTrends:items.filter(x=>x.temporal.eligibleForEmergingTrend).length,adapterErrors,elapsedMs:Date.now()-started,engineVersion:'1.0.0'}};
+  return {items:items.slice(0,Number.isFinite(Number(limit))?Math.max(1,Math.min(100,Math.floor(Number(limit)))):20),diagnostics:{inputCount:inputRows.length,invalidCandidateCount,afterEnrichment:enriched.length,afterDeduplication:dedup.items.length,duplicateCount:dedup.duplicateCount,clusters:clusters.length,discoveries:items.length,emergingTrends:items.filter(x=>x.temporal.eligibleForEmergingTrend).length,adapterErrors,elapsedMs:Date.now()-started,engineVersion:'1.0.0'}};
  }};
 }
 export {personalMatch as matchDiscoveryCandidate,deduplicate as deduplicateCandidates,makeClusters as clusterRelatedCandidates};
