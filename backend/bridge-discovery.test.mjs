@@ -26,3 +26,10 @@ test('bridge planner accepts only grounded IDs and strong judgments',async()=>{
  assert.equal(judged[0].bridgeMode,'groq');
  assert.equal(planner.getStats().judgeGroqSuccess,1);
 });
+
+test('records Groq judge failures instead of hiding fallback mode',async()=>{
+ const planner=createBridgeDiscovery({apiKey:'test',fetchImpl:async()=>{throw new Error('groq_timeout');}});
+ const rows=await planner.judge({interestA:'photography',interestB:'cycling',candidates:[{title:'Photography at cycling races',snippet:'Local event coverage'}]});
+ assert.equal(rows[0].bridgeMode,'lexical_fallback');
+ assert.match(planner.getStats().judgeFallbackReasons[0],/groq_timeout/);
+});
