@@ -58,3 +58,12 @@ test('batch bridge judging uses one Groq request and preserves pair labels',asyn
  assert.equal(rows[0].bridgeMode,'groq');
  assert.equal(planner.getStats().judgeGroqSuccess,1);
 });
+
+test('deterministic bridge plans avoid spending Groq calls on query generation',async()=>{
+ const planner=createBridgeDiscovery({apiKey:'test',fetchImpl:async()=>{throw new Error('must not call Groq');}});
+ const plans=await planner.generateDeterministicPlans([{id:'0',interestA:'photography',interestB:'cycling'}]);
+ assert.equal(plans[0].mode,'deterministic');
+ assert.equal(plans[0].queries.length,2);
+ assert.equal(planner.getStats().queryGroqSuccess,0);
+ assert.equal(planner.getStats().queryDeterministicPlans,1);
+});
