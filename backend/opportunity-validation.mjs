@@ -8,7 +8,7 @@ function makeHypothesis(candidate,signals){
  const demand=(candidate.demandTypes??[]).join(', ')||(candidate.hasDemand?'observed demand signal':'demand not yet established');
  const supply=(candidate.supplyTypes??[]).join(', ')||(candidate.hasSupply?'available capability signal':'supply not yet established');
  const domains=(candidate.domains??[]).join(' × ')||'multiple domains';
- return {statement:'Potential opportunity at the intersection of '+domains+'.',problem:'Evidence suggests '+demand+'.',potentialSolution:'Existing capabilities may provide '+supply+'.',whyNow:'The supporting observations are contemporaneous or changing; timing requires validation.',targetAudience:candidate.targetAudience??'Not yet established from available evidence.',assumptions:['The observed need is representative of a reachable audience.','The identified capability can be adapted at acceptable cost.','No incumbent solution already closes the gap.'],counterHypotheses:['The signals may be unrelated or coincidental.','The need may be too small or unwilling to pay.','An existing solution may already satisfy the need.'],evidenceSignalIds:candidate.signalIds??[],sourceSignals:signals.map(x=>({id:x.id,title:x.title??null,source:x.source??x.provider??'unknown',url:x.url??null}))};
+ return {statement:'Potential opportunity at the intersection of '+domains+'.',problem:'Evidence suggests '+demand+'.',potentialSolution:'Existing capabilities may provide '+supply+'.',whyNow:forecast?'Temporal signals estimate a '+forecast.horizonDays+'-day significance horizon ('+String(forecast.label??'un calibrated')+'); this remains a heuristic.':'The supporting observations are contemporaneous or changing; timing requires validation.',targetAudience:candidate.targetAudience??'Not yet established from available evidence.',assumptions:['The observed need is representative of a reachable audience.','The identified capability can be adapted at acceptable cost.','No incumbent solution already closes the gap.'],counterHypotheses:['The signals may be unrelated or coincidental.','The need may be too small or unwilling to pay.','An existing solution may already satisfy the need.'],evidenceSignalIds:candidate.signalIds??[],sourceSignals:signals.map(x=>({id:x.id,title:x.title??null,source:x.source??x.provider??'unknown',url:x.url??null}))};
 }
 function domainsTitle(domains=[]){return domains.length?domains.slice(0,3).join(' × ')+' opportunity':'Emerging opportunity hypothesis';}
 export function validateOpportunity(candidate,{signals=[],now=Date.now()}={}){
@@ -21,6 +21,9 @@ export function validateOpportunity(candidate,{signals=[],now=Date.now()}={}){
  const competitivePressure=clamp((competitiveRows.length+(candidate.competitiveEvidence?.length??0))/Math.max(1,rows.length));
  const newest=Math.max(0,...rows.map(x=>date(x.publishedAt??x.published_at??x.observedAt)??0));
  const freshness=newest?clamp(Math.exp(-Math.max(0,now-newest)/(45*86400000))):.25;
+ const temporalValues=rows.map(x=>Math.max(Number(x.temporal?.weakSignalScore??0),Number(x.temporal?.trendStrength??0),Number(x.temporal?.forecast?.impact??0))).filter(Number.isFinite);
+ const temporalStrength=temporalValues.length?clamp(temporalValues.reduce((a,b)=>a+b,0)/temporalValues.length):.5;
+ const timing=clamp(.65*freshness+.35*temporalStrength);
  const demandEvidence=clamp((candidate.demandTypes?.length??0)*.18+(candidate.structured ? .35 : 0)+(candidate.hasDemand ? .25 : 0)+(positive/Math.max(1,rows.length))*.25);
  const supplyEvidence=clamp((candidate.supplyTypes?.length??0)*.18+(candidate.structured ? .35 : 0)+(candidate.hasSupply ? .25 : 0));
  const sourceSupport=clamp(sources.length/3),evidenceCoverage=clamp((evidenceIds.length/3)*.55+sourceSupport*.45);
@@ -33,9 +36,9 @@ export function validateOpportunity(candidate,{signals=[],now=Date.now()}={}){
  const crossDomain=clamp(Math.max(0,(candidate.domains?.length??0)-1)/3);
  const monetization=clamp(.5*demand+.25*gap+.25*(candidate.kind==='market_gap' ? .65 : .35));
  const evidence=clamp(.45*evidenceCoverage+.3*sourceSupport+.25*(candidate.structured?1:0));
- const risk=clamp(.4*contradiction+.3*(1-sourceSupport)+.2*(1-supplyEvidence)+.1*(1-freshness)+.15*competitivePressure);
- const dimensions={demand,gap,feasibility,timing:freshness,crossDomain,monetization,evidence,contradiction,competitivePressure,risk,evidenceCoverage,independentSourceCount:sources.length,signalCount:rows.length};
- const score=clamp(.20*demand+.15*gap+.15*feasibility+.15*freshness+.10*crossDomain+.10*monetization+.15*evidence-.12*risk-.12*contradiction);
+ const risk=clamp(.4*contradiction+.3*(1-sourceSupport)+.2*(1-supplyEvidence)+.1*(1-timing)+.15*competitivePressure);
+ const dimensions={demand,gap,feasibility,timing,temporalStrength,crossDomain,monetization,evidence,contradiction,competitivePressure,risk,evidenceCoverage,independentSourceCount:sources.length,signalCount:rows.length};
+ const score=clamp(.20*demand+.15*gap+.15*feasibility+.15*timing+.10*crossDomain+.10*monetization+.15*evidence-.12*risk-.12*contradiction);
  const confidence=clamp(.45*evidence+.25*sourceSupport+.2*(rows.length>=2?1:0)+.1*(candidate.structured?1:0));
  const invalidated=contradiction>=.75&&rows.length>=2;
  const validated=confidence>=.62&&risk<.48&&rows.length>=2&&sources.length>=2&&demand>=.35&&feasibility>=.3;
