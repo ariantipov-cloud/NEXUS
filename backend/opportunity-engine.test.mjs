@@ -26,8 +26,8 @@ test('cross-domain discovery finds a bridge only when domains differ',()=>{
 test('candidate generator combines gap, cross-domain and supply-demand evidence',()=>{
  const candidates=generateOpportunityCandidates({signals:[demand,supply]});
  assert.ok(candidates.some(x=>x.kind==='market_gap'));
- assert.ok(candidates.some(x=>x.kind==='cross_domain'));
- assert.ok(candidates.some(x=>x.kind==='supply_demand_match'));
+ assert.ok(candidates.some(x=>x.candidateVariants?.includes('cross_domain:cross_domain_bridge')));
+ assert.ok(candidates.some(x=>x.candidateVariants?.includes('supply_demand_match:demand_to_capability')));
  assert.ok(candidates.every(x=>x.evidence.length>=2));
 });
 test('validation distinguishes supported opportunities from coincidences',()=>{
