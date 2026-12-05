@@ -30,3 +30,13 @@ test('accepts open-vocabulary entity types and relationship predicates across un
 test('rejects malformed open-vocabulary labels instead of accepting arbitrary payloads',()=>{
  assert.throws(()=>validateKnowledgeExtraction([observation],{entities:[{type:'bad type!',name:'Acme',observationId:observation.id,quote:'Acme partners with Beta Systems'}],relationships:[]}),/Invalid open-vocabulary/);
 });
+
+test('extractor usage metadata survives validation for budget settlement',async()=>{
+ const adapter=createOpenAICompatibleKnowledgeExtractor({
+  model:'test-model',
+  fetchImpl:async()=>({ok:true,json:async()=>({id:'response-1',usage:{prompt_tokens:120,completion_tokens:45},choices:[{message:{content:JSON.stringify(valid)}}]})})
+ });
+ const graph=await extractVerifiedKnowledge({extractor:adapter,observations:[observation]});
+ assert.deepEqual(graph.usage,{prompt_tokens:120,completion_tokens:45});
+ assert.equal(graph.responseId,'response-1');
+});
