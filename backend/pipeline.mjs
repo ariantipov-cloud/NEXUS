@@ -2,7 +2,6 @@ import {buildQueryPlan,rankCandidates,evaluateCandidateConstraints} from './quer
 import {searchProviders} from './providers.mjs';
 import {matchCandidate} from './matching.mjs';
 import {normalizeObservation} from './information-model.mjs';
-import {matchCandidate} from './matching.mjs';
 
 function scoreGeoContext(candidate,profile,intentions){
  const hasProfile=(profile.interests?.length??0)>0||(intentions??[]).some(x=>(x?.status??'active')==='active');
@@ -26,6 +25,7 @@ export async function runNexusSearch({query,profile={},activeIntent=null,intelli
  }).filter(Boolean);
  const plan=buildQueryPlan(query,{intent,requiredLocation:intent.location??null,semanticVariants});
  const retrieval=await searchProviders({plan,providers,limitPerVariant:10});
+ const intentions=[...(Array.isArray(profile.intentions)?profile.intentions:[]),...(activeIntent?[activeIntent]:[])];
  const geoRows=retrieval.results.filter(candidate=>candidate.provider==='osm');
  const ordinaryRows=retrieval.results.filter(candidate=>candidate.provider!=='osm');
  const rejectedByIntent=ordinaryRows.filter(candidate=>!evaluateCandidateConstraints(plan,candidate,clock()).accepted).length;
@@ -35,7 +35,6 @@ export async function runNexusSearch({query,profile={},activeIntent=null,intelli
  const geoEligible=geoRows.map(candidate=>({...candidate,match:scoreGeoContext(candidate,profile,intentions)}))
   .filter(candidate=>candidate.match.accepted)
   .map(candidate=>({...candidate,discoveryScore:candidate.match.score,personalMatch:candidate.match,geoContext:true}));
- const intentions=[...(Array.isArray(profile.intentions)?profile.intentions:[]),...(activeIntent?[activeIntent]:[])];
  const hasPersonalContext=(profile.interests?.length??0)>0||intentions.some(x=>(x?.status??'active')==='active');
  const deterministic=[...queryEligible.map(candidate=>{
   const personalMatch=matchCandidate(candidate,profile,intentions);
