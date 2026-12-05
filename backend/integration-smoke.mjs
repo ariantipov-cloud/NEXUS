@@ -26,7 +26,7 @@ try{
  const workerSchema=await client.query("SELECT to_regclass('nexus_observations') AS table_name");
  assert.ok(workerSchema.rows[0]?.table_name,'Worker must create the shared observation table before ingestion');
  const migrations=(await readdir(new URL('./migrations/',import.meta.url))).filter(x=>x.endsWith('.sql')).sort();
- assert.equal(migrations.length,9,'all nine migrations must be present');
+ assert.equal(migrations.length,10,'all ten migrations must be present');
  for(const file of migrations)await client.query(await readFile(new URL('./migrations/'+file,import.meta.url),'utf8'));
  const workerNow=Date.now();
  const workerFixtures=[
@@ -46,6 +46,9 @@ try{
  assert.ok(feed.items.length>0,'Authenticated discovery must expose Worker observations');
  const savedOpportunity=feed.opportunities.find(x=>x.evidence.length>=3);
  assert.ok(savedOpportunity,'DiscoveryService must promote Worker observations into a multi-source opportunity');
+ const evidenceLinks=await pool.query('SELECT observation_id FROM nexus_opportunity_evidence WHERE user_id=$1 AND opportunity_id=$2',[ 'ci-worker-user',savedOpportunity.id ]);
+ assert.ok(evidenceLinks.rows.length>0,'Persisted opportunities must have normalized links to source observations');
+ assert.ok(evidenceLinks.rows.every(row=>workerSignals.some(signal=>signal.id===row.observation_id)),'Every normalized evidence link must resolve to a worker observation');
  const opportunityFeedback=await discovery.recordOpportunityFeedback('ci-worker-user',{opportunityId:savedOpportunity.id,type:'useful'});
  assert.ok(opportunityFeedback.id,'Opportunity feedback must be persisted for the authenticated user');
 
