@@ -17,7 +17,7 @@ const pool=new Pool({connectionString:DATABASE_URL,ssl:process.env.PGSSLMODE==='
 
 const tokens=value=>normalizedTokens(value);
 const unique=values=>[...new Set(values)];
-const GENERIC_INTEREST_TERMS=new Set(['новости','новость','news','updates','update','информация','инфо','general']);
+const GENERIC_INTEREST_TERMS=new Set(['новости','новость','news','updates','update','информация','инфо','general'].flatMap(tokens));
 export function isMeaningfulInterest(topic){return unique(tokens(topic)).some(term=>!GENERIC_INTEREST_TERMS.has(term));}
 export function buildSynergyQuery(left,right){
  const a=String(left??'').normalize('NFKC').trim().replace(/\s+/g,' '),b=String(right??'').normalize('NFKC').trim().replace(/\s+/g,' ');
