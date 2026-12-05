@@ -16,7 +16,8 @@
     "integration:smoke": "node integration-smoke.mjs",
     "benchmark:temporal": "node temporal-benchmark.mjs",
     "benchmark:opportunities": "node opportunity-benchmark.mjs",
-    "evaluate:search": "node evaluate-search.mjs"
+    "evaluate:search": "node evaluate-search.mjs",
+    "test:opportunity": "node --test opportunity-engine.test.mjs opportunity-intelligence.test.mjs signal-constellations.test.mjs signal-constellations.integration.test.mjs discovery-service.test.mjs"
   },
   "engines": {
     "node": ">=20"
