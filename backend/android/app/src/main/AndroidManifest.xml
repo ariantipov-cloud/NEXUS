@@ -4,6 +4,8 @@
     <application
         android:allowBackup="false"
         android:label="NEXUS"
+        android:icon="@drawable/ic_nexus"
+        android:roundIcon="@drawable/ic_nexus"
         android:theme="@style/AppTheme"
         android:usesCleartextTraffic="false"
         android:supportsRtl="true">
