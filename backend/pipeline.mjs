@@ -1,7 +1,7 @@
 import {buildQueryPlan,rankCandidates} from './query-planner.mjs';
 import {searchProviders} from './providers.mjs';
 
-const words=value=>String(value??'').normalize('NFKC').toLocaleLowerCase().match(/[\\p{L}\\p{N}]+/gu)??[];
+const words=value=>String(value??'').normalize('NFKC').toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu)??[];
 const hasPhrase=(text,phrase)=>{
  const target=words(phrase),haystack=words(text);
  if(!target.length)return false;
