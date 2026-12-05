@@ -74,12 +74,11 @@ test('core observation ingest stores normalized public evidence and inferred dom
  assert.equal(captured.params[5],'2026-12-05T12:00:00.000Z');
 });
 
-test('deterministic bridge expansion adds domain-specific intent terms without dropping the original pair',()=>{
- const query=buildBridgeExpansionQuery('Велосипеды','Горы Нячанг');
- assert.ok(query.startsWith('Велосипеды Горы Нячанг'));
- assert.match(query,/веломаршрут/);
- assert.match(query,/поход/);
- assert.match(query,/сообщество/);
+test('deterministic bridge expansion uses one concise semantic query per known pair',()=>{
+ assert.equal(buildBridgeExpansionQuery('Велосипеды','Горы Нячанг'),'горный веломаршрут Нячанг');
+ assert.equal(buildBridgeExpansionQuery('Велосипеды','Экскурсии'),'велотур');
+ assert.equal(buildBridgeExpansionQuery('Рассветы','Экскурсии'),'утренний тур');
+ assert.equal(buildBridgeExpansionQuery('Горы Нячанг','Устюжна'),'Горы Нячанг Устюжна');
 });
 test('expanded cross-interest retrieval is skipped only when one result directly covers both interests',()=>{
  assert.equal(hasCrossInterestEvidence('Велосипеды','Горы Нячанг',[

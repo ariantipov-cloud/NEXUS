@@ -1,6 +1,7 @@
 import {analyzeTemporalSignals,applyRankingLearning} from './temporal-intelligence.mjs';
 import {normalizeObservation} from './evidence-normalization.mjs';
 import {normalizedTokens} from './text-normalization.mjs';
+import {interestCoverage} from './interest-semantics.mjs';
 /**
  * NEXUS Discovery Engine v1: deterministic, evidence-first composition layer.
  * Retrieval supplies evidence; this module discovers, groups, scores and explains it.
@@ -26,8 +27,9 @@ function profileSignals(profile={},intentions=[]){
  return {interests:interests.map(x=>typeof x==='string'?x:x?.name??x?.title??'').filter(Boolean),exclusions:exclusions.map(x=>typeof x==='string'?x:x?.name??x?.title??'').filter(Boolean),active};
 }
 function overlapGroup(candidate,interest){
- const hay=new Set(wordsIn(candidate)),wanted=terms(interest),hits=wanted.filter(x=>hay.has(x)),coverage=wanted.length?hits.length/wanted.length:0;
- return {interest,matchedTerms:hits,coverage,matched:coverage>=(wanted.length<=1?1:Math.max(2,Math.ceil(wanted.length*.5))/wanted.length)};
+ const content=[candidate.title,candidate.body,candidate.summary,candidate.description,candidate.category,candidate.tags].flat().filter(Boolean).join(' ');
+ const {matchedTerms,coverage}=interestCoverage(interest,content),wanted=terms(interest);
+ return {interest,matchedTerms,coverage,matched:coverage>=(wanted.length<=1?1:Math.max(2,Math.ceil(wanted.length*.5))/wanted.length)};
 }
 function personalMatch(candidate,profile){
  const hay=wordsIn(candidate),blocked=profile.exclusions.filter(x=>terms(x).length&&terms(x).every(t=>hay.includes(t)));

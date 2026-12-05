@@ -3,7 +3,7 @@ const tokens=value=>[...new Set((String(value??'').normalize('NFKC').toLocaleLow
 
 const ALIASES=new Map([
  ['велосипед',['велосипед','велотур','веломаршрут','велоклуб','байк','bike','bicycle','cycling']],
- ['экскурс',['экскурсия','тур','гид','маршрут','велотур','утренний тур','горная экскурсия','tour','guide','sightseeing','itinerary']],
+ ['экскурс',['экскурсия','тур','гид','велотур','утренний тур','горная экскурсия','tour','guide','sightseeing','itinerary']],
  ['гор',['гор','горный','поход','треккинг','mountain','hiking','trail','trek']],
  ['рассвет',['рассвет','утро','утренний','sunrise','dawn','morning']],
  ['фот',['фото','фотограф','фотосъёмка','photography','photographer','photo']],

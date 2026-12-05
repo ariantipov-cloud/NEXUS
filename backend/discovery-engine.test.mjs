@@ -118,3 +118,17 @@ test('discovery feed limit is safely bounded for invalid and oversized values',a
  const out=await createDiscoveryEngine({clusterThreshold:.99}).discover({profile:{interests:['photography']},candidates,limit:10000});
  assert.equal(out.items.length,100);
 });
+
+test('discovery feed recognizes semantic bicycle-tour and mountain-route intersections',async()=>{
+ const engine=createDiscoveryEngine();
+ const tour=await engine.discover({profile:{interests:['велосипеды','экскурсии']},candidates:[
+  {id:'tour',provider:'web',title:'Велотур по Нячангу',body:'Утренняя поездка с гидом',url:'https://example.test/tour'}
+ ]});
+ assert.equal(tour.items.length,1);
+ assert.equal(tour.items[0].match.synergy,1);
+ const mountain=await engine.discover({profile:{interests:['велосипеды','горы Нячанг']},candidates:[
+  {id:'route',provider:'web',title:'Горный веломаршрут Нячанг',body:'Маршрут для велосипедистов в горах',url:'https://example.test/route'}
+ ]});
+ assert.equal(mountain.items.length,1);
+ assert.equal(mountain.items[0].match.synergy,1);
+});
