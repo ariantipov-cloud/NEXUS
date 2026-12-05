@@ -6,6 +6,7 @@ const clamp=(n,a=0,b=1)=>Math.max(a,Math.min(b,Number.isFinite(n)?n:a));
 const uniq=x=>[...new Set(x)];
 const STOP=new Set(['который','которые','этого','этот','этим','the','and','for','with','from','that','this','have','will']);
 const terms=v=>uniq((String(v??'').toLocaleLowerCase().normalize('NFKC').match(/[\p{L}\p{N}]{3,}/gu)??[]).filter(x=>!STOP.has(x)));
+const overlap=(a,b)=>{const A=new Set(a),B=new Set(b);if(!A.size||!B.size)return 0;let n=0;for(const x of A)if(B.has(x))n++;return n/(A.size+B.size-n);};
 const date=c=>{const v=c.publishedAt??c.published_at??c.temporal?.publishedAt??c.observedAt??c.temporal?.observedAt;const n=typeof v==='number'?(v<1e12?v*1000:v):Date.parse(v??'');return Number.isFinite(n)?n:null;};
 const source=c=>String(c.provider??c.source??c.sourceType??c.sourceName??'unknown').toLowerCase();
 const body=c=>[c.title,c.body,c.summary,c.description,c.content?.title,c.content?.body,c.content?.summary].filter(Boolean).join(' ');
