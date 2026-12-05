@@ -3,11 +3,13 @@ const clean=s=>String(s??'').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim();
 const tokens=s=>new Set((String(s??'').normalize('NFKC').toLocaleLowerCase().match(/[\p{L}\p{N}]{3,}/gu)??[]));
 function lexicalFallback(a,b,candidates){
  const left=tokens(a),right=tokens(b);
- return candidates.filter(c=>{
-  const text=tokens([c.title,c.snippet,c.body].filter(Boolean).join(' '));
-  const covers=terms=>terms.size>0&&[...terms].every(t=>text.has(t));
-  return covers(left)&&covers(right);
- }).map(c=>({...c,bridgeScore:0.55,bridgeMode:'lexical_fallback',bridgeReason:'Lexical fallback: source contains all meaningful terms from both interests'}));
+ const score=(wanted,found)=>wanted.size?([...wanted].filter(term=>found.has(term)).length/wanted.size):0;
+ return candidates.map(candidate=>{
+  const found=tokens([candidate.title,candidate.snippet,candidate.body].filter(Boolean).join(' '));
+  const leftCoverage=score(left,found),rightCoverage=score(right,found);
+  return {...candidate,leftCoverage,rightCoverage,bridgeScore:clamp((leftCoverage+rightCoverage)/2),_bridgeMatched:{left:[...left].filter(term=>found.has(term)),right:[...right].filter(term=>found.has(term))}};
+ }).filter(row=>left.size>0&&right.size>0&&row.leftCoverage>=0.5&&row.rightCoverage>=0.5)
+  .map(({_bridgeMatched,...row})=>({...row,bridgeMode:'lexical_fallback',bridgeReason:'Source contains direct terms from both interests: '+_bridgeMatched.left.join(', ')+' / '+_bridgeMatched.right.join(', ')}));
 }
 export function createBridgeDiscovery({apiKey='',model='openai/gpt-oss-20b',fetchImpl=fetch,timeoutMs=12000}={}){
  const stats={queryGroqSuccess:0,queryFallback:0,queryDeterministicPlans:0,judgeGroqSuccess:0,judgeFallback:0,judgeNoCandidates:0,queryFallbackReasons:[],judgeFallbackReasons:[]};
@@ -56,13 +58,19 @@ export function createBridgeDiscovery({apiKey='',model='openai/gpt-oss-20b',fetc
    }catch(error){stats.queryFallback++;stats.queryFallbackReasons.push(String(error).slice(0,500));return pairs.map(fallback);}
   },
   async judgeBatch(groups=[]){
-   const candidates=[];
-   for(const group of groups){
-    for(const candidate of (group.candidates??[])){
+   const candidates=[],seen=new Set(),queues=groups.map(group=>(group.candidates??[]).map(candidate=>({group,candidate})));
+   const maxDepth=Math.max(0,...queues.map(queue=>queue.length));
+   // Round-robin keeps early interest pairs from monopolizing the bounded AI evidence budget.
+   for(let depth=0;depth<maxDepth&&candidates.length<6;depth++){
+    for(const queue of queues){
      if(candidates.length>=6)break;
-     candidates.push({id:String(candidates.length),pairId:String(group.id),interestA:group.interestA,interestB:group.interestB,bridge:group.bridge,candidate});
+     const entry=queue[depth];if(!entry)continue;
+     const raw=entry.candidate.url??entry.candidate.canonicalUrl??'';
+     let key=String(raw);
+     try{const url=new URL(raw);url.hash='';url.hostname=url.hostname.toLowerCase().replace(/^www\\./,'');for(const name of [...url.searchParams.keys()])if(/^(utm_|fbclid|gclid|ref$)/i.test(name))url.searchParams.delete(name);url.searchParams.sort();key=url.toString();}catch{}
+     if(key&&seen.has(key))continue;if(key)seen.add(key);
+     candidates.push({id:String(candidates.length),pairId:String(entry.group.id),interestA:entry.group.interestA,interestB:entry.group.interestB,bridge:entry.group.bridge,candidate:entry.candidate});
     }
-    if(candidates.length>=6)break;
    }
    const fallback=()=>groups.flatMap(group=>lexicalFallback(group.interestA,group.interestB,group.candidates??[]).map(candidate=>({...candidate,pairId:String(group.id)})));
    if(!apiKey){stats.judgeFallback++;stats.judgeFallbackReasons.push('missing_api_key');return fallback();}
