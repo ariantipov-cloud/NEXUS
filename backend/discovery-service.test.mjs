@@ -130,3 +130,20 @@ test('opportunity engine receives underlying evidence observations, not only clu
  assert.deepEqual(received.map(x=>x.id),['obs-a','obs-b']);
  assert.equal(received[1].provider,'wire-b');
 });
+
+test('partial profile updates preserve hidden location, timezone, sources and privacy settings',async()=>{
+ let saved;
+ const existing={userId:'profile-user',language:'en',timezone:'Asia/Ho_Chi_Minh',interests:['cycling'],exclusions:['gambling'],preferredSources:['telegram'],location:{city:'Nha Trang',country:'Vietnam',radiusKm:15},privacy:{useLocation:false,allowProfileLearning:false,allowNotifications:true}};
+ const service=createDiscoveryService({
+  profiles:{get:async()=>existing,upsert:async(_user,profile)=>(saved=profile)},
+  intentions:{list:async()=>[],get:async()=>null,insert:async()=>({}),update:async()=>({})},
+  observations:{listRecent:async()=>[]},matches:{upsert:async()=>({})},feedback:{insert:async()=>({})}
+ });
+ await service.saveProfile('profile-user',{interests:['photography'],privacy:{useLocation:false}});
+ assert.equal(saved.timezone,'Asia/Ho_Chi_Minh');
+ assert.deepEqual(saved.preferredSources,['telegram']);
+ assert.deepEqual(saved.location,existing.location);
+ assert.equal(saved.privacy.allowProfileLearning,false);
+ assert.equal(saved.privacy.allowNotifications,true);
+ assert.deepEqual(saved.interests,['photography']);
+});
