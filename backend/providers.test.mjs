@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createBraveProvider,createTavilyProvider,createTelegramProvider,searchProviders,normalizeCandidate} from './providers.mjs';
-import {buildQueryPlan,rankCandidates} from './query-planner.mjs';
+import {buildQueryPlan,rankCandidates,scoreCandidate} from './query-planner.mjs';
 
 test('normalizes candidates and strips tracking parameters',()=>{
  const x=normalizeCandidate('brave',{title:' T ',url:'https://EXAMPLE.com/a?utm_source=x#top',description:'<b>Body</b>'});
@@ -50,4 +50,24 @@ test('provider orchestration does not invent a freshness window',async()=>{
  let received; const plan=buildQueryPlan('что такое распределённая система');
  await searchProviders({plan,providers:[{name:'tavily',search:async(q,options)=>{received=options;return[];}}]});
  assert.equal(received.days,null); assert.equal(received.freshness,null);
+});
+
+
+test('Russian Unicode tokenization and stemming preserve topical anchors',()=>{
+ const plan=buildQueryPlan('Мероприятия для велосипедистов в Нячанге');
+ assert.deepEqual(plan.anchors,['мероприятия','велосипедистов','нячанге']);
+ const score=scoreCandidate(plan,{title:'Мероприятия для велосипедистов в Нячанге',body:'Групповой велозаезд'});
+ assert.equal(score.accepted,true);
+});
+test('similar prefixes are not treated as matching evidence',()=>{
+ const plan=buildQueryPlan('photography workshop');
+ const score=scoreCandidate(plan,{title:'Photographic workshopper tools',body:'Unrelated equipment'});
+ assert.equal(score.accepted,false);
+});
+test('required location remains a hard ranking signal',()=>{
+ const plan=buildQueryPlan('cycling club Nha Trang');
+ const good=scoreCandidate(plan,{title:'Cycling club Nha Trang',body:'Group rides'});
+ const bad=scoreCandidate(plan,{title:'Cycling club Hanoi',body:'Group rides'});
+ assert.equal(good.accepted,true);
+ assert.equal(bad.reason,'required_location_missing');
 });
