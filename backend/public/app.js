@@ -63,7 +63,7 @@
     $('#interests').value = (context.interests || []).join('\n');
     $('#exclusions').value = (context.exclusions || []).join('\n');
     $('#language').value = context.language || 'ru';
-    $('#city').value = context.location?.city || '';
+    $('#city').value = context.savedLocation?.city || context.location?.city || '';
     $('#use-location').checked = context.privacy?.useLocation === true;
     $('#learn-profile').checked = context.privacy?.allowProfileLearning === true;
     setConnected(true); setMessage('Контекст загружен. Возможности и находки обновлены.'); render();
@@ -86,7 +86,7 @@
     event.preventDefault();
     try {
       const city = $('#city').value.trim();
-      await api('/api/v1/me/profile', {method:'PUT',body:JSON.stringify({language:$('#language').value,timezone:state.context?.timezone||'UTC',preferredSources:state.context?.preferredSources||[],interests:listValue($('#interests').value),exclusions:listValue($('#exclusions').value),...(city?{location:{...(state.context?.location||{}),city}}:{}),privacy:{useLocation:$('#use-location').checked,allowProfileLearning:$('#learn-profile').checked,allowNotifications:state.context?.privacy?.allowNotifications===true}})});
+      await api('/api/v1/me/profile', {method:'PUT',body:JSON.stringify({language:$('#language').value,timezone:state.context?.timezone||'UTC',preferredSources:state.context?.preferredSources||[],interests:listValue($('#interests').value),exclusions:listValue($('#exclusions').value),location:city?{...(state.context?.savedLocation||state.context?.location||{}),city}:null,privacy:{useLocation:$('#use-location').checked,allowProfileLearning:$('#learn-profile').checked,allowNotifications:state.context?.privacy?.allowNotifications===true}})});
       await load(); setMessage('Профиль сохранён.');
     } catch (error) { setMessage(error.message, true); }
   });

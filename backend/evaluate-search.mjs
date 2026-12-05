@@ -14,7 +14,7 @@ export function evaluateSearchRun(corpus,{now=Date.now()}={}){
   recall.push(expected.size?new Set(allHits.map(row=>canonical(row.url))).size/expected.size:null);
   for(const row of rows){
    total++;const url=canonical(row.url);
-   if(url){if(seen.has(url))duplicates++;seen.add(url);attributed++;const contributionKey=String(query.id??query.query??'')+'|'+url;if(expected.has(url)&&row.provider&&!relevantOwners.has(contributionKey)){const list=providerRelevant[row.provider]??new Set();list.add(url);providerRelevant[row.provider]=list;relevantOwners.add(contributionKey);}}
+   if(url){if(seen.has(url))duplicates++;seen.add(url);const provider=String(row.provider??row.source??'').trim();if(provider)attributed++;const contributionKey=String(query.id??query.query??'')+'|'+url;if(expected.has(url)&&provider&&!relevantOwners.has(contributionKey)){const list=providerRelevant[provider]??new Set();list.add(url);providerRelevant[provider]=list;relevantOwners.add(contributionKey);}}
    if(query.freshnessDays!==undefined&&query.freshnessDays!==null){const ts=Date.parse(row.publishedAt??'');if(Number.isFinite(ts)){dated++;if(ts<=now&&now-ts<=Number(query.freshnessDays)*86400000)fresh++;}}
    if(query.location){locationChecked++;if(norm(row.location)===norm(query.location))locationCorrect++;}
   }

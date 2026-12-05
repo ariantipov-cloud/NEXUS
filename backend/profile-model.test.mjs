@@ -14,3 +14,10 @@ test('profile context exposes the current learning consent without exposing an u
  assert.equal(context.timezone,'Asia/Ho_Chi_Minh');
  assert.deepEqual(context.preferredSources,['telegram']);
 });
+
+test('profile owner can manage a saved city without granting search-location consent',()=>{
+ const context=profileContext({location:{city:'Nha Trang',radiusKm:15},privacy:{useLocation:false}},[]);
+ assert.equal(context.location,null);
+ assert.equal(context.savedLocation.city,'Nha Trang');
+ assert.equal(context.savedLocation.radiusKm,15);
+});

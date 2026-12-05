@@ -29,3 +29,11 @@ test('failed queries are counted and unsafe links do not count as attributed evi
  assert.equal(report.metrics.errorRate,1);
  assert.equal(report.metrics.sourceAttributionCoverage,0);
 });
+test('valid URLs without a named provider do not count as source-attributed evidence',()=>{
+ const report=evaluateSearchRun({queries:[{id:'missing-provider',results:[
+  {url:'https://example.test/known-source',provider:'brave'},
+  {url:'https://example.test/unknown-source'}
+ ]}]});
+ assert.equal(report.metrics.sourceAttributionCoverage,.5);
+ assert.deepEqual(report.providerUniqueRelevant,{});
+});
