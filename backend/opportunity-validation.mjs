@@ -22,11 +22,11 @@ export function validateOpportunity(candidate,{signals=[],now=Date.now()}={}){
  const newest=Math.max(0,...rows.map(x=>date(x.publishedAt??x.published_at??x.observedAt)??0));
  const freshness=newest?clamp(Math.exp(-Math.max(0,now-newest)/(45*86400000))):.25;
  const demandEvidence=clamp((candidate.demandTypes?.length??0)*.18+(candidate.structured ? .35 : 0)+(candidate.hasDemand ? .25 : 0)+(positive/Math.max(1,rows.length))*.25);
- const supplyEvidence=clamp((candidate.supplyTypes?.length??0)*.18+(candidate.structured?.35:0)+(candidate.hasSupply ? .25 : 0));
+ const supplyEvidence=clamp((candidate.supplyTypes?.length??0)*.18+(candidate.structured ? .35 : 0)+(candidate.hasSupply ? .25 : 0));
  const sourceSupport=clamp(sources.length/3),evidenceCoverage=clamp((evidenceIds.length/3)*.55+sourceSupport*.45);
  const contradiction=clamp(negative/Math.max(1,rows.length));
  const demand=clamp(.45*demandEvidence+.35*sourceSupport+.2*((candidate.signalIds?.length??0)>=2?1:0));
- const gapSubtype=['access_gap','capability_gap'].includes(candidate.subtype) ? .85 : .55;
+ const gapSubtype=['access_gap','capability_gap','integration_gap'].includes(candidate.subtype) ? .85 : .55;
  const gapBase=.45*(candidate.kind==='market_gap'?1:.55)+.3*gapSubtype+.25*(candidate.compatibility??.4);
  const gap=clamp(gapBase*(1-.25*competitivePressure));
  const feasibility=clamp(.55*supplyEvidence+.25*(candidate.compatibility??.4)+.2*((candidate.graphConnections?.length??0)>0?1:0));
