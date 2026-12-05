@@ -64,6 +64,7 @@ export function createOpportunityEngine({defaultLimit=10,minScore=.2}={}){
    opportunity.dimensions.commercialThesisConfidence=opportunity.thesis?.confidence??0;
    opportunity.dimensions.missingCommercialEvidence=opportunity.thesis?.missingEvidence?.length??0;
    opportunity.dimensions.intelligence={dnaScore:opportunity.dna?.complexity??0,causalEdgeCount:opportunity.causalHypotheses?.length??0,structuralAnalogyCount:opportunity.structuralAnalogies.length,mutationNovelty:opportunity.mutation?.novelty??null};
+   opportunity.hypothesis.explanations=opportunity.explanations??[];
   }
   const rankedOpportunities=rankOpportunities(opportunities,{signals,now});
   const selected=rankedOpportunities.slice(0,Math.max(1,Math.min(50,limit)));
