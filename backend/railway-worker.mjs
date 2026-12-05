@@ -45,7 +45,7 @@ export function selectPairCandidates(leftRows=[],rightRows=[],perSide=2,synergyR
  const isCross=row=>{
   if(!leftInterest||!rightInterest)return false;
   const text=[row.title,row.snippet,row.body].filter(Boolean).join(' ');
-  return interestBridgeEvidence(leftInterest,rightInterest,text).matched;
+  return interestBridgeEvidence(leftInterest,rightInterest,[row.title,row.snippet,row.body].filter(Boolean)).matched;
  };
  const select=rows=>{const seen=new Set();return [...rows].sort((a,b)=>(Number(isCross(b))-Number(isCross(a)))||Number(b.relevance??0)-Number(a.relevance??0)).filter(row=>{const url=canonicalUrl(row.url??row.canonicalUrl);if(!url||seen.has(url))return false;seen.add(url);return true;}).slice(0,Math.max(1,perSide));};
  const merged=new Map();
@@ -57,7 +57,7 @@ export function hasCrossInterestEvidence(left,right,rows=[]){
  return rows.some(row=>{
   if(!canonicalUrl(row.url??row.canonicalUrl))return false;
   const text=[row.title,row.snippet,row.body].filter(Boolean).join(' ');
-  return interestBridgeEvidence(left,right,text).matched;
+  return interestBridgeEvidence(left,right,[row.title,row.snippet,row.body].filter(Boolean)).matched;
  });
 }
 export function summarizeBridgeCandidate(item,groups=[]){
