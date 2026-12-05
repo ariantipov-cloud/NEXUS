@@ -119,16 +119,20 @@ test('discovery feed limit is safely bounded for invalid and oversized values',a
  assert.equal(out.items.length,100);
 });
 
-test('discovery feed recognizes semantic bicycle-tour and mountain-route intersections',async()=>{
+test('discovery does not call partial lexical overlap a cross-interest discovery',async()=>{
  const engine=createDiscoveryEngine();
- const tour=await engine.discover({profile:{interests:['велосипеды','экскурсии']},candidates:[
-  {id:'tour',provider:'web',title:'Велотур по Нячангу',body:'Утренняя поездка с гидом',url:'https://example.test/tour'}
+ const out=await engine.discover({profile:{interests:['photography cycling','event planning']},candidates:[
+  {id:'partial',provider:'web',title:'Photography workshop for cycling events',body:'Learn photography at bike races',url:'https://example.test/partial'}
  ]});
- assert.equal(tour.items.length,1);
- assert.equal(tour.items[0].match.synergy,1);
- const mountain=await engine.discover({profile:{interests:['велосипеды','горы Нячанг']},candidates:[
-  {id:'route',provider:'web',title:'Горный веломаршрут Нячанг',body:'Маршрут для велосипедистов в горах',url:'https://example.test/route'}
+ assert.equal(out.items.length,1);
+ assert.equal(out.items[0].match.synergy,0);
+ assert.equal(out.items[0].match.explanations.some(x=>x.code==='cross_interest'),false);
+});
+test('domain-specific synonyms are not fabricated by the discovery layer',async()=>{
+ const engine=createDiscoveryEngine();
+ const out=await engine.discover({profile:{interests:['рассветы','спорт']},candidates:[
+  {id:'hockey',provider:'web',title:'Утренний хоккей в Нячанге',body:'Спортивная тренировка',url:'https://example.test/hockey'}
  ]});
- assert.equal(mountain.items.length,1);
- assert.equal(mountain.items[0].match.synergy,1);
+ assert.equal(out.items.length,1);
+ assert.equal(out.items[0].match.synergy,0);
 });
