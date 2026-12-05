@@ -106,7 +106,7 @@ test('repeated weak reports from one provider are penalized as possible false po
 
 
 test('discovery boundary tolerates malformed profiles and filters empty candidate records',async()=>{
- const out=await createDiscoveryEngine().discover({profile:{interests:'cycling',exclusions:null,activeIntentions:{}},candidates:[null,{},[],{id:'ok',title:'Cycling community meetup',body:'Weekly cycling rides',url:'https://cycle.example/event'}],limit:1000});
+ const out=await createDiscoveryEngine().discover({profile:{interests:['cycling'],exclusions:null,activeIntentions:{}},candidates:[null,{},[],{id:'ok',title:'Cycling community meetup',body:'Weekly cycling rides',url:'https://cycle.example/event'}],limit:1000});
  assert.equal(out.diagnostics.inputCount,4);
  assert.equal(out.diagnostics.invalidCandidateCount,3);
  assert.equal(out.items.length,1);
