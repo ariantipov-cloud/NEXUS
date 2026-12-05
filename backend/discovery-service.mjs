@@ -12,6 +12,7 @@ export function createDiscoveryService({profiles,intentions,observations,matches
   async saveProfile(userId,input){requireUser(userId);const profile=createProfile({...input,userId});return profiles.upsert(userId,profile);},
   async addIntention(userId,input){requireUser(userId);const intention=createIntention({...input,userId});return intentions.insert(userId,intention);},
   async updateIntentionStatus(userId,intentionId,status){requireUser(userId);if(!['active','paused','completed','archived'].includes(status))throw new TypeError('Invalid intention status');const existing=await intentions.get(userId,intentionId);if(!existing)throw new Error('Intention not found');return intentions.update(userId,intentionId,{status});},
+  async listOpportunities(userId,{limit=20,status=null}={}){requireUser(userId);if(!opportunities?.listForUser)return [];const allowed=['detected','emerging','validated','actionable','developing','expired','invalidated'];if(status!==null&&!allowed.includes(status))throw new TypeError('Invalid opportunity status');return opportunities.listForUser(userId,{limit,status});},
   async discover(userId,{limit=20,opportunityLimit=10}={}){
    requireUser(userId);const profile=await profiles.get(userId),learningAllowed=profile?.privacy?.allowProfileLearning!==false;
    const [activeIntentions,recent,knowledgeGraph,feedbackEvents,opportunityFeedback]=await Promise.all([

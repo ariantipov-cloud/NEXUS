@@ -19,3 +19,13 @@ test('opportunity feedback is authenticated, tenant-scoped and validated',async(
  assert.equal((await h(req('/api/v1/opportunities/opp_abc123/feedback','POST',{type:'invalid'}))).status,400);
  assert.equal((await h(req('/api/v1/opportunities/opp_abc123/feedback','POST',{type:'useful',userId:'spoof'}))).status,400);
 });
+
+test('opportunity history endpoint is authenticated and passes bounded tenant-scoped filters',async()=>{
+ let seen=null;
+ const h=createApiV1Handler({authenticate:async()=>({id:'tenant-history'}),discovery:{listOpportunities:async(userId,opts)=>(seen={userId,opts},[{id:'op-1'}])},sources:{listPublicStatus:async()=>[]}});
+ const r=await h(req('/api/v1/opportunities?limit=12&status=validated'));
+ assert.equal(r.status,200);
+ assert.deepEqual((await r.json()).items,[{id:'op-1'}]);
+ assert.equal(seen.userId,'tenant-history');
+ assert.deepEqual(seen.opts,{limit:12,status:'validated'});
+});
