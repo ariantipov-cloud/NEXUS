@@ -28,8 +28,8 @@ test('an evidence-backed graph relation can link observations with no lexical ov
  const supply={id:'s',title:'A new thermal storage technology was released',body:'Researchers announced a material breakthrough'};
  const graph={
   entities:[
-   {id:'need',name:'Cooling access',evidenceObservationIds:['d']},
-   {id:'tech',name:'Thermal storage',evidenceObservationIds:['s']}
+   {id:'need',name:'Cooling access',knowledgeEvidenceObservationIds:['d']},
+   {id:'tech',name:'Thermal storage',knowledgeEvidenceObservationIds:['s']}
   ],
   relationships:[{id:'r1',fromEntityId:'need',toEntityId:'tech',type:'may_address',confidence:.88,evidenceObservationIds:[]}]
  };
