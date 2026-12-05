@@ -162,3 +162,28 @@ test('worker leaves knowledge extraction disabled when no extractor is configure
  const result=await extractAndPersistKnowledge({userId:'user-1',items:[{url:'https://example.test/a',title:'A story'}]});
  assert.equal(result.status,'disabled');
 });
+
+test('worker releases reserved extraction budget when the provider fails',async()=>{
+ let released=false,called=false;
+ await assert.rejects(()=>extractAndPersistKnowledge({
+  userId:'user-2',items:[{url:'https://example.test/fail',title:'A valid source observation'}],
+  extractor:{extract:async()=>{called=true;throw new Error('provider unavailable');}},
+  repository:{persistGraph:async()=>{throw new Error('must not persist');}},
+  budgetStore:{reserve:async()=>({id:'reservation-2'}),settle:async()=>({settled:true}),release:async()=>{released=true;return true;}},
+  estimatedUnits:25
+ }),/provider unavailable/);
+ assert.equal(called,true);
+ assert.equal(released,true);
+});
+test('worker skips extraction without consuming a budget when the budget is exhausted',async()=>{
+ let called=false;
+ const result=await extractAndPersistKnowledge({
+  userId:'user-3',items:[{url:'https://example.test/skip',title:'A valid source observation'}],
+  extractor:{extract:async()=>{called=true;return{entities:[],relationships:[]};}},
+  repository:{persistGraph:async()=>({})},
+  budgetStore:{reserve:async()=>null,settle:async()=>({}),release:async()=>true},
+  estimatedUnits:25
+ });
+ assert.equal(result.status,'budget_exhausted');
+ assert.equal(called,false);
+});
