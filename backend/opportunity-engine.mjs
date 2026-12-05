@@ -1,0 +1,32 @@
+import {generateOpportunityCandidates} from './opportunity-candidate-generator.mjs';
+import {learnOpportunityPreferences,scoreOpportunityWithLearning,validateOpportunity} from './opportunity-validation.mjs';
+const clamp=(n,a=0,b=1)=>Math.max(a,Math.min(b,Number.isFinite(n)?n:a));
+const hash=value=>{let h=2166136261;for(const c of String(value)){h^=c.charCodeAt(0);h=Math.imul(h,16777619);}return (h>>>0).toString(36);};
+function excluded(candidate,profile){
+ const exclusions=(profile.exclusions??[]).map(x=>String(typeof x==='string'?x:x?.name??'').toLowerCase()).filter(Boolean);
+ const hay=[candidate.domains,candidate.problem,candidate.solution].flat().join(' ').toLowerCase();
+ return exclusions.some(x=>hay.includes(x));
+}
+export function createOpportunityEngine({defaultLimit=10,minScore=.2}={}){
+ return {async discover({signals=[],profile={},knowledgeGraph={},feedbackEvents=[],now=Date.now(),limit=defaultLimit}={}){
+  const started=Date.now(),candidates=generateOpportunityCandidates({signals,knowledgeGraph});
+  const model=profile?.privacy?.allowProfileLearning===false?null:learnOpportunityPreferences(feedbackEvents);
+  const opportunities=[];
+  for(const candidate of candidates){
+   if(excluded(candidate,profile))continue;
+   let opportunity=validateOpportunity(candidate,{signals,now});
+   if(opportunity.score<minScore)continue;
+   opportunity=scoreOpportunityWithLearning(opportunity,model);
+   const identity=opportunity.candidateKey??[opportunity.kind,...(opportunity.signalIds??[]).sort()].join(':');
+   opportunities.push({...opportunity,id:'opp_'+hash(identity),fingerprint:identity,explanations:[
+    {code:opportunity.kind,text:'Кандидат сформирован алгоритмом '+opportunity.kind,evidence:opportunity.signalIds??[]},
+    {code:'evidence_coverage',text:'Подтверждающие наблюдения: '+opportunity.dimensions.signalCount+', независимые источники: '+opportunity.dimensions.independentSourceCount,evidence:opportunity.evidence.map(x=>x.id)},
+    {code:'opportunity_risk',text:'Риск ложной гипотезы: '+opportunity.risk.toFixed(2),evidence:[]}
+   ]});
+  }
+  opportunities.sort((a,b)=>(a.actionable===b.actionable?b.score-a.score:a.actionable?-1:1)||b.confidence-a.confidence);
+  const selected=opportunities.slice(0,Math.max(1,Math.min(50,limit)));
+  return {items:selected,diagnostics:{candidateCount:candidates.length,opportunities:opportunities.length,actionable:selected.filter(x=>x.actionable).length,validated:selected.filter(x=>x.validated).length,invalidated:opportunities.filter(x=>x.status==='invalidated').length,feedbackEventsUsed:model?.eventsUsed??0,personalized:!!model,elapsedMs:Date.now()-started,engineVersion:'1.0.0'}};
+ }};
+}
+export {generateOpportunityCandidates};
