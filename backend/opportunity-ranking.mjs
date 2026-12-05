@@ -4,7 +4,7 @@ const rowsFor=(opportunity,signals)=>{const ids=new Set((opportunity.signalIds??
 function parseAmount(value){
  if(typeof value==='number')return value;
  const raw=String(value??'').trim().toLowerCase().replace(/,/g,'');
- const match=raw.match(/(?:[$€£]|usd|eur|gbp)?\s*([0-9]+(?:\\.[0-9]+)?)\s*(k|m|b|thousand|million|billion)?/i);
+ const match=raw.match(/(?:[$€£]|usd|eur|gbp)?\s*([0-9]+(?:\.[0-9]+)?)\s*(k|m|b|thousand|million|billion)?/i);
  if(!match)return NaN;
  const multiplier={k:1e3,thousand:1e3,m:1e6,million:1e6,b:1e9,billion:1e9}[match[2]]??1;
  return Number(match[1])*multiplier;
