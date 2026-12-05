@@ -20,7 +20,7 @@ export function discoverCrossDomainBridges(signals=[],knowledgeGraph={}){
   const left=fromIds.map(id=>signalById.get(String(id))).filter(Boolean),right=toIds.map(id=>signalById.get(String(id))).filter(Boolean);
   if(!left.length||!right.length)continue;
   const leftDomains=unique(left.flatMap(domainsOf)),rightDomains=unique(right.flatMap(domainsOf));
-  if(!leftDomains.length||!rightDomains.length||leftDomains.some(x=>rightDomains.includes(x)))continue;
+  if(leftDomains.length&&rightDomains.length&&leftDomains.some(x=>rightDomains.includes(x)))continue;
   const linked=unique([...left,...right].map(x=>String(x.id)));
   out.push({kind:'knowledge_graph_bridge',signalIds:linked,domains:unique([...leftDomains,...rightDomains]),evidence:linked.map(id=>signalById.get(id)).map(x=>({id:x.id,source:x.source??x.provider??'unknown',url:x.url??null,title:x.title??null,publishedAt:x.publishedAt??x.published_at??null})),compatibility:clamp(Number(relation.confidence??.4)),graphConnections:[{id:relation.id,type:relation.type,confidence:relation.confidence,evidenceObservationIds:relation.evidenceObservationIds??[]}],relationType:relation.type});
  }
