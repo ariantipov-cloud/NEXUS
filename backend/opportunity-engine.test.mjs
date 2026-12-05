@@ -137,7 +137,7 @@ test('opportunity engine validates a multi-source cross-domain intersection thro
   {id:'engine-market',publisherDomain:'clinic-wire.example',publishedAt:new Date(base-2*86400000).toISOString(),title:'Clinics report rising demand for automated multilingual patient communication',domains:['healthcare'],demandSignals:['unmet_need'],entities:['guest support']}
  ];
  const result=await createOpportunityEngine().discover({signals,now:base});
- const item=result.items.find(x=>x.subtype==='multi_source_intersection');
+ const item=result.items.find(x=>x.candidateVariants?.includes('cross_domain:multi_source_intersection'));
  assert.ok(item);
  assert.equal(item.kind,'cross_domain');
  assert.ok(item.validated);
