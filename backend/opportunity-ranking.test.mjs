@@ -56,3 +56,13 @@ test('learned user preference adjusts the final commercial rank in both directio
  assert.ok(negative.rankScore<neutral.rankScore);
  assert.equal(positive.rankBreakdown.learning.matchedFeatures[0],'reason:evidence');
 });
+
+test('expired and invalidated opportunities are demoted regardless of stale raw evidence strength',()=>{
+ const fresh=rankOpportunity(base,{signals,now:Date.parse('2026-12-06')});
+ const expired=rankOpportunity({...base,status:'expired'},{signals,now:Date.parse('2026-12-06')});
+ const invalidated=rankOpportunity({...base,status:'invalidated'},{signals,now:Date.parse('2026-12-06')});
+ assert.equal(expired.rankTier,'watch');
+ assert.equal(invalidated.rankTier,'watch');
+ assert.ok(expired.rankScore<fresh.rankScore);
+ assert.ok(invalidated.rankScore<expired.rankScore);
+});
