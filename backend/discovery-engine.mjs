@@ -2,7 +2,6 @@
  * NEXUS Discovery Engine v1: deterministic, evidence-first composition layer.
  * Retrieval supplies evidence; this module discovers, groups, scores and explains it.
  */
-import { matchCandidate } from './matching.mjs';
 const clamp=(n,lo=0,hi=1)=>Math.max(lo,Math.min(hi,Number.isFinite(n)?n:lo));
 const text=v=>String(v??'').normalize('NFKC').trim();
 const tokens=v=>text(v).toLocaleLowerCase().match(/[\p{L}\p{N}]{2,}/gu)??[];
@@ -54,16 +53,21 @@ function deduplicate(candidates){
  }
  return {items:out,duplicateCount:candidates.length-out.length};
 }
-function makeClusters(items,threshold=.34){
+function makeClusters(items,threshold=.34,knowledgeGraph={}){
  const parent=items.map((_,i)=>i),find=x=>parent[x]===x?x:(parent[x]=find(parent[x])),join=(a,b)=>{a=find(a);b=find(b);if(a!==b)parent[b]=a;};
- const features=items.map(c=>({words:wordsIn(c),entities:unique((c.entities??[]).map(x=>norm(typeof x==='string'?x:x?.name??'')).filter(Boolean)),place:norm(c.location??''),time:dateOf(c)}));
+ const entityIds=new Map((knowledgeGraph.entities??[]).map(e=>[norm(e.name),e.id]));
+ const relations=(knowledgeGraph.relationships??[]).map(r=>({...r,fromName:(knowledgeGraph.entities??[]).find(e=>e.id===r.fromEntityId)?.name??r.fromEntityId,toName:(knowledgeGraph.entities??[]).find(e=>e.id===r.toEntityId)?.name??r.toEntityId}));
+ const features=items.map(c=>({words:wordsIn(c),entities:unique((c.entities??[]).map(x=>norm(typeof x==='string'?x:x?.name??'')).filter(Boolean)),entityIds:unique([...(c.entityIds??[]),...(c.entities??[]).map(x=>typeof x==='string'?entityIds.get(norm(x)):x?.id??entityIds.get(norm(x?.name))).filter(Boolean)]),place:norm(c.location??''),time:dateOf(c)}));
+ const graphEdges=[];
  for(let i=0;i<items.length;i++)for(let j=i+1;j<items.length;j++){
   const a=features[i],b=features[j],lexical=jaccard(a.words,b.words),entity=a.entities.length&&b.entities.length?jaccard(a.entities,b.entities):0;
   const samePlace=a.place&&b.place&&a.place===b.place ? .12 : 0,closeTime=a.time&&b.time&&Math.abs(a.time-b.time)<7*86400000 ? .08 : 0;
-  const relation=clamp(lexical*.72+entity*.22+samePlace+closeTime);
-  if(relation>=threshold)join(i,j);
+  const graphLinks=relations.filter(r=>(a.entityIds.includes(r.fromEntityId)&&b.entityIds.includes(r.toEntityId))||(a.entityIds.includes(r.toEntityId)&&b.entityIds.includes(r.fromEntityId)));
+  const graphSignal=graphLinks.reduce((m,r)=>Math.max(m,clamp(Number(r.confidence))*.38),0);
+  const relation=clamp(lexical*.72+entity*.22+samePlace+closeTime+graphSignal);
+  if(relation>=threshold){join(i,j);for(const edge of graphLinks)graphEdges.push({left:i,right:j,relationshipId:edge.id,type:edge.type,fromEntityId:edge.fromEntityId,toEntityId:edge.toEntityId,fromName:edge.fromName,toName:edge.toName,confidence:edge.confidence,evidenceObservationIds:edge.evidenceObservationIds??[]});}
  }
- const groups=new Map();items.forEach((c,i)=>{const root=find(i);if(!groups.has(root))groups.set(root,[]);groups.get(root).push(c);});return [...groups.values()];
+ const groups=new Map();items.forEach((c,i)=>{const root=find(i);if(!groups.has(root))groups.set(root,[]);groups.get(root).push(c);});return [...groups.entries()].map(([root,group])=>{const indices=group.map(c=>items.indexOf(c));group.graphConnections=graphEdges.filter(e=>indices.includes(e.left)&&indices.includes(e.right));return group;});
 }
 function scoreDimensions(cluster,match,feedback,now){
  const sources=unique(cluster.flatMap(sourceList));
@@ -72,11 +76,13 @@ function scoreDimensions(cluster,match,feedback,now){
  const novelty=clamp(1/(1+Number(cluster[0].seenCount??0))*(cluster.some(c=>c.isNew===true)?1:.72));
  const actionability=clamp(Number(cluster[0].actionabilityScore??(cluster.some(c=>c.url||c.canonicalUrl)?.55:.25)));
  const feedbackPenalty=clamp(Math.max(0,-Number(feedback??0))/.3),confidence=clamp(.5*quality+.3*sourceDiversity+.2*match.score);
- const total=clamp(.34*match.score+.16*match.synergy+.13*freshness+.10*sourceDiversity+.10*novelty+.09*actionability+.08*confidence-.18*feedbackPenalty);
- return {relevance:match.score,synergy:match.synergy,freshness,sourceDiversity,novelty,actionability,confidence,feedbackPenalty,total:Number(total.toFixed(4))};
+ const graphConnectivity=clamp((cluster.graphConnections??[]).reduce((m,e)=>Math.max(m,Number(e.confidence??0)),0));
+ const total=clamp(.28*match.score+.14*match.synergy+.12*freshness+.10*sourceDiversity+.08*novelty+.08*actionability+.08*confidence+.12*graphConnectivity-.18*feedbackPenalty);
+ return {relevance:match.score,synergy:match.synergy,graphConnectivity,freshness,sourceDiversity,novelty,actionability,confidence,feedbackPenalty,total:Number(total.toFixed(4))};
 }
 function explain(cluster,match,dimensions){
  const reasons=[...match.explanations],sources=unique(cluster.flatMap(sourceList));
+ if((cluster.graphConnections??[]).length)for(const edge of cluster.graphConnections)reasons.push({code:'knowledge_graph_link',text:edge.fromName+' '+edge.type+' '+edge.toName+' (confidence '+Number(edge.confidence).toFixed(2)+')',evidence:edge.evidenceObservationIds});
  if(cluster.length>1)reasons.push({code:'clustered_evidence',text:'Объединено связанных публикаций: '+cluster.length,evidence:cluster.map(c=>c.title).filter(Boolean).slice(0,4)});
  if(sources.length>1)reasons.push({code:'independent_sources',text:'Подтверждается '+sources.length+' разными источниками',evidence:sources});
  if(dimensions.freshness>.75)reasons.push({code:'fresh',text:'Материал свежий',evidence:[]});
@@ -87,17 +93,17 @@ function explain(cluster,match,dimensions){
  * scorers: ({cluster,match,dimensions,score}) => {score,explanation}
  */
 export function createDiscoveryEngine({enrichers=[],scorers=[],clusterThreshold=.34}={}){
- return {async discover({candidates=[],profile={},intentions=[],feedbackByCandidate={},now=Date.now(),limit=20}={}){
+ return {async discover({candidates=[],profile={},intentions=[],knowledgeGraph={},feedbackByCandidate={},now=Date.now(),limit=20}={}){
   const started=Date.now(),signals=profileSignals(profile,intentions),adapterErrors=[];let enriched=candidates.map(c=>({...c,title:c.title??c.content?.title,body:c.body??c.content?.body,summary:c.summary??c.content?.summary,url:c.url??c.provenance?.url,canonicalUrl:c.canonicalUrl??c.provenance?.canonicalUrl,publishedAt:c.publishedAt??c.temporal?.publishedAt,location:c.location??c.geo?.label}));
   for(const enrich of enrichers)enriched=await Promise.all(enriched.map(async candidate=>{try{const patch=await enrich({candidate,profile});return patch?{...candidate,...patch}:candidate;}catch(error){adapterErrors.push({adapter:enrich.name??'enricher',candidateId:candidate.id??null,error:String(error?.message??error)});return candidate;}}));
-  const dedup=deduplicate(enriched),clusters=makeClusters(dedup.items,clusterThreshold),items=[];
+  const dedup=deduplicate(enriched),clusters=makeClusters(dedup.items,clusterThreshold,knowledgeGraph),items=[];
   for(const cluster of clusters){
    const ranked=cluster.map(c=>({candidate:c,match:personalMatch(c,signals)})).sort((a,b)=>b.match.score-a.match.score),representative=ranked[0],match=representative.match;
    if(match.excluded)continue;
    const ids=cluster.map((c,i)=>idOf(c,i)),feedback=ids.reduce((sum,id)=>sum+Number(feedbackByCandidate[id]??0),0),dimensions=scoreDimensions(cluster,match,feedback,now);
    let score=dimensions.total;const custom=[];
    for(const scorer of scorers)try{const result=scorer({cluster,match,dimensions,score});if(Number.isFinite(result?.score)){score=clamp(result.score);custom.push(result.explanation??scorer.name??'custom_score');}}catch(error){adapterErrors.push({adapter:scorer.name??'scorer',error:String(error?.message??error)});}
-   items.push({id:ids[0],title:representative.candidate.title??'Без названия',summary:representative.candidate.summary??representative.candidate.description??representative.candidate.body??'',url:representative.candidate.canonicalUrl??representative.candidate.url??null,source:sourceOf(representative.candidate),sources:unique(cluster.flatMap(sourceList)),location:representative.candidate.location??null,publishedAt:representative.candidate.publishedAt??representative.candidate.published_at??null,score:Number(score.toFixed(4)),dimensions,match:{...match,explanations:[...explain(cluster,match,dimensions),...custom.map(x=>({code:'extension_score',text:String(x),evidence:[]}))]},evidence:cluster.flatMap(c=>[{id:c.id??null,title:c.title??null,url:c.canonicalUrl??c.url??null,source:sourceOf(c),publishedAt:c.publishedAt??c.published_at??null},...(c.duplicateEvidence??[])]),clusterSize:cluster.length,duplicateCount:cluster.reduce((n,c)=>n+Number(c.duplicateCount??0),0)});
+   items.push({id:ids[0],title:representative.candidate.title??'Без названия',summary:representative.candidate.summary??representative.candidate.description??representative.candidate.body??'',url:representative.candidate.canonicalUrl??representative.candidate.url??null,source:sourceOf(representative.candidate),sources:unique(cluster.flatMap(sourceList)),location:representative.candidate.location??null,publishedAt:representative.candidate.publishedAt??representative.candidate.published_at??null,score:Number(score.toFixed(4)),dimensions,match:{...match,explanations:[...explain(cluster,match,dimensions),...custom.map(x=>({code:'extension_score',text:String(x),evidence:[]}))]},evidence:cluster.flatMap(c=>[{id:c.id??null,title:c.title??null,url:c.canonicalUrl??c.url??null,source:sourceOf(c),publishedAt:c.publishedAt??c.published_at??null},...(c.duplicateEvidence??[])]),clusterSize:cluster.length,graphConnections:cluster.graphConnections??[],duplicateCount:cluster.reduce((n,c)=>n+Number(c.duplicateCount??0),0)});
   }
   items.sort((a,b)=>b.score-a.score||b.dimensions.confidence-a.dimensions.confidence);
   return {items:items.slice(0,Math.max(1,Math.min(100,limit))),diagnostics:{inputCount:candidates.length,afterEnrichment:enriched.length,afterDeduplication:dedup.items.length,duplicateCount:dedup.duplicateCount,clusters:clusters.length,discoveries:items.length,adapterErrors,elapsedMs:Date.now()-started,engineVersion:'1.0.0'}};
