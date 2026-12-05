@@ -5,7 +5,7 @@
  */
 import {normalizedTokens} from './text-normalization.mjs';
 const STOP=new Set(('the and for with from into over under that this these those have has are was were will can new latest says said about after before across near into via при для это этот эта эти который которая которые что как где когда после перед между через также если или илиже из под над без при от до во на по к со').split(/\s+/));
-const GENERIC=new Set(['news','update','updates','report','reports','today','latest','market','company','business','technology','новости','новость','обновление','обновления','рынок','компания','технологии','сегодня']);
+const GENERIC=new Set(['news','update','updates','report','reports','today','latest','market','company','business','technology','model','models','project','projects','announcement','announcements','analysis','новости','новость','обновление','обновления','рынок','компания','технологии','сегодня']);
 const clamp=(n,a=0,b=1)=>Math.max(a,Math.min(b,Number.isFinite(n)?n:a));
 const uniq=a=>[...new Set(a)];
 const norm=s=>String(s??'').normalize('NFKC').toLocaleLowerCase();
@@ -25,14 +25,15 @@ function components(rows,threshold){
   const sharedEntity=rows[i].entities.some(e=>rows[j].entities.includes(e));
   const sharedDomain=rows[i].domains.some(d=>rows[j].domains.includes(d));
   const temporal=Math.abs(rows[i].time-rows[j].time)<=21*86400000;
-  const score=clamp(lexical*.72+(sharedEntity?.22:0)+(sharedDomain?.08:0)+(temporal?.08:0));
-  if((lexical>=.08||sharedEntity)&&score>=threshold){join(i,j);edges.push({a:i,b:j,score});}
+  const score=clamp(lexical*.78+(sharedEntity?.3:0)+(sharedDomain?.04:0)+(temporal?.04:0));
+  if((lexical>=.16||sharedEntity)&&score>=threshold){join(i,j);edges.push({a:i,b:j,score});}
  }
  const groups=new Map();rows.forEach((r,i)=>{const root=find(i);if(!groups.has(root))groups.set(root,[]);groups.get(root).push(r);});
  return [...groups.values()].filter(g=>g.length>=3);
 }
 export function detectSignalConstellations(signals=[],{now=Date.now(),windowDays=45,minSignals=3,minSources=2,minActiveDays=2}={}){
- const rows=(signals??[]).map(raw=>({raw,id:canonical(raw),time:timeOf(raw),source:sourceOf(raw),domains:domainOf(raw),entities:(raw.entities??[]).map(e=>norm(typeof e==='string'?e:e?.name)).filter(Boolean),terms:terms(textOf(raw))}))
+ const geoTypes=new Set(['place','location','city','country','region','address','geographic_area','landmark','district','state','province']);
+ const rows=(signals??[]).map(raw=>({raw,id:canonical(raw),time:timeOf(raw),source:sourceOf(raw),domains:domainOf(raw),entities:(raw.entities??[]).filter(e=>typeof e==='string'||!geoTypes.has(norm(e?.type).replaceAll(' ','_'))).map(e=>norm(typeof e==='string'?e:e?.name)).filter(Boolean),terms:terms(textOf(raw))}))
   .filter(x=>x.id&&x.time!==null&&x.time<=now+86400000&&x.time>=now-windowDays*86400000&&x.terms.length>=2);
  const groups=components(rows,.13),out=[];
  for(const group of groups){
