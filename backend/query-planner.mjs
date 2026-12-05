@@ -7,22 +7,22 @@ const STOP = new Set((
  'в во на по для с со из к ко у о об от до при и или а но за под над между около '+
  'the a an in on at for to of with from by and or is are was were be this that '+
  'найди найти покажи поиск ищу мне пожалуйста хочу нужен нужна нужно канал каналы телеграм telegram latest recent'
-).split(/\\s+/));
+).split(/\s+/));
 const TEMPORAL = new Set(('сегодня завтра вчера сейчас вечером утром выходных выходные этой неделе на неделе этом месяце за месяц последние дней today tomorrow yesterday tonight weekend this week this month last month past days').split(' '));
 const RU_SUFFIXES = ['иями','ями','ами','его','ого','ему','ому','иях','ах','ях','иям','ием','ией','ыми','ими','ать','ять','ить','еть','ться','ов','ев','ей','ам','ям','ом','ем','ой','ый','ий','ая','яя','ое','ее','ые','ие','ую','юю','а','я','ы','и','у','ю','е','о'];
 const EN_SUFFIXES = ['ingly','edly','ation','ments','ment','ness','ing','ers','ies','ied','ed','es','s'];
 const LOCATION_ALIASES = [
- {key:'nha_trang',re:/нячанг|нячанга|нячанге|nha\\s*trang/i},
+ {key:'nha_trang',re:/нячанг|нячанга|нячанге|nha\s*trang/i},
  {key:'hanoi',re:/ханой|ханое|ханоя|hanoi/i},
- {key:'ho_chi_minh',re:/хошимин|сайгон|ho\\s*chi\\s*minh|saigon/i},
+ {key:'ho_chi_minh',re:/хошимин|сайгон|ho\s*chi\s*minh|saigon/i},
  {key:'vietnam',re:/вьетнам|вьетнаме|vietnam/i},
  {key:'moscow',re:/москв[аыеу]|moscow/i},
- {key:'saint_petersburg',re:/санкт.?петербург|питер|st\\.?\\s*petersburg/i},
- {key:'da_lat',re:/далат|да\\s*лат|da\\s*lat/i},
+ {key:'saint_petersburg',re:/санкт.?петербург|питер|st\.?\s*petersburg/i},
+ {key:'da_lat',re:/далат|да\s*лат|da\s*lat/i},
  {key:'seoul',re:/сеул[ае]|seoul/i},
- {key:'south_korea',re:/южн[аяе]\\s*коре[еяе]|south\\s*korea/i}
+ {key:'south_korea',re:/южн[аяе]\s*коре[еяе]|south\s*korea/i}
 ];
-const tokenize = value => String(value??'').normalize('NFKC').toLocaleLowerCase().match(/[\\p{L}\\p{N}]+/gu)??[];
+const tokenize = value => String(value??'').normalize('NFKC').toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu)??[];
 const stem = token => {
  if (/^[а-яё]+$/i.test(token)) { for(const suffix of RU_SUFFIXES) if(token.length-suffix.length>=4&&token.endsWith(suffix)) return token.slice(0,-suffix.length); }
  if (/^[a-z]+$/i.test(token)) { for(const suffix of EN_SUFFIXES) if(token.length-suffix.length>=4&&token.endsWith(suffix)) return token.slice(0,-suffix.length); }
@@ -51,7 +51,7 @@ function detectIntent(raw){
  return {category:transaction?'classifieds':event?'local_events':'general',sourceScope:telegram?'telegram':'all',dateFilter:extractDate(raw),locations,requiresLocation:locations.length>0};
 }
 export function buildQueryPlan(raw,{maxVariants=4,semanticVariants=[],intent:upstreamIntent=null,requiredLocation=null}={}){
- const original=String(raw??'').trim().replace(/\\s+/g,' ');
+ const original=String(raw??'').trim().replace(/\s+/g,' ');
  if(!original)return {original,language:'und',anchors:[],variants:[],execution:[],intent:detectIntent('')};
  const language=detectLanguage(original),inferred=detectIntent(original);
  const supplied=requiredLocation?[requiredLocation]:(upstreamIntent?.location?[upstreamIntent.location]:(Array.isArray(upstreamIntent?.locations)?upstreamIntent.locations:[]));
@@ -60,7 +60,7 @@ export function buildQueryPlan(raw,{maxVariants=4,semanticVariants=[],intent:ups
  const anchors=unique(meaningful(original));
  const variants=[];
  const add=(query,source)=>{
-  const value=String(query??'').trim().replace(/\\s+/g,' ');
+  const value=String(query??'').trim().replace(/\s+/g,' ');
   if(!value)return;
   const words=meaningful(value);
   if(!words.length||!anchors.every(a=>words.some(w=>sameTerm(w,a))))return;
