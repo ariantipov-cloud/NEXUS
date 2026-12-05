@@ -74,7 +74,11 @@ and provenance but deliberately emits no precision/recall. It caps input at 1,00
 observations, runs with profile learning disabled, does not persist results, and
 retains evidence, thesis, contradiction and rank explanations for human review.
 
-The current CI suite uses deterministic fixtures and PostgreSQL integration smoke
-data. No production observation export has been loaded into this branch yet, so
-real-world precision/recall remains unmeasured until an actual exported dataset is
-provided and labeled. The exporter and evaluator are ready for that isolated run.
+The current CI suite uses deterministic fixtures, the curated public-source snapshot,
+and PostgreSQL integration smoke data. It also verifies that an opportunity's
+commercial thesis, rank breakdown and explanation trail survive PostgreSQL persistence
+and are returned by the authenticated detail API. A lookup from another tenant returns
+the same 404 as a missing record. No production observation export has been loaded
+into this branch yet, so real-world precision/recall remains unmeasured until an
+actual exported dataset is provided and labeled. The exporter and evaluator are
+ready for that isolated run.
