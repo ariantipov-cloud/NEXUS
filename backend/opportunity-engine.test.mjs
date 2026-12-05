@@ -89,7 +89,7 @@ test('unsupported or empty evidence does not become an actionable opportunity',a
 });
 
 test('integration gaps and competitive pressure are explicitly evaluated',()=>{
- const need={id:'integration-need',provider:'operators',title:'Teams complain that their workflow systems are not integrated and incompatible',demandSignals:['integration_barrier'],domains:['software']};
+ const need={id:'integration-need',provider:'operators',title:'Teams complain that their workflow systems are not integrated and incompatible',demandSignals:['integration_barrier'],domains:['software'],entities:['Workflow Suite']};
  const tool={id:'integration-tool',provider:'vendor',title:'Unified workflow platform and API for systems integration and business automation',supplySignals:['technology','capability'],domains:['software'],entities:['Workflow Suite'],existingSolutions:['Legacy suite']};
  const candidates=generateOpportunityCandidates({signals:[need,tool]});
  const gap=candidates.find(x=>x.kind==='market_gap');
