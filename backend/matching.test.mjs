@@ -14,3 +14,9 @@ test('partial coverage of a multi-word interest cannot create synergy',()=>{cons
 test('Russian morphology preserves direct evidence for two interests',()=>{const r=matchCandidate({title:'Велосипеды и горы Нячанг',body:'Маршрут для велосипедов в горах'}, {interests:['велосипеды','горы Нячанг']},[]);assert.equal(r.accepted,true);assert.equal(r.synergy.detected,true);assert.equal(r.synergy.interestCount,2);});
 test('short technical interests such as AI remain matchable',()=>{const r=matchCandidate({title:'AI research tools for teams'}, {interests:['AI']},[]);assert.equal(r.accepted,true);assert.deepEqual(r.matchedInterests,['ai']);});
 test('a generic location or temporal word cannot fabricate semantic synergy',()=>{const r=matchCandidate({title:'Утренний хоккей в Нячанге'}, {interests:['рассветы','спорт']},[]);assert.equal(r.synergy.detected,false);});
+
+test('two interests in separate sentences do not create lexical synergy',()=>{
+ const r=matchCandidate({title:'Photography exhibition. Cycling event schedule.'},{interests:['photography','cycling']},[]);
+ assert.equal(r.accepted,true);
+ assert.equal(r.synergy.detected,false);
+});
