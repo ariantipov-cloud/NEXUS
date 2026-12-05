@@ -34,7 +34,7 @@ export function createPostgresRepositories(db){
   async recordFeedback(userId,opportunityId,event){return one(await db.query(`INSERT INTO nexus_opportunity_feedback(user_id,opportunity_id,feedback_type,features,note)
    SELECT $1,o.id,$3,$4::jsonb,$5 FROM nexus_opportunities o WHERE o.user_id=$1 AND o.id=$2
    RETURNING id,user_id,opportunity_id,feedback_type AS type,features,note,created_at`,[userId,opportunityId,event.type,JSON.stringify(event.features??[]),event.note??'']));},
-  async expireStale(userId,{staleDays=45}={}){const r=await db.query(\`UPDATE nexus_opportunities SET status='expired',last_seen=last_seen WHERE user_id=$1 AND status IN ('detected','emerging','validated','actionable','developing') AND last_seen < now()-($2::text||' days')::interval RETURNING id\`,[userId,Math.max(7,Math.min(365,staleDays))]);return r.rowCount??r.rows.length;},
+  async expireStale(userId,{staleDays=45}={}){const r=await db.query(`UPDATE nexus_opportunities SET status='expired',last_seen=last_seen WHERE user_id=$1 AND status IN ('detected','emerging','validated','actionable','developing') AND last_seen < now()-($2::text||' days')::interval RETURNING id`,[userId,Math.max(7,Math.min(365,staleDays))]);return r.rowCount??r.rows.length;},
   async listFeedback(userId,{limit=500}={}){const r=await db.query(`SELECT f.feedback_type AS type,f.features,f.created_at AS "createdAt",o.kind,o.subtype,o.domains
    FROM nexus_opportunity_feedback f JOIN nexus_opportunities o ON o.user_id=f.user_id AND o.id=f.opportunity_id
    WHERE f.user_id=$1 ORDER BY f.created_at DESC LIMIT $2`,[userId,Math.max(1,Math.min(1000,limit))]);return r.rows.map(x=>({...x,features:parse(x.features)}));}
