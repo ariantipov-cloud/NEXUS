@@ -13,7 +13,7 @@ export function normalizeObservation(input={}, {observedAt=new Date().toISOStrin
  if(!seenAt)throw TypeError('observedAt must be a valid timestamp');
  const identity=url??(sourceId?provider+':'+sourceId:null);
  if(!identity)throw TypeError('observation requires a canonical URL or stable sourceId');
- return {id:hash('observation:'+(url?'url:'+url:provider+':'+identity)),kind:'observation',provider,sourceId,content:{title,body,language:text(input.language,16)||null,contentType:text(input.contentType,80)||'document'},temporal:{publishedAt,observedAt:seenAt},provenance:{url:text(input.url,2048)||null,canonicalUrl:url,attribution:text(input.attribution,500)||null,attributionUrl:canonicalUrl(input.attributionUrl)},quality:{...(Number.isFinite(input.qualityScore)?{score:Math.max(0,Math.min(1,input.qualityScore))}:{})}};
+ return {id:hash('observation:'+(url?'url:'+url:provider+':'+identity)),kind:'observation',provider,sourceId,publisherDomain:publisherDomain(input.publisherDomain??input.sourceDomain??input.domain,url),content:{title,body,language:text(input.language,16)||null,contentType:text(input.contentType,80)||'document'},temporal:{publishedAt,observedAt:seenAt},provenance:{url:text(input.url,2048)||null,canonicalUrl:url,attribution:text(input.attribution,500)||null,attributionUrl:canonicalUrl(input.attributionUrl)},quality:{...(Number.isFinite(input.qualityScore)?{score:Math.max(0,Math.min(1,input.qualityScore))}:{})}};
 }
 /** Entity identity is type-scoped; aliases do not change the canonical ID. */
 export function normalizeEntity(input={}){
