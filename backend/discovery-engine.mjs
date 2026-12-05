@@ -1,12 +1,13 @@
 import {analyzeTemporalSignals,applyRankingLearning} from './temporal-intelligence.mjs';
 import {normalizeObservation} from './evidence-normalization.mjs';
+import {normalizedTokens} from './text-normalization.mjs';
 /**
  * NEXUS Discovery Engine v1: deterministic, evidence-first composition layer.
  * Retrieval supplies evidence; this module discovers, groups, scores and explains it.
  */
 const clamp=(n,lo=0,hi=1)=>Math.max(lo,Math.min(hi,Number.isFinite(n)?n:lo));
 const text=v=>String(v??'').normalize('NFKC').trim();
-const tokens=v=>text(v).toLocaleLowerCase().match(/[\p{L}\p{N}]{2,}/gu)??[];
+const tokens=v=>normalizedTokens(text(v));
 const unique=xs=>[...new Set(xs)];
 const STOP=new Set('и или но а в во на по для с со из к ко у о об от до при за под над между около это как что где когда the a an and or but in on at for to of with from by is are be this that find search looking want need'.split(' '));
 const terms=v=>unique(tokens(v).filter(t=>!STOP.has(t)));

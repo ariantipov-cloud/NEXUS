@@ -2,14 +2,14 @@ const clamp=(n,a=0,b=1)=>Math.max(a,Math.min(b,Number.isFinite(n)?n:a));
 const list=v=>Array.isArray(v)?v:[];
 const unique=v=>[...new Set(v)];
 const DEMAND=[
- ['unmet_need',/(need|needs|demand|looking for|seeking|shortage|lack of|pain point|problem|complaint|нужен|нужна|нужно|ищут|спрос|не хватает|неудобно|проблема|жалоб|дефицит)/iu],
+ ['unmet_need',/(need|needs|demand|looking for|seeking|shortage|lack of|pain point|problem|complaint|нужн\w*|ищ\w*|спрос\w*|не хватает|неудоб\w*|проблем\w*|жалоб\w*|дефицит\w*)/iu],
  ['cost_pressure',/(expensive|too costly|high cost|overpriced|дорого|дорогой|высокая стоимость|затратн)/iu],
  ['access_barrier',/(unavailable|inaccessible|hard to access|not available|недоступ|нет доступа|не работает в|сложно получить)/iu],
  ['manual_work',/(manual|repetitive|time-consuming|labor intensive|ручн\w*|повторяющ\w*|тратят время|много времени)/iu]
 ];
 const SUPPLY=[
  ['technology',/(api|sdk|platform|software|tool|model|automation|technology|технолог|платформ|сервис|программ|автоматизац|модель|инструмент)/iu],
- ['capability',/(can now|enables|capable of|supports|launches|released|умеет|позволяет|запустил|выпустил|доступна технология|поддерживает)/iu],
+ ['capability',/(can now|enables|capable of|supports|launches|released|умеет|позволя\w*|запуска\w*|выпуска\w*|доступна технология|поддержива\w*)/iu],
  ['resource',/(capacity|infrastructure|facility|funding|team|supplier|ресурс|мощност|инфраструктур|финансирован|команд|поставщик)/iu]
 ];
 const domainPatterns={
@@ -22,6 +22,9 @@ const domainPatterns={
  education:/education|learning|school|course|student|образован|обучен|школ|курс|студент/i,
  agriculture:/agri|farm|crop|food production|сельск|ферм|урожай|аграр|пищев/i,
  media:/media|creator|video|content|stream|медиа|автор|видео|контент|стрим/i,
+ sports:/sport|cycling|bike|bicycle|running|climb|ski|спорт|велосипед|велоспорт|бег|скалолаз|лыж/i,
+ outdoors:/hiking|trek|mountain|camping|trail|поход|горы|горный|кемпинг|трекинг|маршрут/i,
+ photography:/photograph|photo|camera|фото|съёмк|съемк|камера/i,
  manufacturing:/manufactur|factory|industrial|production|производств|завод|промышлен/i
 };
 function classify(text,explicit,patterns){

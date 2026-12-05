@@ -3,12 +3,13 @@
  * Finds coherent, accelerating patterns before they become obvious trends.
  * Deterministic heuristics only: outputs hypotheses with provenance, never causal claims.
  */
+import {normalizedTokens} from './text-normalization.mjs';
 const STOP=new Set(('the and for with from into over under that this these those have has are was were will can new latest says said about after before across near into via при для это этот эта эти который которая которые что как где когда после перед между через также если или илиже из под над без при от до во на по к со').split(/\s+/));
 const GENERIC=new Set(['news','update','updates','report','reports','today','latest','market','company','business','technology','новости','новость','обновление','обновления','рынок','компания','технологии','сегодня']);
 const clamp=(n,a=0,b=1)=>Math.max(a,Math.min(b,Number.isFinite(n)?n:a));
 const uniq=a=>[...new Set(a)];
 const norm=s=>String(s??'').normalize('NFKC').toLocaleLowerCase();
-const terms=s=>uniq((norm(s).match(/[\p{L}\p{N}]{3,}/gu)??[]).filter(x=>!STOP.has(x)&&!GENERIC.has(x)));
+const terms=s=>uniq(normalizedTokens(norm(s)).filter(x=>!STOP.has(x)&&!GENERIC.has(x)&&!['новост','обновлен','технолог'].includes(x)));
 const timeOf=x=>{const v=x.publishedAt??x.published_at??x.observedAt??x.createdAt;const n=typeof v==='number'?(v<1e12?v*1000:v):Date.parse(v??'');return Number.isFinite(n)?n:null;};
 const sourceOf=x=>String(x.provider??x.source??x.sourceType??x.sourceName??'unknown').toLowerCase();
 const domainOf=x=>(Array.isArray(x.domains)?x.domains:Array.isArray(x.categories)?x.categories:[x.domain??x.category]).filter(Boolean).map(v=>norm(v).trim()).filter(Boolean);

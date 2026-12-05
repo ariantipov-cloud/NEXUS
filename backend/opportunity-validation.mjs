@@ -16,7 +16,26 @@ function makeHypothesis(candidate,signals){
  const supply=(candidate.supplyTypes??[]).join(', ')||(candidate.hasSupply?'available capability signal':'supply not yet established');
  const domains=(candidate.domains??[]).join(' × ')||'multiple domains';
  const forecast=signals.map(x=>x.temporal?.forecast).find(Boolean);
- return {statement:'Potential opportunity at the intersection of '+domains+'.',problem:'Evidence suggests '+demand+'.',potentialSolution:'Existing capabilities may provide '+supply+'.',whyNow:forecast?'Temporal signals estimate a '+forecast.horizonDays+'-day significance horizon ('+String(forecast.label??'un calibrated')+'); this remains a heuristic.':'The supporting observations are contemporaneous or changing; timing requires validation.',targetAudience:candidate.targetAudience??'Not yet established from available evidence.',assumptions:['The observed need is representative of a reachable audience.','The identified capability can be adapted at acceptable cost.','No incumbent solution already closes the gap.'],counterHypotheses:['The signals may be unrelated or coincidental.','The need may be too small or unwilling to pay.','An existing solution may already satisfy the need.'],evidenceSignalIds:candidate.signalIds??[],sourceSignals:signals.map(x=>({id:x.id,title:x.title??null,source:x.source??x.provider??'unknown',url:x.url??null}))};
+ const motifs=(candidate.weakSignal?.motifs??[]).map(x=>typeof x==='string'?x:x.term).filter(Boolean).slice(0,6);
+ const sourceDomains=unique(signals.map(publisherIdentity).filter(x=>x!=='unknown'));
+ const observations=signals.slice(0,6).map(x=>({id:x.id,title:x.title??null,summary:String(x.summary??x.body??'').slice(0,320)||null,source:publisherIdentity(x),url:x.url??null,publishedAt:x.publishedAt??x.published_at??null}));
+ const russian=signals.some(x=>/[А-Яа-яЁё]/u.test([x.title,x.summary,x.body].join(' ')));
+ const statement=russian
+  ? 'Несколько сигналов из независимых источников указывают на возможную возможность на пересечении: '+domains+'.'
+  : 'Multiple signals from independent sources indicate a possible opportunity at the intersection of '+domains+'.';
+ const observedPattern=motifs.length
+  ? (russian?'Повторяющиеся темы в источниках: ':'Recurring motifs across sources: ')+motifs.join(', ')
+  : (russian?'Связь основана на сопоставлении наблюдений и доменов.':'The connection is based on the overlap of observations and domains.');
+ return {
+  statement,problem:(russian?'Признаки потребности: ':'Evidence of need: ')+demand,
+  potentialSolution:(russian?'Доступные возможности или ресурсы: ':'Available capabilities or resources: ')+supply,
+  observedPattern,independentSources:sourceDomains.length,observationCount:signals.length,motifs,
+  whyNow:forecast?(russian?'Временная модель оценивает горизонт ':'Temporal signals estimate a ')+forecast.horizonDays+(russian?' дней ('+String(forecast.label??'эвристическая оценка')+').':'-day significance horizon ('+String(forecast.label??'heuristic')+').'):(russian?'Временная связь требует отдельной проверки.':'Timing requires separate validation.'),
+  targetAudience:candidate.targetAudience??(russian?'Пока не установлена по источникам.':'Not yet established from available evidence.'),
+  assumptions:russian?['Наблюдаемая потребность характерна для достижимой аудитории.','Выявленные возможности можно адаптировать с приемлемыми затратами.','Существующие решения не закрывают потребность полностью.']:['The observed need is representative of a reachable audience.','The identified capability can be adapted at acceptable cost.','No incumbent solution already closes the gap.'],
+  counterHypotheses:russian?['Сигналы могут быть не связаны между собой.','Потребность может быть слишком малой или не иметь платёжеспособного спроса.','Существующее решение может уже закрывать этот разрыв.']:['The signals may be unrelated or coincidental.','The need may be too small or unwilling to pay.','An existing solution may already satisfy the need.'],
+  evidenceSignalIds:candidate.signalIds??[],sourceSignals:observations
+ };
 }
 function domainsTitle(domains=[]){return domains.length?domains.slice(0,3).join(' × ')+' opportunity':'Emerging opportunity hypothesis';}
 export function validateOpportunity(candidate,{signals=[],now=Date.now()}={}){

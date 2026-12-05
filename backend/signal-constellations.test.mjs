@@ -28,3 +28,14 @@ test('ignores future and stale observations',()=>{
  const rows=[row('future','a',-5,'Quantum batteries research advances',['energy']),row('old','b',90,'Quantum batteries research expands',['energy'])];
  assert.equal(detectSignalConstellations(rows,{now}).length,0);
 });
+
+test('Russian word forms converge into one multi-source weak-signal motif',()=>{
+ const rows=[
+  row('ru1','forum-a',5,'Малые отели ищут автоматизацию поддержки гостей',['tourism','software']),
+  row('ru2','dev-wire',3,'Платформа автоматизирует поддержку отелей',['tourism','software']),
+  row('ru3','forum-b',1,'Отели сообщают о спросе на автоматизацию гостевых сервисов',['tourism','software'])
+ ];
+ const out=detectSignalConstellations(rows,{now});
+ assert.ok(out.length>0);
+ assert.ok(out[0].weakSignal.motifs.some(x=>x.term==='отел'||x.term==='автоматизац'||x.term==='поддержк'));
+});

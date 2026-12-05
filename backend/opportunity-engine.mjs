@@ -21,7 +21,9 @@ export function createOpportunityEngine({defaultLimit=10,minScore=.2}={}){
    opportunities.push({...opportunity,id:'opp_'+hash(identity),fingerprint:identity,explanations:[
     {code:opportunity.kind,text:'Кандидат сформирован алгоритмом '+opportunity.kind,evidence:opportunity.signalIds??[]},
     {code:'evidence_coverage',text:'Подтверждающие наблюдения: '+opportunity.dimensions.signalCount+', независимые источники: '+opportunity.dimensions.independentSourceCount,evidence:opportunity.evidence.map(x=>x.id)},
-    {code:'opportunity_risk',text:'Риск ложной гипотезы: '+opportunity.risk.toFixed(2),evidence:[]}
+    {code:'opportunity_risk',text:'Риск ложной гипотезы: '+opportunity.risk.toFixed(2),evidence:[]},
+    {code:'observed_pattern',text:opportunity.hypothesis.observedPattern,evidence:opportunity.hypothesis.evidenceSignalIds??[]},
+    {code:'independent_sources',text:'Независимых источников: '+opportunity.hypothesis.independentSources+'; наблюдений: '+opportunity.hypothesis.observationCount,evidence:opportunity.hypothesis.evidenceSignalIds??[]}
    ]});
   }
   opportunities.sort((a,b)=>(a.actionable===b.actionable?b.score-a.score:a.actionable?-1:1)||b.confidence-a.confidence);

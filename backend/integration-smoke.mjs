@@ -5,6 +5,8 @@ import {createNexusRuntime} from './server.mjs';
 import {createPostgresKnowledgeRepository} from './postgres-knowledge-repository.mjs';
 import {normalizeObservation,normalizeEntity,normalizeRelationship} from './information-model.mjs';
 import {createPostgresRepositories} from './postgres-repositories.mjs';
+import {saveCoreObservation} from './railway-worker.mjs';
+import {createOpportunityEngine} from './opportunity-engine.mjs';
 
 const {Pool}=pg;
 const databaseUrl=process.env.DATABASE_URL;
@@ -20,6 +22,18 @@ try{
  const migrations=(await readdir(new URL('./migrations/',import.meta.url))).filter(x=>x.endsWith('.sql')).sort();
  assert.equal(migrations.length,9,'all nine migrations must be present');
  for(const file of migrations)await client.query(await readFile(new URL('./migrations/'+file,import.meta.url),'utf8'));
+ const workerNow=Date.now();
+ const workerFixtures=[
+  {url:'https://forum.test/hotel-demand',provider:'travel-forum',publishedAt:new Date(workerNow-3*86400000).toISOString(),title:'Small hotels need affordable multilingual guest support automation',snippet:'Demand for automated hotel guest support is rising.'},
+  {url:'https://dev.test/hotel-api',provider:'developer-news',publishedAt:new Date(workerNow-2*86400000).toISOString(),title:'New API enables multilingual hotel support automation',snippet:'A low-cost platform supports guest service teams.'},
+  {url:'https://wire.test/hospitality-tools',provider:'hospitality-wire',publishedAt:new Date(workerNow-1*86400000).toISOString(),title:'Hotels report growing demand for automated multilingual guest services',snippet:'Teams need affordable tools for guest communication.'}
+ ];
+ for(const item of workerFixtures)await saveCoreObservation(client,item);
+ const workerSignals=await createPostgresRepositories(pool).observations.listRecent({limit:50});
+ const workerOpportunities=await createOpportunityEngine().discover({signals:workerSignals.filter(x=>workerFixtures.some(f=>f.url===x.url)),profile:{privacy:{allowProfileLearning:true}},now:workerNow});
+ assert.ok(workerOpportunities.items.some(x=>x.kind==='temporal_constellation'),'Worker evidence must reach the opportunity engine');
+ assert.ok(workerOpportunities.items.some(x=>x.evidence.length>=3),'Opportunity must retain multi-source evidence');
+
  const knowledge=createPostgresKnowledgeRepository(pool);
  const observation=normalizeObservation({provider:'ci',url:'https://example.test/graph-evidence',title:'Acme funds Quantum Research Lab',body:'Acme funds Quantum Research Lab to develop advanced materials.'});
  const acme=normalizeEntity({type:'company',name:'Acme'}),lab=normalizeEntity({type:'organization',name:'Quantum Research Lab'});
