@@ -21,6 +21,9 @@ The first demonstrable MVP must work on a free-first baseline. Paid search, adva
 - CI workflow and updated architecture/provider contracts.
 
 ## Latest repository verification
+- Commit `3e5b65b`: budget reservations are no longer released when a paid provider has already returned successfully but ledger settlement fails. This prevents a bookkeeping outage from silently freeing budget after a vendor charge. Regression coverage added for paid search, AI, and extraction. GitHub Actions run 98 passed.
+
+## Latest repository verification
 - Commit `d1f8f2e`: deterministic profile matching now scores distinct interest groups and rewards candidates that connect multiple interests; compound interests require meaningful multiword evidence. Fixed a mislabeled URL in the synthetic benchmark. GitHub Actions run 91 passed: syntax, regression tests, and benchmark; the four synthetic benchmark fixtures report precision 1.0 / recall 1.0 only on that fixture set.
 - Commit `f1e05ca`: optional evidence-validated knowledge extraction, exact source quote checks for every extracted entity and relationship, strict type/confidence/ID validation, fail-safe observation-only persistence, and explicit budget reservation for metered extraction. GitHub Actions run 83 passed.
 
