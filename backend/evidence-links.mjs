@@ -2,7 +2,8 @@ import {normalizedTokens} from './text-normalization.mjs';
 const STOP=new Set('the and for with from into over under that this these those have has are was were will can new latest says said about after before across near via при для это этот эта эти который которая которые что как где когда после перед между через также если или из под над без при от до во на по к со a an of to in on at by is be this find search need needs demand tool tools platform service services solution solutions system systems product products technology technologies компания компаниями новый новые which where when'.split(/\s+/u));
 const clean=value=>String(value??'').normalize('NFKC').toLocaleLowerCase().trim();
 const terms=row=>new Set(normalizedTokens([row.title,row.summary,row.description,row.body,row.content?.title,row.content?.summary,row.content?.body].filter(Boolean).join(' ')).filter(x=>x.length>=4&&!STOP.has(x)));
-const entityNames=row=>new Set((Array.isArray(row.entities)?row.entities:[]).map(x=>clean(typeof x==='string'?x:x?.name)).filter(Boolean));
+const GEO_TYPES=new Set(['place','location','city','country','region','address','geographic_area','landmark','district','state','province']);
+const entityNames=row=>new Set((Array.isArray(row.entities)?row.entities:[]).filter(x=>typeof x==='string'||!GEO_TYPES.has(clean(x?.type).replace(/\\s+/g,'_'))).map(x=>clean(typeof x==='string'?x:x?.name)).filter(Boolean));
 const list=value=>Array.isArray(value)?value:[];
 /**
  * Establishes a domain-neutral evidence link between two observations.
