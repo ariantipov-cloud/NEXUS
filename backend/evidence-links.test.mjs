@@ -59,3 +59,9 @@ test('graph edges without source evidence cannot link observations',()=>{
  ],relationships:[{id:'unsupported',fromEntityId:'a',toEntityId:'b',type:'may_enable',confidence:.99,evidenceObservationIds:[]}]};
  assert.equal(linkObservationEvidence(left,right,graph).linked,false);
 });
+
+test('a single untyped shared entity is not sufficient because it may only be geography',()=>{
+ const left={id:'l',title:'Unrelated observation A',entities:['Nha Trang']};
+ const right={id:'r',title:'Unrelated observation B',entities:['Nha Trang']};
+ assert.equal(linkObservationEvidence(left,right).linked,false);
+});
