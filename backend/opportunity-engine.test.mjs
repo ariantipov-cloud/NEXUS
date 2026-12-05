@@ -23,6 +23,12 @@ test('cross-domain discovery finds a bridge only when domains differ',()=>{
  assert.ok(bridges.some(x=>x.kind==='cross_domain_bridge'&&x.domains.includes('tourism')&&x.domains.includes('software')));
  assert.equal(discoverCrossDomainBridges([demand,{...supply,domains:['tourism']}]).length,0);
 });
+test('different domain labels alone are not evidence of a meaningful bridge',()=>{
+ const left={id:'left',provider:'one',title:'Museum restoration begins',summary:'Historic paintings are being conserved',domains:['culture']};
+ const right={id:'right',provider:'two',title:'Airline changes baggage policy',summary:'Passengers can now check one extra bag',domains:['aviation']};
+ assert.equal(discoverCrossDomainBridges([left,right]).length,0);
+ assert.equal(generateOpportunityCandidates({signals:[left,right]}).length,0);
+});
 test('candidate generator combines gap, cross-domain and supply-demand evidence',()=>{
  const candidates=generateOpportunityCandidates({signals:[demand,supply]});
  assert.ok(candidates.some(x=>x.kind==='market_gap'));
