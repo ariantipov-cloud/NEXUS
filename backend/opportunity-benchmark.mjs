@@ -37,8 +37,8 @@ const scenarios=[
  ]},
  {id:'syndicated-publisher-aliases',expected:false,signals:[
   signal('synd-a','original-wire.example',3,'Small hotels need multilingual guest support automation',['tourism'],{demandSignals:['unmet_need']}),
-  {...signal('synd-b','aggregator-one.example',2,'Small hotels need multilingual guest support automation',['tourism'],{demandSignals:['unmet_need']}),canonicalUrl:'https://original-wire.example/story'},
-  {...signal('synd-c','aggregator-two.example',1,'Small hotels need multilingual guest support automation',['tourism'],{demandSignals:['unmet_need']}),sourceDomain:'original-wire.example'}
+  {...signal('synd-b','aggregator-one.example',2,'Small hotels need multilingual guest support automation',['tourism'],{demandSignals:['unmet_need']}),publisherDomain:'original-wire.example',canonicalUrl:'https://original-wire.example/story'},
+  {...signal('synd-c','aggregator-two.example',1,'Small hotels need multilingual guest support automation',['tourism'],{demandSignals:['unmet_need']}),publisherDomain:'original-wire.example',sourceDomain:'original-wire.example'}
  ]},
  {id:'stale-observations',expected:false,signals:[
   signal('stale-a','hotel-stale.example',130,'Hotels need multilingual guest support automation',['tourism'],{demandSignals:['unmet_need']}),
@@ -70,7 +70,7 @@ for(const scenario of scenarios){
  const eligible=output.items.filter(x=>['validated','actionable','developing'].includes(x.status));
  const predicted=eligible.length>0;
  if(predicted&&scenario.expected)tp++;else if(predicted&&!scenario.expected)fp++;else if(!predicted&&!scenario.expected)tn++;else fn++;
- const best=output.items[0]??null;
+ const best=eligible[0]??output.items[0]??null;
  if(best){
   assert.ok(best.evidence?.length>0,scenario.id+': candidate must preserve source evidence');
   assert.ok(best.thesis?.oneLine,scenario.id+': candidate must expose a commercial thesis');
