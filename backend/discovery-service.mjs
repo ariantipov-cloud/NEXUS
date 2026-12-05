@@ -15,16 +15,18 @@ export function createDiscoveryService({profiles,intentions,observations,matches
   async listOpportunities(userId,{limit=20,status=null}={}){requireUser(userId);if(!opportunities?.listForUser)return [];const allowed=['detected','emerging','validated','actionable','developing','expired','invalidated'];if(status!==null&&!allowed.includes(status))throw new TypeError('Invalid opportunity status');return opportunities.listForUser(userId,{limit,status});},
   async discover(userId,{limit=20,opportunityLimit=10}={}){
    requireUser(userId);const profile=await profiles.get(userId),learningAllowed=profile?.privacy?.allowProfileLearning!==false;
-   const [activeIntentions,recent,knowledgeGraph,feedbackEvents,opportunityFeedback]=await Promise.all([
+   const [activeIntentions,recent,knowledgeGraph,feedbackEvents,opportunityFeedback,previousOpportunities]=await Promise.all([
     intentions.list(userId,{status:'active'}),observations.listRecent({limit:500}),
     knowledge?.listGraph?knowledge.listGraph(userId,{entityLimit:500,relationshipLimit:1000}):Promise.resolve({entities:[],relationships:[]}),
     !learningAllowed||!feedback.listForUser?Promise.resolve([]):feedback.listForUser(userId,{limit:500}),
-    !learningAllowed||!opportunities?.listFeedback?Promise.resolve([]):opportunities.listFeedback(userId,{limit:500})
+    !learningAllowed||!opportunities?.listFeedback?Promise.resolve([]):opportunities.listFeedback(userId,{limit:500}),
+    opportunities?.listForUser?opportunities.listForUser(userId,{limit:100}):Promise.resolve([])
    ]);
    const feedbackWeights={useful:.12,save:.18,not_relevant:-.2,already_seen:-.08,dismiss:-.1,hide_source:-.15},feedbackByCandidate={};
    for(const event of feedbackEvents)feedbackByCandidate[event.candidateId]=(feedbackByCandidate[event.candidateId]??0)+(feedbackWeights[event.type]??0)*(event.confidence==='strong'?1.5:1);
    const rankingModel=learningAllowed&&feedbackEvents.length?learnRankingWeights(feedbackEvents):null;
-   const result=await engine.discover({candidates:recent,profile:profile??{},intentions:activeIntentions,knowledgeGraph,feedbackByCandidate,rankingModel,limit});
+   const previousLifecycleStates=Object.fromEntries(previousOpportunities.filter(x=>x.fingerprint&&x.dimensions?.lifecycle?.state).map(x=>[x.fingerprint,x.dimensions.lifecycle.state]));
+   const result=await engine.discover({candidates:recent,profile:profile??{},intentions:activeIntentions,knowledgeGraph,feedbackByCandidate,rankingModel,previousLifecycleStates,limit});
    const byId=new Map(recent.map(candidate=>[String(candidate.id),candidate])),persisted=[];
    for(const item of result.items){const candidateId=item.id??item.evidence.find(x=>x.id)?.id;const row=await matches.upsert(userId,candidateId,item.score,item.match.explanations);persisted.push({...item,candidate:byId.get(String(candidateId))??null,matchRecordId:row.id});}
    const opportunitySignals=persisted.flatMap(item=>(item.evidence?.length?item.evidence:[{id:item.id,title:item.title,url:item.url,source:item.source,publishedAt:item.publishedAt}]).map(evidence=>({...byId.get(String(evidence.id)),id:String(evidence.id),title:evidence.title??item.title,summary:item.summary,source:evidence.source??item.source,provider:evidence.source??item.source,url:evidence.url??item.url,publishedAt:evidence.publishedAt??item.publishedAt,temporal:item.temporal??null,graphConnections:item.graphConnections??[]})));
