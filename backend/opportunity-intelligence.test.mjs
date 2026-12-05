@@ -31,3 +31,9 @@ test('mutation combines two qualified parent opportunities without claiming vali
  const out=mutateOpportunities(parents,{signals:rows,now});
  assert.ok(out.length);assert.equal(out[0].status,'emerging');assert.equal(out[0].kind,'opportunity_mutation');assert.equal(out[0].validated,false);assert.equal(out[0].parents.length,2);
 });
+
+test('mutation engine rejects unrelated opportunities without a transferable mechanism',()=>{
+ const rows=[signal('x','x',1,'Museum conservation project expands',['culture']),signal('y','y',2,'Aircraft engine maintenance costs rise',['aviation']),signal('z','z',3,'New marine weather sensor launches',['climate'])];
+ const parents=[{id:'culture',kind:'research',subtype:'conservation',domains:['culture'],signalIds:['x'],score:.7,confidence:.8,status:'validated',dimensions:{demand:.7,feasibility:.2},hypothesis:{problem:'museum artifact restoration',potentialSolution:'archival conservation'}},{id:'aviation',kind:'market_gap',subtype:'maintenance',domains:['aviation'],signalIds:['y'],score:.7,confidence:.8,status:'validated',dimensions:{demand:.2,feasibility:.7},hypothesis:{problem:'aircraft engine maintenance',potentialSolution:'engine diagnostics'}}];
+ assert.equal(mutateOpportunities(parents,{signals:rows,now}).length,0);
+});
