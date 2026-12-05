@@ -34,8 +34,8 @@ test('knowledge-graph relationships can connect unrelated vocabularies without d
  const right={id:'signal-b',provider:'source-b',title:'New autonomous collision avoidance protocol',url:'https://b.example/story'};
  const graph={
   entities:[
-   {id:'entity-a',type:'phenomenon',name:'Orbital debris',evidenceObservationIds:['signal-a']},
-   {id:'entity-b',type:'technology',name:'Collision avoidance',evidenceObservationIds:['signal-b']}
+   {id:'entity-a',type:'phenomenon',name:'Orbital debris',knowledgeEvidenceObservationIds:['signal-a']},
+   {id:'entity-b',type:'technology',name:'Collision avoidance',knowledgeEvidenceObservationIds:['signal-b']}
   ],
   relationships:[{id:'edge-1',fromEntityId:'entity-a',toEntityId:'entity-b',type:'mitigated_by',confidence:.91,evidenceObservationIds:['signal-a','signal-b']}]
  };
