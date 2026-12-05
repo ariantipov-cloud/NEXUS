@@ -88,7 +88,7 @@ async function run(){
    for(let index=0;index<selectedPairs.length;index++){
     const [left,right]=selectedPairs[index],plan=plans[index];
     const leftRows=interestResults.get(left.id)??[],rightRows=interestResults.get(right.id)??[];
-    const candidates=selectPairCandidates(leftRows,rightRows,2);
+    const candidates=selectPairCandidates(leftRows,rightRows,1);
     bridgeJudged+=candidates.length;
     pairDiagnostics.push({pair:[left.topic,right.topic],mode:'interest_result_reuse',candidateSources:{left:leftRows.length,right:rightRows.length},uniqueCandidates:candidates.length,judged:candidates.length});
     groups.push({id:String(index),interestA:left.topic,interestB:right.topic,bridge:plan?.bridge??'Interest intersection',candidates});
