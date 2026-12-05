@@ -6,7 +6,7 @@ const unique=a=>[...new Set((a??[]).map(String))];
 function validateDataset(dataset){
  if(!dataset||typeof dataset!=='object'||!Array.isArray(dataset.signals))throw new TypeError('Dataset must contain a signals array');
  if(dataset.signals.length>1000)throw new RangeError('Evaluation dataset is limited to 1000 signals');
- if(dataset.signals.some(x=>!x||x.id===undefined||typeof x.title!=='string'))throw new TypeError('Every signal needs an id and title');
+ if(dataset.signals.some(x=>!x||x.id===undefined||![x.title,x.summary,x.body].some(v=>typeof v==='string'&&v.trim())))throw new TypeError('Every signal needs an id and title or summary');
  return dataset;
 }
 function scoreLabels(labels,opportunities){
@@ -14,11 +14,12 @@ function scoreLabels(labels,opportunities){
  let tp=0,fp=0,tn=0,fn=0;
  const outcomes=labels.map(label=>{
   const ids=new Set(unique(label.signalIds));
-  const matches=opportunities.filter(item=>item.signalIds?.some(id=>ids.has(String(id))));
-  const predicted=matches.some(item=>['validated','actionable','developing'].includes(item.status));
+  if(!ids.size)throw new TypeError('Every evaluation label needs signalIds');
+  const matches=opportunities.map(item=>{const matched=unique(item.signalIds??[]).filter(id=>ids.has(id)).length;return{item,coverage:matched/ids.size};}).filter(x=>x.coverage>=.6);
+  const predicted=matches.some(x=>['validated','actionable','developing'].includes(x.item.status));
   const expected=label.expected===true;
   if(predicted&&expected)tp++;else if(predicted&&!expected)fp++;else if(!predicted&&!expected)tn++;else fn++;
-  return {label:label.id??null,expected,predicted,matchedOpportunityCount:matches.length};
+  return {label:label.id??null,expected,predicted,matchedOpportunityCount:matches.length,bestSignalCoverage:Number(Math.max(0,...matches.map(x=>x.coverage)).toFixed(3))};
  });
  return {tp,fp,tn,fn,precision:tp+fp?tp/(tp+fp):1,recall:tp+fn?tp/(tp+fn):1,accuracy:(tp+tn)/labels.length,outcomes};
 }
