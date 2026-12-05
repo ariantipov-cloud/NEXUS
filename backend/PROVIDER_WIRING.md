@@ -1,17 +1,10 @@
-## Investor-ready provider activation layer (server-side)
+# Provider activation and free baseline
 
-- Credentials stay in server secret storage. Status never returns key values.
-- A key being present does not activate a provider. Operators must explicitly enable it.
-- Free is the default. Hybrid mode is opt-in and paid calls require a durable budget reservation.
-- GET /api/admin/providers lists readiness, activation, last test and latency.
-- POST /api/admin/providers/:id/test performs a bounded real probe. Search/model probes may consume quota or incur a small charge.
-- PATCH /api/admin/providers/:id toggles an already configured, implemented adapter.
-- PATCH /api/admin/providers/mode switches between free and hybrid.
-- All admin routes require a separately supplied authenticateAdmin function.
-- postgres-provider-config.mjs persists flags and telemetry only. Migration 004 is additive and has not been applied to production.
-
-Brave Search and Tavily have concrete search adapters. OpenAI and OpenAI-compatible chat-completion adapters support query understanding/reranking. Image generation is catalogued but deliberately unimplemented and cannot be activated yet.
-
-A provider's price, quota, commercial-use rights and account eligibility must be verified with the vendor. A ready adapter does not guarantee completed vendor verification or available quota.
-
-provider-runtime.mjs connects the activation layer to the real search pipeline. Free mode uses only operator-approved free sources. Hybrid mode wraps paid search calls in budget reservations; paid AI also requires a budget store. A successful connection test is required before activation.
+- Credentials remain in server secret storage; provider status never returns keys.
+- Presence of a key does not activate a provider. A successful connection test is required first.
+- Free mode is the default. Hybrid mode is opt-in. Paid search and AI calls require durable budget reservations.
+- Admin routes: GET /api/admin/providers, POST /api/admin/providers/:id/test, PATCH /api/admin/providers/:id, PATCH /api/admin/providers/mode. They require a separately supplied admin authenticator.
+- Migration 004 stores provider flags and metrics only. It has not been applied to production.
+- Brave and Tavily adapters are implemented. OpenAI-compatible intelligence is implemented. Image generation is not yet implemented and cannot be enabled.
+- RSS/Atom is implemented for operator-configured HTTPS feeds. It is treated as unknown-cost unless the operator explicitly marks commercial use approved after checking the feed's terms.
+- provider-runtime.mjs connects enabled modules to the discovery pipeline. Paid calls require budget reservation; free mode stays independent of paid credentials.
