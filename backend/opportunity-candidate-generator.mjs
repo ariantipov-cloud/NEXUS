@@ -21,7 +21,7 @@ function candidatesAreSameOpportunity(a,b){
  return jaccard>=.6&&(sharedEntity||(sharedDomain&&sharedType));
 }
 function mergeCandidateGroup(group){
- const preferred=[...group].sort((a,b)=>(a.subtype==='multi_source_intersection'?1:0)-(b.subtype==='multi_source_intersection'?1:0)||Number(b.compatibility??0)-Number(a.compatibility??0))[group.length-1];
+ const preferred=[...group].sort((a,b)=>(b.subtype==='multi_source_intersection'?1:0)-(a.subtype==='multi_source_intersection'?1:0)||Number(b.compatibility??0)-Number(a.compatibility??0))[0];
  const variants=unique(group.map(x=>x.kind+':'+(x.subtype??'unknown')));
  const evidenceById=new Map();for(const item of group)for(const ev of item.evidence??[])if(ev?.id&&!evidenceById.has(String(ev.id)))evidenceById.set(String(ev.id),ev);
  const graphById=new Map();for(const item of group)for(const edge of item.graphConnections??[])if(edge?.id&&!graphById.has(String(edge.id)))graphById.set(String(edge.id),edge);
