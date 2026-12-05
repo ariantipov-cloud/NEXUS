@@ -15,7 +15,7 @@ npm run benchmark
 
 ## Current verification
 - Most recent completed GitHub Actions run: 154 automated tests passed, 0 failed; the latest clustering optimization run is in progress.
-- New discovery-engine and discovery-service integration tests have been added; the latest GitHub Actions run is pending.
+- Added focused temporal intelligence, emerging trend, noise-control, ranking learner, service consent and engine integration tests; current branch CI is running.
 - The benchmark uses four synthetic fixtures only; it is not a live-web relevance score.
 - Provider adapters are unit-tested with mocked fetch responses. Live credentials and live provider responses have not been verified.
 
@@ -23,7 +23,8 @@ npm run benchmark
 - `query-planner.mjs`: intent/query constraints and bounded query variants.
 - `providers.mjs`: Brave, Tavily, and Telegram adapter orchestration.
 - `pipeline.mjs`: retrieval, normalization, deterministic filters, optional AI reranking and fallback.
-- `discovery-engine.mjs`: unified personalized discovery, cross-interest matching, evidence clustering, provenance-preserving deduplication, multi-dimensional scoring, grounded explanations, and extension adapters.
+- `discovery-engine.mjs`: unified personalized discovery, cross-interest matching, evidence clustering, provenance-preserving deduplication, temporal chains, weak-signal detection, emerging-topic detection, forecast heuristics, false-positive controls, feedback-adaptive ranking, grounded explanations, and extension adapters.
+- `temporal-intelligence.mjs`: event timelines, temporal spread/growth, independent-source corroboration, noise risk, bounded significance horizon, and consent-aware per-user feedback learning.
 - `discovery-service.mjs`: authenticated profile/intent service; discovery now delegates to the unified engine and persists selected evidence matches.
 - `free-pipeline.mjs`: free-first/paid-budget policy.
 - `ai-runtime.mjs`: structured intent understanding and candidate reranking.
