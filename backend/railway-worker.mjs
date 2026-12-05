@@ -17,6 +17,12 @@ const tokens=value=>(String(value??'').normalize('NFKC').toLocaleLowerCase().mat
 const unique=values=>[...new Set(values)];
 const GENERIC_INTEREST_TERMS=new Set(['новости','новость','news','updates','update','информация','инфо','general']);
 export function isMeaningfulInterest(topic){return unique(tokens(topic)).some(term=>!GENERIC_INTEREST_TERMS.has(term));}
+export function selectPairCandidates(leftRows=[],rightRows=[],perSide=2){
+ const select=rows=>{const seen=new Set();return [...rows].sort((a,b)=>Number(b.relevance??0)-Number(a.relevance??0)).filter(row=>{const url=canonicalUrl(row.url??row.canonicalUrl);if(!url||seen.has(url))return false;seen.add(url);return true;}).slice(0,Math.max(1,perSide));};
+ const merged=new Map();
+ for(const row of [...select(leftRows),...select(rightRows)]){const url=canonicalUrl(row.url??row.canonicalUrl);if(url&&!merged.has(url))merged.set(url,{...row,url});}
+ return [...merged.values()].slice(0,Math.max(1,perSide)*2);
+}
 function overlap(topic,text){
  const terms=unique(tokens(topic)),haystack=new Set(tokens(text));
  const matched=terms.filter(term=>haystack.has(term));
@@ -56,10 +62,11 @@ async function run(){
    userCount++;
    const activeInterests=interests.rows.filter(interest=>isMeaningfulInterest(interest.topic));
    skippedInterests+=interests.rows.length-activeInterests.length;
+   const interestResults=new Map();
    for(const interest of activeInterests){
     interestCount++;
     try{
-     const results=await search(interest.topic);individualQueries++;
+     const results=await search(interest.topic);individualQueries++;interestResults.set(interest.id,results);
      for(const item of results){
       const url=canonicalUrl(item.url);if(!url)continue;
       const text=[item.title,item.snippet,item.body].filter(Boolean).join(' ');
@@ -80,19 +87,11 @@ async function run(){
    const groups=[];
    for(let index=0;index<selectedPairs.length;index++){
     const [left,right]=selectedPairs[index],plan=plans[index];
-    try{
-     const found=new Map(),queryDiagnostics=[];
-     for(const query of (plan?.queries??[left.topic+' '+right.topic]).slice(0,2)){
-      const results=await search(query);synergyQueries++;
-      const providers={};
-      for(const item of results){providers[String(item.provider??item.source??'unknown')]=(providers[String(item.provider??item.source??'unknown')]??0)+1;const url=canonicalUrl(item.url);if(!url)continue;const previous=found.get(url);if(!previous||Number(item.relevance??0)>Number(previous.relevance??0))found.set(url,{...item,url});}
-      queryDiagnostics.push({query:query.slice(0,180),resultCount:results.length,providers});
-     }
-     const candidates=[...found.values()].sort((a,b)=>Number(b.relevance??0)-Number(a.relevance??0)).slice(0,4);
-     bridgeJudged+=candidates.length;
-     pairDiagnostics.push({pair:[left.topic,right.topic],mode:plan?.mode??'unknown',queries:queryDiagnostics,uniqueCandidates:found.size,judged:candidates.length});
-     groups.push({id:String(index),interestA:left.topic,interestB:right.topic,bridge:plan?.bridge??'Intersection of two user interests',candidates});
-    }catch(error){errors.push({userId:user.id,pair:[left.topic,right.topic],error:String(error).slice(0,180)});}
+    const leftRows=interestResults.get(left.id)??[],rightRows=interestResults.get(right.id)??[];
+    const candidates=selectPairCandidates(leftRows,rightRows,2);
+    bridgeJudged+=candidates.length;
+    pairDiagnostics.push({pair:[left.topic,right.topic],mode:'interest_result_reuse',candidateSources:{left:leftRows.length,right:rightRows.length},uniqueCandidates:candidates.length,judged:candidates.length});
+    groups.push({id:String(index),interestA:left.topic,interestB:right.topic,bridge:plan?.bridge??'Interest intersection',candidates});
    }
    const verified=await bridgeDiscovery.judgeBatch(groups);
    for(const item of verified){
