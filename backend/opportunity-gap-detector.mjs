@@ -1,21 +1,20 @@
 const clamp=(n,a=0,b=1)=>Math.max(a,Math.min(b,Number.isFinite(n)?n:a));
 const list=v=>Array.isArray(v)?v:[];
-const words=v=>String(v??'').normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]{3,}/gu)??[];
 const unique=v=>[...new Set(v)];
 const DEMAND=[
- ['unmet_need',/\b(need|needs|demand|looking for|seeking|shortage|lack of|pain point|problem|complaint|нужен|нужна|нужно|ищут|спрос|не хватает|неудобно|проблема|жалоб|дефицит)\b/iu],
- ['cost_pressure',/\b(expensive|too costly|high cost|overpriced|дорого|дорогой|высокая стоимость|затратн)\b/iu],
- ['access_barrier',/\b(unavailable|inaccessible|hard to access|not available|недоступ|нет доступа|не работает в|сложно получить)\b/iu],
- ['manual_work',/\b(manual|repetitive|time-consuming|labor intensive|ручн\w*|повторяющ\w*|тратят время|много времени)\b/iu]
+ ['unmet_need',/(need|needs|demand|looking for|seeking|shortage|lack of|pain point|problem|complaint|нужен|нужна|нужно|ищут|спрос|не хватает|неудобно|проблема|жалоб|дефицит)/iu],
+ ['cost_pressure',/(expensive|too costly|high cost|overpriced|дорого|дорогой|высокая стоимость|затратн)/iu],
+ ['access_barrier',/(unavailable|inaccessible|hard to access|not available|недоступ|нет доступа|не работает в|сложно получить)/iu],
+ ['manual_work',/(manual|repetitive|time-consuming|labor intensive|ручн\w*|повторяющ\w*|тратят время|много времени)/iu]
 ];
 const SUPPLY=[
- ['technology',/\b(api|sdk|platform|software|tool|model|automation|technology|технолог|платформ|сервис|программ|автоматизац|модель|инструмент)\b/iu],
- ['capability',/\b(can now|enables|capable of|supports|launches|released|умеет|позволяет|запустил|выпустил|доступна технология|поддерживает)\b/iu],
- ['resource',/\b(capacity|infrastructure|facility|funding|team|supplier|ресурс|мощност|инфраструктур|финансирован|команд|поставщик)\b/iu]
+ ['technology',/(api|sdk|platform|software|tool|model|automation|technology|технолог|платформ|сервис|программ|автоматизац|модель|инструмент)/iu],
+ ['capability',/(can now|enables|capable of|supports|launches|released|умеет|позволяет|запустил|выпустил|доступна технология|поддерживает)/iu],
+ ['resource',/(capacity|infrastructure|facility|funding|team|supplier|ресурс|мощност|инфраструктур|финансирован|команд|поставщик)/iu]
 ];
 const domainPatterns={
  tourism:/touris|travel|hotel|booking|excursion|туризм|турист|отел|экскурс|путешеств/i,
- software:/software|saas|api|developer|automation|ai |artificial intelligence|программ|разработ|автоматизац|ии\b/i,
+ software:/software|saas|api|developer|automation|ai |artificial intelligence|программ|разработ|автоматизац|ии/i,
  finance:/bank|payment|fintech|credit|insurance|банк|платеж|финанс|кредит|страхован/i,
  healthcare:/health|medical|clinic|patient|medicine|здрав|медицин|клиник|пациент|лечени/i,
  energy:/energy|solar|battery|grid|power|энерг|солнеч|аккумулятор|электросет/i,
@@ -44,12 +43,10 @@ export function detectOpportunityGaps(signals=[]){
  for(const row of extracted){
   if(!row.demand.length)continue;
   const linked=extracted.filter(other=>other.id!==row.id&&other.supply.length);
-  if(!linked.length&& !row.supply.length)continue;
-  const partners=linked.length?linked:[row];
-  const supplyTypes=unique(partners.flatMap(x=>x.supply.map(y=>y.type)));
-  const demandTypes=row.demand.map(x=>x.type);
+  if(!linked.length&&!row.supply.length)continue;
+  const partners=linked.length?linked:[row],supplyTypes=unique(partners.flatMap(x=>x.supply.map(y=>y.type))),demandTypes=row.demand.map(x=>x.type);
   const overlapScore=supplyTypes.length?clamp(.35+Math.min(.4,supplyTypes.length*.12)+Math.min(.25,partners.length*.08)):.3;
-  out.push({kind:'demand_supply_gap',gapType:row.demand.some(x=>x.type==='access_barrier')?'access_gap':row.demand.some(x=>x.type==='cost_pressure')?'cost_gap':row.demand.some(x=>x.type==='manual_work')?'capability_gap':'demand_gap',demandSignalIds:[row.id],supplySignalIds:partners.map(x=>x.id),demandTypes,supplyTypes,domains:unique([...row.domains,...partners.flatMap(x=>x.domains)]),evidence:[row,...partners].filter((x,i,a)=>a.findIndex(y=>y.id===x.id)===i).map(x=>({id:x.id,source:x.source,url:x.url,title:x.title,publishedAt:x.publishedAt})),compatibility:overlapScore,structured:row.explicitDemand||partners.some(x=>x.explicitSupply),problem:row.demand.map(x=>x.type).join(', '),solution:partners.flatMap(x=>x.supply.map(y=>y.type)).join(', ')});
+  out.push({kind:'demand_supply_gap',gapType:row.demand.some(x=>x.type==='access_barrier')?'access_gap':row.demand.some(x=>x.type==='cost_pressure')?'cost_gap':row.demand.some(x=>x.type==='manual_work')?'capability_gap':'demand_gap',demandSignalIds:[row.id],supplySignalIds:partners.map(x=>x.id),demandTypes,supplyTypes,domains:unique([...row.domains,...partners.flatMap(x=>x.domains)]),evidence:[row,...partners].filter((x,i,a)=>a.findIndex(y=>y.id===x.id)===i).map(x=>({id:x.id,source:x.source,url:x.url,title:x.title,publishedAt:x.publishedAt})),compatibility:overlapScore,structured:row.explicitDemand||partners.some(x=>x.explicitSupply),problem:demandTypes.join(', '),solution:supplyTypes.join(', ')});
  }
  return out;
 }

@@ -30,6 +30,7 @@ export function createDiscoveryService({profiles,intentions,observations,matches
    const opportunityResult=await opportunityEngine.discover({signals:opportunitySignals,profile:profile??{},knowledgeGraph,feedbackEvents:learningAllowed?opportunityFeedback:[],now:Date.now(),limit:opportunityLimit});
    const savedOpportunities=[];
    for(const opportunity of opportunityResult.items){const saved=opportunities?.upsert?await opportunities.upsert(userId,opportunity):null;savedOpportunities.push({...opportunity,recordId:saved?.id??null,firstSeen:saved?.firstSeen??null,lastSeen:saved?.lastSeen??null});}
+   const expiredOpportunities=opportunities?.expireStale?await opportunities.expireStale(userId,{staleDays:45}):0;
    return {items:persisted,opportunities:savedOpportunities,scanned:recent.length,matched:persisted.length,diagnostics:{...result.diagnostics,feedbackEventsUsed:feedbackEvents.length,personalizedRanking:!!rankingModel,opportunityEngine:opportunityResult.diagnostics,opportunityFeedbackEventsUsed:opportunityFeedback.length,opportunityLearning:learningAllowed&&opportunityFeedback.length>0,expiredOpportunities}};
   },
   async recordFeedback(userId,input){requireUser(userId);const event=normalizeFeedback({...input,userId});const owned=await matches.getForUser(userId,event.candidateId);if(!owned)throw new Error('Candidate not found for this user');return feedback.insert(userId,{...event,candidateId:owned.id});},

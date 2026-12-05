@@ -1,7 +1,8 @@
 const json=(status,body)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store'}});
 const readJson=async r=>{try{return await r.json()}catch{return null}};
 const bounded=(v,d,min,max)=>Number.isInteger(Number(v))?Math.max(min,Math.min(max,Number(v))):d;
-const safeId=s=>typeof s==='string'&&/^[a-zA-Z0-9_-]{1,128}$/.test(s);\nconst opportunityFeedbackTypes=new Set(['useful','not_relevant','already_seen','save','dismiss','validated','actionable','invalidated']);
+const safeId=s=>typeof s==='string'&&/^[a-zA-Z0-9_-]{1,128}$/.test(s);
+const opportunityFeedbackTypes=new Set(['useful','not_relevant','already_seen','save','dismiss','validated','actionable','invalidated']);
 export function createApiV1Handler({authenticate,discovery,sources,searchRuntime=null,knowledgeStore=null,rateLimit=async()=>true}){
  if(typeof authenticate!=='function'||!discovery||!sources)throw new TypeError('authenticate, discovery and sources are required');
  return async request=>{
