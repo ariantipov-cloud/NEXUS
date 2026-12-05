@@ -48,10 +48,10 @@ export function rankOpportunity(opportunity,{signals=[],now=Date.now()}={}){
  const commercialReadiness=clamp(Math.min(1,commercialEvidence.paidProof*.5+commercialEvidence.pricingProof*.25+commercialEvidence.customerProof*.15+(thesis.buyer?.basis==='explicit_source_field'?.1:0)));
  const marketScale=explicitMarketScale(rows);
  const marketScaleScore=marketScale.score===null?.35:marketScale.score;
- const risk=clamp(opportunity.risk??dims.risk??.5),contradiction=clamp(dims.contradiction??assessment.contradictionScore??0);
+ const risk=clamp(opportunity.risk??dims.risk??.5),contradiction=clamp(dims.contradiction??assessment.contradictionScore??0),learningAdjustment=clamp((opportunity.learning?.adjustment??0),-.25,.25);
  const barrierPenalty=clamp((assessment.barriers?.length??dims.barrierCount??0)/4);
- const components={evidenceQuality,supportingSourceDiversity:supportingSources,demandStrength,feasibility,novelty,timing:timingScore,commercialReadiness,marketScale:marketScaleScore,contradiction,barrierPenalty,risk};
- const raw=.19*evidenceQuality+.11*supportingSources+.15*demandStrength+.14*feasibility+.10*novelty+.09*timingScore+.10*commercialReadiness+.05*marketScaleScore+.04*(1-contradiction)+.03*(1-barrierPenalty)-.18*risk;
+ const components={evidenceQuality,supportingSourceDiversity:supportingSources,demandStrength,feasibility,novelty,timing:timingScore,commercialReadiness,marketScale:marketScaleScore,contradiction,barrierPenalty,risk,learningAdjustment};
+ const raw=.19*evidenceQuality+.11*supportingSources+.15*demandStrength+.14*feasibility+.10*novelty+.09*timingScore+.10*commercialReadiness+.05*marketScaleScore+.04*(1-contradiction)+.03*(1-barrierPenalty)-.18*risk+learningAdjustment*.08;
  const score=clamp(raw);
  const confidenceCoverage=clamp(.35*evidenceQuality+.25*supportingSources+.2*demandProof+.2*feasibilityProof);
  const tier=score>=.72&&confidenceCoverage>=.55&&risk<.4?'priority':score>=.5?'investigate':'watch';
@@ -62,7 +62,7 @@ export function rankOpportunity(opportunity,{signals=[],now=Date.now()}={}){
  if(marketScale.score===null)rationale.push('Market scale is unknown; no size estimate was invented.');
  if(contradiction>0)rationale.push('Contradictory evidence reduces the rank.');
  if(barrierPenalty>0)rationale.push('Implementation barriers reduce the rank.');
- return {...opportunity,dimensions:{...(opportunity.dimensions??{}),rankScore:Number(score.toFixed(4)),rankConfidence:Number(confidenceCoverage.toFixed(4)),rankTier:tier},rankScore:Number(score.toFixed(4)),rankTier:tier,rankConfidence:Number(confidenceCoverage.toFixed(4)),rankBreakdown:{version:'commercial-ranking-v1',score:Number(score.toFixed(4)),components,marketScaleEvidence:marketScale.evidence,marketScaleBasis:marketScale.basis,commercialEvidence,popularityMetricsUsed:false,rationale}};
+ return {...opportunity,dimensions:{...(opportunity.dimensions??{}),rankScore:Number(score.toFixed(4)),rankConfidence:Number(confidenceCoverage.toFixed(4)),rankTier:tier},rankScore:Number(score.toFixed(4)),rankTier:tier,rankConfidence:Number(confidenceCoverage.toFixed(4)),rankBreakdown:{version:'commercial-ranking-v1',score:Number(score.toFixed(4)),components,marketScaleEvidence:marketScale.evidence,marketScaleBasis:marketScale.basis,commercialEvidence,learning:{adjustment:learningAdjustment,matchedFeatures:opportunity.learning?.matchedFeatures??[]},popularityMetricsUsed:false,rationale}};
 }
 export function rankOpportunities(opportunities=[],options={}){
  return opportunities.map(x=>rankOpportunity(x,options)).sort((a,b)=>b.rankScore-a.rankScore||b.confidence-a.confidence||String(a.id).localeCompare(String(b.id)));
