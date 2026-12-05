@@ -55,7 +55,7 @@ export function createGitHubProvider({fetchImpl=fetch,timeoutMs=9000}={}){
   url.searchParams.set('q',String(query).slice(0,180)+' is:public');
   url.searchParams.set('per_page',String(Math.min(10,Math.max(1,limit))));
   const data=await requestJson(fetchImpl,url.toString(),{headers:{Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'}},'github',timeoutMs);
-  return (data.items??[]).map(r=>normalizeCandidate('github',{title:r.title,url:r.html_url,description:r.body??'',publishedAt:r.created_at,category:'community_issue'}));
+  return (data.items??[]).map(r=>normalizeCandidate('github',{title:r.title,url:r.html_url,description:r.body??'',publishedAt:r.created_at}));
  }};
 }
 /** Hacker News public Algolia search, useful for projects, launches and help requests. */
@@ -67,7 +67,7 @@ export function createHackerNewsProvider({fetchImpl=fetch,timeoutMs=9000}={}){
   url.searchParams.set('hitsPerPage',String(Math.min(10,Math.max(1,limit))));
   if(days)url.searchParams.set('numericFilters',`created_at_i>${Math.floor(Date.now()/1000)-days*86400}`);
   const data=await requestJson(fetchImpl,url.toString(),{headers:{Accept:'application/json'}},'hackernews',timeoutMs);
-  return (data.hits??[]).map(r=>normalizeCandidate('hackernews',{title:r.title??r.story_title,url:r.url??(r.objectID?`https://news.ycombinator.com/item?id=${r.objectID}`:''),description:r.story_text??r.comment_text??'',publishedAt:r.created_at,category:'technology_discussion'})).filter(r=>r.url);
+  return (data.hits??[]).map(r=>normalizeCandidate('hackernews',{title:r.title??r.story_title,url:r.url??(r.objectID?`https://news.ycombinator.com/item?id=${r.objectID}`:''),description:r.story_text??r.comment_text??'',publishedAt:r.created_at})).filter(r=>r.url);
  }};
 }
 
