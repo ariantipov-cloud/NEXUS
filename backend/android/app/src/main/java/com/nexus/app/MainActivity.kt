@@ -27,7 +27,6 @@ import android.widget.Toast
 class MainActivity : Activity() {
     private val preferences by lazy { getSharedPreferences("nexus.app", MODE_PRIVATE) }
     private var webView: WebView? = null
-    private var serverOrigin: String? = null
     private lateinit var root: FrameLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -48,7 +47,6 @@ class MainActivity : Activity() {
     private fun showServerSetup(message: String? = null) {
         webView?.let { (it.parent as? ViewGroup)?.removeView(it); it.destroy() }
         webView = null
-        serverOrigin = null
 
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -120,7 +118,6 @@ class MainActivity : Activity() {
             showServerSetup("Сохранённый адрес недействителен.")
             return
         }
-        serverOrigin = origin
         root.removeAllViews()
 
         val shell = LinearLayout(this).apply {
@@ -169,8 +166,10 @@ class MainActivity : Activity() {
         browser.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val target = request.url
-                val host = Uri.parse(origin).host
-                if (target.scheme == "https" && target.host.equals(host, ignoreCase = true)) return false
+                val baseUri = Uri.parse(origin)
+                val basePort = if (baseUri.port > 0) baseUri.port else 443
+                val targetPort = if (target.port > 0) target.port else 443
+                if (target.scheme == "https" && target.host.equals(baseUri.host, ignoreCase = true) && targetPort == basePort) return false
                 return openExternal(target)
             }
 
