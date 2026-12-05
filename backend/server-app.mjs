@@ -1,4 +1,5 @@
-import {createPostgresRepositories} from './postgres-repositories.mjs';\nimport {createPostgresKnowledgeRepository} from './postgres-knowledge-repository.mjs';
+import {createPostgresRepositories} from './postgres-repositories.mjs';
+import {createPostgresKnowledgeRepository} from './postgres-knowledge-repository.mjs';
 import {createDiscoveryService} from './discovery-service.mjs';
 import {createApiV1Handler} from './api-v1-handler.mjs';
 import {createProviderAdminHandler} from './provider-admin-handler.mjs';
