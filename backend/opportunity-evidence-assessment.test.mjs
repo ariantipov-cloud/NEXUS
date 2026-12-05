@@ -27,6 +27,7 @@ test('explicit evidence polarity overrides generic text and barriers remain visi
  const result=assessOpportunityEvidence({signalIds:['a','b']},rows);
  assert.equal(result.supporting.length,1);
  assert.equal(result.contradicting.length,1);
+ assert.equal(result.contradicting[0].strength,.95);
  assert.ok(result.barriers.includes('Regulatory approval required'));
 });
 
