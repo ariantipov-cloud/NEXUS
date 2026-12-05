@@ -1,0 +1,14 @@
+{
+  "name": "nexus-discovery-core",
+  "version": "0.30.0",
+  "private": true,
+  "type": "module",
+  "description": "Free-first discovery core with PostgreSQL repositories and bounded worker",
+  "scripts": {
+    "test": "node --test *.test.mjs",
+    "test:worker": "node --test railway-worker.test.mjs discovery-batch-handler.test.mjs discovery-batch-repository.test.mjs",
+    "check": "node --check *.mjs",
+    "benchmark": "node core-benchmark.mjs"
+  },
+  "engines": { "node": ">=20" }
+}
