@@ -22,6 +22,7 @@ try{
 const env={
  ...process.env,
  DATABASE_URL:databaseUrl,
+ PGSSLMODE:'disable',
  NEXUS_INTERNAL_TOKEN:'ci-internal-token-'.repeat(4),
  NEXUS_AUTH_MODE:'hs256',
  NEXUS_AUTH_SECRET:'ci-only-secret-that-is-long-enough-for-hmac-sha256-0123456789',
