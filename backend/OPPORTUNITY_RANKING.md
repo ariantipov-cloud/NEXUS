@@ -18,6 +18,11 @@ Views, likes, shares, impressions, raw mention counts and other popularity metri
 are intentionally excluded from the formula. Popularity can help discovery, but it
 does not prove that a buyer has a costly problem or will pay to solve it.
 
+Expired and invalidated candidates are explicitly demoted to the `watch` tier,
+even if their historical evidence score remains high. Near-duplicate candidates
+that share most of their evidence and semantic anchors are consolidated before
+validation, preserving the union of source evidence and candidate variants.
+
 Each result carries a deterministic rank score, confidence coverage, tier
 (`priority`, `investigate`, `watch`), component breakdown, market-scale evidence,
 commercial-proof counts and an authored rationale. Ties use confidence and stable
