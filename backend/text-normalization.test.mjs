@@ -14,3 +14,9 @@ test('normalizes English plurals and common verb forms without erasing word iden
 test('tokenizer returns unique normalized terms',()=>{
  assert.deepEqual(normalizedTokens('Велосипеды, велосипедами и экскурсии'),['велосипед','экскурс']);
 });
+
+test('normalizes Russian adjective forms into their lexical stems',()=>{
+ assert.equal(normalizeToken('велосипедный'),'велосипед');
+ assert.equal(normalizeToken('горный'),'гор');
+ assert.equal(normalizeToken('Нячанга'),'нячанг');
+});

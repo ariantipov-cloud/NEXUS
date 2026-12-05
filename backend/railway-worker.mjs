@@ -26,7 +26,7 @@ export function buildSynergyQuery(left,right){
 }
 const BRIDGE_QUERY_RULES=[
  {pattern:/(велосипед|велотур|cycling|bicycle|bike)/i,ru:['веломаршрут','велотур','велоклуб','прокат'],en:['cycling route','bike tour','cycling club','rental']},
- {pattern:/(гор|mountain|hiking|trek)/i,ru:['поход','треккинг','горный маршрут'],en:['hiking','trekking','mountain trail']},
+ {pattern:/(гор(?:ы|н)|mountain|hiking|trek)/i,ru:['поход','треккинг','горный маршрут'],en:['hiking','trekking','mountain trail']},
  {pattern:/(экскурс|туризм|тур|travel|tour)/i,ru:['гид','экскурсия','маршрут'],en:['guide','tour','itinerary']},
  {pattern:/(рассвет|sunrise|dawn)/i,ru:['фотосъёмка','наблюдение','утренний тур'],en:['sunrise photography','viewing','morning tour']},
  {pattern:/(фото|photograph|camera|видео|video|монтаж|edit)/i,ru:['съёмка','контент','заказ'],en:['video creator','content','client work']},
