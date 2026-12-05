@@ -144,3 +144,23 @@ test('opportunity engine validates a multi-source cross-domain intersection thro
  assert.ok(item.hypothesis.statement);
  assert.equal(result.diagnostics.crossDomainIntersections,1);
 });
+
+test('opportunity engine attaches a grounded commercial thesis and exposes missing evidence',async()=>{
+ const base=Date.parse('2026-12-06T12:00:00Z');
+ const signals=[
+  {id:'thesis-need',publisherDomain:'hotel-forum.example',publishedAt:new Date(base-8*86400000).toISOString(),title:'Small hotels need affordable multilingual guest support automation',problem:'Manual guest support is expensive',buyer:'small hotel operators',domains:['tourism'],demandSignals:['unmet_need'],entities:['guest support']},
+  {id:'thesis-tech',publisherDomain:'developer-news.example',publishedAt:new Date(base-5*86400000).toISOString(),title:'A translation API enables multilingual support automation for service teams',solution:'Translation API for guest messaging',domains:['software'],supplySignals:['technology'],entities:['guest support']},
+  {id:'thesis-market',publisherDomain:'clinic-wire.example',publishedAt:new Date(base-2*86400000).toISOString(),title:'Clinics report rising demand for automated multilingual patient communication',domains:['healthcare'],demandSignals:['unmet_need'],entities:['guest support']}
+ ];
+ const result=await createOpportunityEngine().discover({signals,now:base});
+ const item=result.items.find(x=>x.subtype==='multi_source_intersection');
+ assert.ok(item);
+ assert.ok(item.thesis.oneLine.includes('small hotel operators'));
+ assert.equal(item.thesis.buyer.basis,'explicit_source_field');
+ assert.equal(item.thesis.solution.value,'Translation API for guest messaging');
+ assert.equal(item.thesis.evidence.independentPublisherCount,3);
+ assert.ok(item.thesis.validationExperiments.length>=3);
+ assert.ok(item.hypothesis.commercialThesis);
+ assert.ok(item.explanations.some(x=>x.code==='commercial_thesis'));
+ assert.ok(item.dimensions.commercialThesisConfidence>0);
+});
