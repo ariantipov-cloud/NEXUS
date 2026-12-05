@@ -15,3 +15,18 @@ test('extractor receives only compact evidence records and its output is validat
 
 test('OpenAI-compatible extractor is server-side, structured and unknown-cost by default',async()=>{let request;const adapter=createOpenAICompatibleKnowledgeExtractor({model:'test-model',apiKey:'server-secret',fetchImpl:async(url,options)=>(request={url,options},{ok:true,json:async()=>({choices:[{message:{content:JSON.stringify(valid)}}]})})});const result=await adapter.extract({observations:[{id:observation.id,title:observation.content.title}]});assert.equal(adapter.costClass,'unknown');assert.equal(request.options.headers.Authorization,'Bearer server-secret');assert.equal(request.url,'https://api.openai.com/v1/chat/completions');assert.deepEqual(result,valid);});
 test('OpenAI-compatible extractor rejects HTTP and malformed JSON responses',async()=>{const http=createOpenAICompatibleKnowledgeExtractor({model:'x',fetchImpl:async()=>({ok:false,status:429})});await assert.rejects(()=>http.extract({observations:[]}),/HTTP 429/);const malformed=createOpenAICompatibleKnowledgeExtractor({model:'x',fetchImpl:async()=>({ok:true,json:async()=>({choices:[{message:{content:'not json'}}]})})});await assert.rejects(()=>malformed.extract({observations:[]}),SyntaxError);});
+
+test('accepts open-vocabulary entity types and relationship predicates across unfamiliar domains',()=>{
+ const graph=validateKnowledgeExtraction([observation],{
+  entities:[
+   {type:'research_instrument',name:'Acme',observationId:observation.id,quote:'Acme partners with Beta Systems'},
+   {type:'robotics_subsystem',name:'Beta Systems',observationId:observation.id,quote:'Acme partners with Beta Systems'}
+  ],
+  relationships:[{from:{type:'research_instrument',name:'Acme'},to:{type:'robotics_subsystem',name:'Beta Systems'},type:'co_develops_with',observationId:observation.id,quote:'Acme partners with Beta Systems',confidence:.9}]
+ });
+ assert.equal(graph.entities.length,2);
+ assert.equal(graph.relationships[0].type,'co_develops_with');
+});
+test('rejects malformed open-vocabulary labels instead of accepting arbitrary payloads',()=>{
+ assert.throws(()=>validateKnowledgeExtraction([observation],{entities:[{type:'bad type!',name:'Acme',observationId:observation.id,quote:'Acme partners with Beta Systems'}],relationships:[]}),/Invalid open-vocabulary/);
+});
