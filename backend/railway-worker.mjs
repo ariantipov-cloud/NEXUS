@@ -136,7 +136,6 @@ async function run(){
       const match=overlap(interest.topic,text);
       if(match.coverage<0.5)continue;
       if(coreObservationAvailable){try{await saveCoreObservation(client,item);coreObservationWrites++;}catch(error){coreObservationErrors.push(String(error).slice(0,180));coreObservationAvailable=false;}}
-    knowledgeBatch.push(item);
       knowledgeBatch.push(item);
       await saveDiscovery(client,{userId:user.id,interestId:interest.id,url,title:String(item.title??''),snippet:String(item.snippet??item.body??''),provider:String(item.provider??'web'),publishedAt:item.publishedAt});
       saved++;
@@ -190,6 +189,7 @@ async function run(){
     const url=canonicalUrl(item.url);if(!url)continue;
     if(bridgeAcceptedSamples.length<8)bridgeAcceptedSamples.push(summarizeBridgeCandidate(item,groups));
     if(coreObservationAvailable){try{await saveCoreObservation(client,item);coreObservationWrites++;}catch(error){coreObservationErrors.push(String(error).slice(0,180));coreObservationAvailable=false;}}
+    knowledgeBatch.push(item);
     const reason='Bridge: '+String(item.bridge??'Interest intersection')+' | Evidence: '+item.bridgeReason+' | score='+Number(item.bridgeScore).toFixed(2);
     await saveDiscovery(client,{userId:user.id,url,title:String(item.title??''),snippet:(reason+'\n'+String(item.snippet??item.body??'')),provider:'synergy:'+String(item.provider??'web'),publishedAt:item.publishedAt});
     bridgeAccepted++;
