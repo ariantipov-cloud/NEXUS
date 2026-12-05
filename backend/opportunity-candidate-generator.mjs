@@ -1,6 +1,7 @@
 import {detectOpportunityGaps,extractOpportunitySignals} from './opportunity-gap-detector.mjs';
 import {discoverCrossDomainBridges} from './cross-domain-discovery.mjs';
 import {detectSignalConstellations} from './signal-constellations.mjs';
+import {discoverCrossDomainIntersections} from './cross-domain-intersections.mjs';
 const unique=v=>[...new Set(v.filter(Boolean))];
 const byId=(signals)=>new Map(signals.map(x=>[String(x.id),x]));
 function evidenceFor(rows){return rows.map(x=>({id:x.id,source:x.source??x.provider??x.sourceType??'unknown',url:x.url??null,title:x.title??null,publishedAt:x.publishedAt??x.published_at??null}));}
@@ -20,6 +21,13 @@ export function generateOpportunityCandidates({signals=[],knowledgeGraph={}}={})
   if(!hasDemand&&!hasSupply&&!(bridge.graphConnections??[]).length)continue;
   out.push({kind:'cross_domain',subtype:bridge.kind,signalIds:ids,domains:bridge.domains,evidence:bridge.evidence.length?bridge.evidence:evidenceFor(rows),compatibility:bridge.compatibility,graphConnections:bridge.graphConnections??[],hasDemand,hasSupply,entities:unique(rows.flatMap(x=>Array.isArray(x.entities)?x.entities.map(e=>typeof e==='string'?e:e?.name):[])),targetAudience:rows.map(x=>x.targetAudience??x.audience??x.customerSegments).find(Boolean)??null,competitiveEvidence:rows.flatMap(x=>[...(Array.isArray(x.competitors)?x.competitors:[]),...(Array.isArray(x.existingSolutions)?x.existingSolutions:[]),...(Array.isArray(x.alternatives)?x.alternatives:[])]).filter(Boolean)});
  }
+ const intersections=discoverCrossDomainIntersections(raw,knowledgeGraph);
+ for(const intersection of intersections){
+  const rows=intersection.signalIds.map(id=>signalIndex.get(String(id))).filter(Boolean);
+  if(!intersection.hasDemand&&!intersection.hasSupply&&!intersection.pairLinks.some(x=>x.graphRelationshipIds.length))continue;
+  const graphConnections=intersection.pairLinks.filter(x=>x.graphRelationshipIds.length).map(x=>({id:x.graphRelationshipIds.join('+'),type:'cross_domain_evidence_path',confidence:x.graphConfidence,evidenceObservationIds:[]})).slice(0,20);
+  out.push({kind:'cross_domain',subtype:'multi_source_intersection',signalIds:intersection.signalIds,domains:intersection.domains,evidence:intersection.evidence,compatibility:intersection.compatibility,graphConnections,hasDemand:intersection.hasDemand,hasSupply:intersection.hasSupply,structured:rows.some(x=>(x.demandSignals??[]).length||(x.supplySignals??[]).length),entities:unique(rows.flatMap(x=>Array.isArray(x.entities)?x.entities.map(e=>typeof e==='string'?e:e?.name):[])),targetAudience:rows.map(x=>x.targetAudience??x.audience??x.customerSegments).find(Boolean)??null,competitiveEvidence:rows.flatMap(x=>[...(Array.isArray(x.competitors)?x.competitors:[]),...(Array.isArray(x.existingSolutions)?x.existingSolutions:[]),...(Array.isArray(x.alternatives)?x.alternatives:[])]).filter(Boolean),intersection,weakSignal:{score:intersection.compatibility,acceleration:0,novelty:intersection.domainDistance,motifs:intersection.motifs.filter(x=>x.type==='term').map(x=>({term:x.value,sourceCount:x.sourceCount}))}});
+ }
  // Demand-to-supply matching: explicit/lexical supply can satisfy a distinct demand.
  const demands=normalized.filter(x=>x.demand.length),supplies=normalized.filter(x=>x.supply.length);
  for(const demand of demands)for(const supply of supplies){
@@ -38,7 +46,7 @@ export function generateOpportunityCandidates({signals=[],knowledgeGraph={}}={})
  }
  const dedup=new Map();
  for(const item of out){
-  const key=[item.kind,...unique(item.signalIds??[]).sort(),...(item.graphConnections??[]).map(x=>x.id)].join(':');
+  const key=[item.kind,item.subtype??'',...unique(item.signalIds??[]).sort(),...(item.graphConnections??[]).map(x=>x.id)].join(':');
   const prior=dedup.get(key);
   if(!prior||item.compatibility>prior.compatibility)dedup.set(key,item);
  }
