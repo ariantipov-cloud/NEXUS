@@ -1,0 +1,4 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createResilientIntelligence } from './ai-runtime.mjs';
+test('does not release a paid AI reservation when settlement fails after vendor success',async()=>{let calls=0,releases=0;const free={provider:'free',understandQuery:async()=>({data:{goal:'safe fallback'}}),rerankCandidates:async()=>({ranked:[]})};const paid={provider:'paid',understandQuery:async()=>{calls++;return{data:{goal:'paid result'}};},rerankCandidates:async()=>({ranked:[]})};const budgetStore={reserve:async()=>({id:'r'}),settle:async()=>{throw Error('ledger unavailable');},release:async()=>{releases++;}};const runtime=createResilientIntelligence({free,paid,mode:'hybrid',budgetStore,estimateUnits:()=>10});const result=await runtime.understandQuery({query:'test'});assert.equal(calls,1);assert.equal(releases,0);assert.equal(result.data.goal,'safe fallback');});
