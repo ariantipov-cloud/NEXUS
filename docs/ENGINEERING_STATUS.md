@@ -94,3 +94,12 @@ The benchmark is synthetic regression coverage only. It is not evidence of live-
 - Added regression tests for pair-query generation, unsafe URL schemes, canonical URL normalization, and publisher-domain deduplication.
 - The duplicate legacy `NEXUS core CI` workflow was changed to manual dispatch only. `NEXUS backend CI` remains the automatic branch/PR gate and includes unit tests, syntax checks, synthetic benchmarks, and ephemeral PostgreSQL/API integration smoke.
 - Production Worker deploys the branch automatically; the latest deployment is being monitored separately from GitHub test results. Production Search API and PostgreSQL schema remain untouched.
+
+
+
+## Intelligence integration iteration — retrieval fairness and fallback quality
+- Pairwise bridge candidate judging now allocates the six-item evidence budget round-robin across selected interest pairs. A large result pool for the first pair can no longer starve later pairs.
+- Deterministic fallback now requires direct lexical evidence from both interests but accepts partial coverage (at least half the meaningful terms per side), avoiding the previous all-terms requirement while still rejecting single-interest-only matches.
+- Worker run telemetry now records individual and pairwise result counts separately, including attempted pair queries that fail. This distinguishes query execution, retrieval yield, candidate selection and accepted bridges.
+- Added regression coverage for pair fairness, partial two-sided lexical evidence and source-origin tracking.
+- This iteration remains free-first; no paid provider was newly activated, no production API replacement was made, and no production database migration was applied.
