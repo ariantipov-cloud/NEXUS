@@ -12,7 +12,7 @@ export function mapPostgresRowsToEvaluationDataset({userId,observations=[],entit
  const signals=observations.map(row=>{
   const sources=Array.isArray(row.sources)?row.sources:[];
   const canonical=row.canonical_url??row.canonicalUrl??row.source_url??row.sourceUrl;
-  const publisherDomain=hostOf(canonical)??hostOf(row.attribution_url??row.attributionUrl)??hostOf(sources[0]?.url)??row.attribution??null;
+  const publisherDomain=hostOf(canonical)??hostOf(row.attribution_url??row.attributionUrl)??hostOf(sources[0]?.url)??null;
   return {
    id:String(row.id),title:String(row.title??''),summary:String(row.body??row.summary??''),
    provider:row.provider??'unknown',sourceType:row.content_type??row.source_type??'document',
