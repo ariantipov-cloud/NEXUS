@@ -250,3 +250,16 @@ test('explicitly contradictory reports cannot be reclassified as fresh demand or
  assert.equal(extracted.demand.length,0);
  assert.equal(extracted.supply.length,0);
 });
+
+test('near-duplicate demand-supply and multi-domain candidates consolidate into one evidence group',()=>{
+ const rows=[
+  {id:'merge-need',publisherDomain:'hotel-operators.example',title:'Hotels need affordable multilingual guest support automation',domains:['tourism'],demandSignals:['unmet_need'],entities:['guest support']},
+  {id:'merge-cap',publisherDomain:'api-research.example',title:'Translation API automates multilingual guest support',domains:['software'],supplySignals:['technology'],entities:['guest support']},
+  {id:'merge-market',publisherDomain:'clinic-network.example',title:'Clinics need multilingual patient communication',domains:['healthcare'],demandSignals:['unmet_need'],entities:['guest support']}
+ ];
+ const candidates=generateOpportunityCandidates({signals:rows});
+ assert.equal(candidates.length,1);
+ assert.ok(candidates[0].candidateVariants.includes('cross_domain:multi_source_intersection'));
+ assert.deepEqual(new Set(candidates[0].signalIds),new Set(rows.map(x=>x.id)));
+ assert.equal(candidates[0].evidence.length,3);
+});
