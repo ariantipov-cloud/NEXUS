@@ -4,7 +4,8 @@
  */
 const clamp=(n,a=0,b=1)=>Math.max(a,Math.min(b,Number.isFinite(n)?n:a));
 const uniq=x=>[...new Set(x)];
-const terms=v=>uniq((String(v??'').toLocaleLowerCase().normalize('NFKC').match(/[\\p{L}\\p{N}]{3,}/gu)??[]).filter(x=>!new Set(['который','которые','этого','этот','этим','the','and','for','with','from','that','this','have','will']).has(x)));
+const STOP=new Set(['который','которые','этого','этот','этим','the','and','for','with','from','that','this','have','will']);
+const terms=v=>uniq((String(v??'').toLocaleLowerCase().normalize('NFKC').match(/[\\p{L}\\p{N}]{3,}/gu)??[]).filter(x=>!STOP.has(x)));
 const date=c=>{const v=c.publishedAt??c.published_at??c.temporal?.publishedAt??c.observedAt??c.temporal?.observedAt;const n=typeof v==='number'?(v<1e12?v*1000:v):Date.parse(v??'');return Number.isFinite(n)?n:null;};
 const source=c=>String(c.provider??c.source??c.sourceType??c.sourceName??'unknown').toLowerCase();
 const body=c=>[c.title,c.body,c.summary,c.description,c.content?.title,c.content?.body,c.content?.summary].filter(Boolean).join(' ');
@@ -23,7 +24,7 @@ export function analyzeTemporalSignals(cluster=[],{now=Date.now(),windowDays=30}
  const recency=rows.length?clamp(Math.exp(-Math.max(0,now-Math.max(...rows.map(x=>x.time)))/(21*86400000))):0;
  const weakSignal=clamp((Math.min(1,rows.length/4)*.25)+(independence*.3)+(temporalSpread*.2)+(growth*.25));
  const corroboration=clamp(independence*.55+temporalSpread*.25+(emerging.length?Math.min(.2,emerging.length*.05):0)-repetitionPenalty*.25);
- const noiseRisk=clamp(.35*(1-independence)+.25*(1-temporalSpread)+.25*repetitionPenalty+.15*(rows.length<2?1:0));
+ const noiseRisk=clamp(.55*(1-independence)+.15*(1-temporalSpread)+.25*repetitionPenalty+.15*(rows.length<2?1:0));
  const trendStrength=clamp(.4*growth+.25*independence+.2*temporalSpread+.15*Math.min(1,emerging.length/4));
  const forecastHorizonDays=trendStrength>=.75?30:trendStrength>=.5?14:7;
  const forecastConfidence=clamp(.45*corroboration+.35*temporalSpread+.2*recency);
