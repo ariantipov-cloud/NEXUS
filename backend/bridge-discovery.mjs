@@ -17,7 +17,7 @@ export function createBridgeDiscovery({apiKey='',model='openai/gpt-oss-20b',fetc
    const response=await fetchImpl('https://api.groq.com/openai/v1/chat/completions',{
     method:'POST',
     headers:{authorization:'Bearer '+apiKey,'content-type':'application/json'},
-    body:JSON.stringify({model,temperature:0.1,max_tokens:600,response_format:{type:'json_object'},messages}),
+    body:JSON.stringify({model,temperature:0.1,max_tokens:300,response_format:{type:'json_object'},messages}),
     signal:controller.signal
    });
    if(!response.ok){const detail=await response.text();const meta=['retry-after','x-ratelimit-limit-requests','x-ratelimit-remaining-requests','x-ratelimit-limit-tokens','x-ratelimit-remaining-tokens','x-ratelimit-reset-requests','x-ratelimit-reset-tokens'].map(key=>{const value=response.headers?.get?.(key);return value?key+'='+value:null;}).filter(Boolean).join(' ');throw new Error('groq_http_'+response.status+' '+detail.replace(/\\s+/g,' ').slice(0,240)+' '+meta);}
@@ -53,13 +53,13 @@ export function createBridgeDiscovery({apiKey='',model='openai/gpt-oss-20b',fetc
     });
     stats.queryGroqSuccess++;
     return plans;
-   }catch(error){stats.queryFallback++;stats.queryFallbackReasons.push(String(error).slice(0,180));return pairs.map(fallback);}
+   }catch(error){stats.queryFallback++;stats.queryFallbackReasons.push(String(error).slice(0,500));return pairs.map(fallback);}
   },
   async judgeBatch(groups=[]){
    const candidates=[];
    for(const group of groups){
     for(const candidate of (group.candidates??[])){
-     if(candidates.length>=24)break;
+     if(candidates.length>=12)break;
      candidates.push({id:String(candidates.length),pairId:String(group.id),interestA:group.interestA,interestB:group.interestB,bridge:group.bridge,candidate});
     }
     if(candidates.length>=24)break;
@@ -68,7 +68,7 @@ export function createBridgeDiscovery({apiKey='',model='openai/gpt-oss-20b',fetc
    if(!apiKey){stats.judgeFallback++;stats.judgeFallbackReasons.push('missing_api_key');return fallback();}
    if(!candidates.length){stats.judgeNoCandidates++;return [];}
    try{
-    const compact=candidates.map(item=>({id:item.id,interestA:item.interestA,interestB:item.interestB,bridge:item.bridge,title:clean(item.candidate.title).slice(0,220),snippet:clean(item.candidate.snippet??item.candidate.body).slice(0,420),url:item.candidate.url}));
+    const compact=candidates.map(item=>({id:item.id,interestA:item.interestA,interestB:item.interestB,bridge:item.bridge,title:clean(item.candidate.title).slice(0,160),snippet:clean(item.candidate.snippet??item.candidate.body).slice(0,220),url:item.candidate.url}));
     const data=await ask([
      {role:'system',content:'You are a strict evidence-based relevance judge for NEXUS. For each candidate, decide whether its title/snippet provides direct evidence connecting BOTH interests in that candidate’s pair. A merely imaginable connection, a single-interest match, incidental word overlap, generic directory, address result, unrelated listing, SEO bait or vague page is irrelevant. Never infer details absent from the source. Return JSON only: {results:[{id:string,relevant:boolean,score:number,reason:string}]}. Use score 0..1 and a short source-grounded reason. Keep ids exactly.'},
      {role:'user',content:JSON.stringify({candidates:compact})}
