@@ -71,6 +71,49 @@ export function createHackerNewsProvider({fetchImpl=fetch,timeoutMs=9000}={}){
  }};
 }
 
+
+/**
+ * Bounded OpenStreetMap discovery via Nominatim + Overpass.
+ * Requires an explicit location in the query plan; never runs a global scan.
+ * Public endpoints are throttled and results are cached in-process.
+ */
+export function createOsmProvider({fetchImpl=fetch,timeoutMs=15000,radiusMeters=5000,maxElements=60,cacheTtlMs=15*60*1000,minIntervalMs=1000,nominatimUrl='https://nominatim.openstreetmap.org/search',overpassUrl='https://overpass-api.de/api/interpreter',userAgent='NEXUS/0.1'}={}){
+ const cache=new Map(); let lastRequestAt=0;
+ const pause=async()=>{const wait=Math.max(0,minIntervalMs-(Date.now()-lastRequestAt));if(wait)await new Promise(r=>setTimeout(r,wait));lastRequestAt=Date.now();};
+ const getJson=async(url,init={})=>requestJson(fetchImpl,url,{...init,headers:{'User-Agent':userAgent,Accept:'application/json',...(init.headers??{})}},'osm',timeoutMs);
+ const geocode=async location=>{
+  const key='geo:'+location.toLowerCase();
+  const cached=cache.get(key);if(cached&&cached.expires>Date.now())return cached.value;
+  await pause();const url=new URL(nominatimUrl);url.searchParams.set('q',location);url.searchParams.set('format','jsonv2');url.searchParams.set('limit','1');
+  const rows=await getJson(url.toString());const row=rows?.[0];
+  if(!row||!Number.isFinite(Number(row.lat))||!Number.isFinite(Number(row.lon)))return null;
+  const value={lat:Number(row.lat),lon:Number(row.lon),label:clean(row.display_name??location).split(',').slice(0,3).join(', ')};
+  cache.set(key,{value,expires:Date.now()+cacheTtlMs});return value;
+ };
+ return {name:'osm',maxQueriesPerRun:1,async search(query,{locations=[],limit=8}={}){
+  const location=Array.isArray(locations)?locations.find(x=>typeof x==='string'&&x.trim()):null;
+  if(!location)return [];
+  const place=String(location).replace(/[_-]+/g,' ').trim();if(!place)return [];
+  const center=await geocode(place);if(!center)return [];
+  const radius=Math.min(10000,Math.max(500,Number(radiusMeters)||5000));
+  const count=Math.min(100,Math.max(1,Number(maxElements)||60));
+  const q=`[out:json][timeout:15];(nwr(around:${radius},${center.lat},${center.lon})[tourism];nwr(around:${radius},${center.lat},${center.lon})[leisure];nwr(around:${radius},${center.lat},${center.lon})[amenity];nwr(around:${radius},${center.lat},${center.lon})[natural];nwr(around:${radius},${center.lat},${center.lon})[route];);out center tags ${count};`;
+  const key='pois:'+place.toLowerCase()+':'+radius;let rows=cache.get(key);
+  if(rows&&rows.expires>Date.now())return rows.value.slice(0,limit);
+  await pause();const data=await getJson(overpassUrl,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({data:q}).toString()});
+  const results=(data.elements??[]).map(el=>{
+   const tags=el.tags??{},name=clean(tags.name??tags.brand??tags.operator??'');
+   if(!name)return null;
+   const lat=Number(el.lat??el.center?.lat),lon=Number(el.lon??el.center?.lon);
+   const details=Object.entries(tags).filter(([k])=>['tourism','leisure','amenity','natural','route','sport','access','opening_hours'].includes(k)).map(([k,v])=>`${k}: ${v}`).join('; ');
+   const type=el.type??'node',id=el.id;
+   return normalizeCandidate('osm',{title:name,url:`https://www.openstreetmap.org/${type}/${id}`,description:details||'OpenStreetMap map feature',location:center.label,category:null});
+  }).filter(Boolean);
+  cache.set(key,{value:results,expires:Date.now()+cacheTtlMs});
+  return results.slice(0,limit);
+ }};
+}
+
 /** Inject the existing Telegram MTProto search function; do not scrape private data. */
 export function createTelegramProvider(searchFn){
  if(typeof searchFn!=='function')throw new Error('Telegram search function is required');
