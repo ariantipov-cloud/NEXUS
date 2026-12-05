@@ -37,3 +37,16 @@ test('hard must-have and must-not-have constraints are enforced before AI rankin
  assert.equal(judged,1);
  assert.equal(out.diagnostics.rejectedByIntent,2);
 });
+
+test('OSM geographic context is matched against saved interests instead of keyword anchors',async()=>{
+ const intelligence={model:'free',understandQuery:async()=>({data:{category:'general',sourceScope:'all',location:'Nha Trang',locations:['nha_trang'],dateFilter:'none',discoveryAngles:[]}}),rerankCandidates:async({candidates})=>({ranked:candidates.map(c=>({id:c.id,relevance:.9,reason:'matched profile context'}))})};
+ const providers=[{name:'osm',search:async(q,opts)=>[{provider:'osm',title:'Hon Chong Beach Park',body:'natural: beach; leisure: park; beach coast swimming sea outdoor recreation nature walking picnic',url:'https://www.openstreetmap.org/node/42',location:'Nha Trang'}]},{name:'web',search:async()=>[]}];
+ const out=await runNexusSearch({query:'найди интересные места',profile:{interests:['nature','swimming'],location:{city:'Nha Trang'}},intelligence,providers});
+ assert.equal(out.results.length,1);assert.equal(out.results[0].geoContext,true);assert.equal(out.diagnostics.geoContextMatched,1);
+});
+test('OSM context is not promoted without a matching personal interest',async()=>{
+ const intelligence={model:'free',understandQuery:async()=>({data:{category:'general',sourceScope:'all',location:'Nha Trang',locations:['nha_trang'],dateFilter:'none',discoveryAngles:[]}}),rerankCandidates:async()=>({ranked:[]})};
+ const providers=[{name:'osm',search:async()=>[{provider:'osm',title:'Hon Chong Beach Park',body:'natural: beach; leisure: park; nature walking',url:'https://www.openstreetmap.org/node/42',location:'Nha Trang'}]}];
+ const out=await runNexusSearch({query:'интересные места',profile:{interests:['cryptocurrency trading']},intelligence,providers});
+ assert.equal(out.results.length,0);assert.equal(out.diagnostics.geoContextMatched,0);
+});
