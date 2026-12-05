@@ -1,17 +1,25 @@
 const clamp=n=>Math.max(0,Math.min(1,Number.isFinite(Number(n))?Number(n):0));
 const unique=a=>[...new Set((a??[]).filter(Boolean))];
 const rowsFor=(opportunity,signals)=>{const ids=new Set((opportunity.signalIds??[]).map(String));return signals.filter(x=>ids.has(String(x.id)));};
+function parseAmount(value){
+ if(typeof value==='number')return value;
+ const raw=String(value??'').trim().toLowerCase().replace(/,/g,'');
+ const match=raw.match(/(?:[$€£]|usd|eur|gbp)?\\s*([0-9]+(?:\\.[0-9]+)?)\\s*(k|m|b|thousand|million|billion)?/i);
+ if(!match)return NaN;
+ const multiplier={k:1e3,thousand:1e3,m:1e6,million:1e6,b:1e9,billion:1e9}[match[2]]??1;
+ return Number(match[1])*multiplier;
+}
 function explicitMarketScale(rows){
- const values=[];
+ const moneyKeys=['tam','sam','som','marketSize','annualMarketSpend','addressableRevenue','marketSpend'];
+ const countKeys=['customerCount','buyerCount','activeCustomers'];
+ const money=[],counts=[];
  for(const row of rows){
-  for(const key of ['tam','sam','som','marketSize','annualMarketSpend','addressableRevenue','customerCount','buyerCount','activeCustomers','marketSpend']){
-   const value=row[key];
-   if(value===undefined||value===null||value==='')continue;
-   const number=typeof value==='number'?value:Number(String(value).replace(/[^0-9.]/g,''));
-   if(Number.isFinite(number)&&number>0)values.push({field:key,value:number});
-  }
+  for(const key of moneyKeys){const value=row[key];if(value===undefined||value===null||value==='')continue;const amount=parseAmount(value);if(Number.isFinite(amount)&&amount>0)money.push({field:key,value:amount});}
+  for(const key of countKeys){const value=row[key];if(value===undefined||value===null||value==='')continue;const amount=parseAmount(value);if(Number.isFinite(amount)&&amount>0)counts.push({field:key,value:amount});}
  }
- return values.length?{score:clamp(Math.log10(1+Math.max(...values.map(x=>x.value)))/8),evidence:values.slice(0,10),basis:'explicit_source_fields'}:{score:null,evidence:[],basis:'unknown'};
+ if(money.length)return {score:clamp(Math.log10(1+Math.max(...money.map(x=>x.value))/1e3)/6),evidence:money.slice(0,10),basis:'explicit_monetary_source_fields'};
+ if(counts.length)return {score:clamp(Math.log10(1+Math.max(...counts.map(x=>x.value)))/6),evidence:counts.slice(0,10),basis:'explicit_buyer_count_fields'};
+ return {score:null,evidence:[],basis:'unknown'};
 }
 
 /**
@@ -43,7 +51,7 @@ export function rankOpportunity(opportunity,{signals=[],now=Date.now()}={}){
  const risk=clamp(opportunity.risk??dims.risk??.5),contradiction=clamp(dims.contradiction??assessment.contradictionScore??0);
  const barrierPenalty=clamp((assessment.barriers?.length??dims.barrierCount??0)/4);
  const components={evidenceQuality,supportingSourceDiversity:supportingSources,demandStrength,feasibility,novelty,timing:timingScore,commercialReadiness,marketScale:marketScaleScore,contradiction,barrierPenalty,risk};
- const raw=.20*evidenceQuality+.12*supportingSources+.16*demandStrength+.14*feasibility+.10*novelty+.09*timingScore+.10*commercialReadiness+.05*marketScaleScore+.04*(1-contradiction)+.03*(1-barrierPenalty)-.18*risk;
+ const raw=.19*evidenceQuality+.11*supportingSources+.15*demandStrength+.14*feasibility+.10*novelty+.09*timingScore+.10*commercialReadiness+.05*marketScaleScore+.04*(1-contradiction)+.03*(1-barrierPenalty)-.18*risk;
  const score=clamp(raw);
  const confidenceCoverage=clamp(.35*evidenceQuality+.25*supportingSources+.2*demandProof+.2*feasibilityProof);
  const tier=score>=.72&&confidenceCoverage>=.55&&risk<.4?'priority':score>=.5?'investigate':'watch';
