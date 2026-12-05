@@ -14,9 +14,9 @@ npm run benchmark
 ```
 
 ## Current verification
-- Most recent completed GitHub Actions run: 154 automated tests passed, 0 failed; the latest clustering optimization run is in progress.
+- Most recent completed full GitHub Actions run: 180 automated tests passed, 0 failed; syntax checks, core benchmark, temporal benchmark, opportunity benchmark and PostgreSQL integration smoke all passed. Subsequent opportunity timing refinements are being verified.
 - Added focused temporal intelligence, emerging trend, noise-control, ranking learner, service consent and engine integration tests; current branch CI is running.
-- The benchmark uses four synthetic fixtures only; it is not a live-web relevance score.
+- The temporal and opportunity benchmarks use synthetic regression fixtures only; they are not live-web relevance or commercial-viability scores.
 - Provider adapters are unit-tested with mocked fetch responses. Live credentials and live provider responses have not been verified.
 
 ## Modules
@@ -24,7 +24,8 @@ npm run benchmark
 - `providers.mjs`: Brave, Tavily, and Telegram adapter orchestration.
 - `pipeline.mjs`: retrieval, normalization, deterministic filters, optional AI reranking and fallback.
 - `discovery-engine.mjs`: unified personalized discovery, cross-interest matching, evidence clustering, provenance-preserving deduplication, temporal chains, weak-signal detection, emerging-topic detection, forecast heuristics, false-positive controls, feedback-adaptive ranking, grounded explanations, and extension adapters.
-- `temporal-intelligence.mjs`: event timelines, temporal spread/growth, independent-source corroboration, noise risk, bounded significance horizon, and consent-aware per-user feedback learning.\n- `opportunity-gap-detector.mjs`, `cross-domain-discovery.mjs`, `opportunity-candidate-generator.mjs`: detect demand/capability/access gaps, cross-domain bridges, and demand-to-supply matches.\n- `opportunity-validation.mjs` and `opportunity-engine.mjs`: evidence-backed hypotheses, validation, weighted scoring, contradiction risk, lifecycle state, next actions, and bounded per-user feedback preferences.\n- `migrations/009_opportunities.sql`: tenant-scoped opportunity snapshots and explicit opportunity feedback.
+- `temporal-intelligence.mjs`: event timelines, temporal spread/growth, independent-source corroboration, noise risk, bounded significance horizon, and consent-aware per-user feedback learning.
+- `opportunity-gap-detector.mjs`, `cross-domain-discovery.mjs`, `opportunity-candidate-generator.mjs`: detect demand/capability/access/cost/integration gaps, cross-domain bridges, and demand-to-supply matches.\n- `opportunity-validation.mjs` and `opportunity-engine.mjs`: evidence-backed hypotheses, validation, weighted scoring, contradiction and competition risk, lifecycle state/history, next actions, and bounded per-user feedback preferences.\n- `migrations/009_opportunities.sql`: tenant-scoped opportunity snapshots and explicit opportunity feedback.
 - `discovery-service.mjs`: authenticated profile/intent service; runs signal and opportunity discovery, persists opportunity snapshots, and records tenant-scoped opportunity feedback.
 - `free-pipeline.mjs`: free-first/paid-budget policy.
 - `ai-runtime.mjs`: structured intent understanding and candidate reranking.

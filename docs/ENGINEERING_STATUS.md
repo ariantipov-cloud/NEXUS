@@ -9,12 +9,12 @@
 
 ## Automated verification
 Latest completed GitHub Actions run:
-- `npm test`: 154 passed, 0 failed (latest completed run before the final clustering optimization).
+- `npm test`: 180 passed, 0 failed in the latest completed full CI run (commit 47d92195).
 - `npm run check`: passed for all backend .mjs files.
 - `npm run benchmark`: passed.
 - `npm run integration:smoke`: passed against an ephemeral PostgreSQL 16 service.
 
-The PostgreSQL smoke test applies all seven migrations to a clean database with the legacy demo tables represented, boots the new API, checks health and auth boundaries, and performs a mocked GDELT-backed internal search through the legacy worker response contract. It does not modify production data or call paid providers.
+The PostgreSQL smoke test applies all nine migrations to a clean database with the legacy demo tables represented, boots the new API, checks health and auth boundaries, and performs a mocked GDELT-backed internal search through the legacy worker response contract. It does not modify production data or call paid providers.
 
 The benchmark is synthetic regression coverage only. It is not evidence of live-web relevance, real-world precision, recall, or business value.
 
@@ -37,7 +37,7 @@ The benchmark is synthetic regression coverage only. It is not evidence of live-
 - The new API still needs a reviewed environment configuration and live provider relevance evaluation before rollout.
 
 ## Database and rollout safety
-- Eight additive SQL migrations are imported and validated against an ephemeral PostgreSQL database, but have **not** been applied to production.
+- Nine additive SQL migrations are imported and validated against an ephemeral PostgreSQL database, but have **not** been applied to production.
 - Production database backups/PITR are not configured. Do not apply migrations until a recovery plan and an isolated staging database are available.
 - No paid provider is enabled by default. Provider cost classifications and commercial-use terms must be verified before activation.
 - Android Gradle build remains unverified.
@@ -62,3 +62,14 @@ The benchmark is synthetic regression coverage only. It is not evidence of live-
 - Follow-on graph integration: extracted entities now retain the observation IDs that substantiate them; migration 008 adds tenant-scoped entity-evidence links; the PostgreSQL knowledge repository exposes bounded graph snapshots; discovery can connect otherwise unrelated observations through validated relationship edges and explain the edge plus its supporting evidence. Integration smoke now applies all eight migrations, persists an evidence-backed graph, verifies the legacy discovery-feed bridge and checks the tenant-scoped graph read. Migration 008 is not applied to production.
 
 - Railway deployment observation: the connected `nexus-worker` service auto-deployed the branch's clustering-optimization commit `9da979c` successfully. This is the Worker service only; the production Search API was not replaced, and no production SQL migration was applied. The latest full CI run for this exact optimization commit is still in progress.
+
+
+## Opportunity detection engine — development branch
+- Added a dedicated pipeline after personalized discovery: opportunity candidate generation, demand/supply gap detection, cross-domain bridge discovery, demand-to-capability matching, structured hypothesis generation, validation, scoring, lifecycle, learning and actionability.
+- Gap types include demand, capability, access, cost and integration barriers. Candidates can be generated from structured metadata or conservative Russian/English text patterns; domain inference also uses explicit tags and the existing knowledge graph.
+- Validation checks independent-provider diversity, evidence coverage, freshness and temporal trend strength, positive and contradictory evidence, supply feasibility, and competitive/alternative-solution pressure. Each hypothesis contains assumptions, counter-hypotheses, evidence provenance and next validation actions.
+- Scoring exposes demand, gap, feasibility, timing, cross-domain fit, monetization potential and evidence quality separately from confidence and risk. Scores are heuristic and are not calibrated probabilities, proof of demand, or profitability estimates.
+- Opportunities have stable semantic fingerprints, tenant-scoped PostgreSQL persistence, lifecycle states (detected, emerging, validated, actionable, developing, expired, invalidated), stale-record expiry, a history endpoint (GET /api/v1/opportunities) and explicit feedback (POST /api/v1/opportunities/{id}/feedback).
+- Per-user opportunity preferences learn from explicit feedback only when privacy.allowProfileLearning is enabled. Learning is bounded to the latest 500 events and is not global model training.
+- CI includes opportunity unit fixtures, a synthetic precision/recall regression benchmark and PostgreSQL persistence smoke. The latest completed full CI run passed 180 tests and all checks; subsequent temporal-timing integration commits are still being verified.
+- Migration 009 is additive and has not been applied to production. The production Search API and Worker deployment have not been replaced by this development branch.
