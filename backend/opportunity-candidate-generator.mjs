@@ -37,5 +37,5 @@ export function generateOpportunityCandidates({signals=[],knowledgeGraph={}}={})
   const prior=dedup.get(key);
   if(!prior||item.compatibility>prior.compatibility)dedup.set(key,item);
  }
- return [...dedup.values()].map((item,index)=>({...item,candidateKey:[item.kind,...unique(item.signalIds??[]).sort(),...(item.graphConnections??[]).map(x=>x.id)].join(':'),candidateIndex:index}));
+ return [...dedup.values()].map((item,index)=>{const rows=(item.signalIds??[]).map(id=>index.get?.(id)).filter(Boolean);const entities=unique(rows.flatMap(row=>Array.isArray(row.entities)?row.entities.map(x=>typeof x==='string'?x:x?.name):[]).map(x=>String(x).toLowerCase()));const stable=[item.kind,item.subtype,...unique(item.domains??[]).sort(),...unique(item.demandTypes??[]).sort(),...unique(item.supplyTypes??[]).sort(),...entities.sort()];return {...item,entities,candidateKey:stable.join(':'),candidateIndex:index};});
 }
