@@ -11,6 +11,7 @@ test('bridge planner uses deterministic fallback without a key',async()=>{
  const result=await planner.generateQueries({interestA:'photography',interestB:'cycling'});
  assert.equal(result.mode,'lexical_fallback');
  assert.equal(result.queries.length,1);
+ assert.equal(planner.getStats().queryFallback,1);
 });
 test('bridge planner accepts only grounded IDs and strong judgments',async()=>{
  const fetchImpl=async(_url,init)=>({ok:true,json:async()=>({choices:[{message:{content:JSON.stringify({results:[
@@ -22,4 +23,6 @@ test('bridge planner accepts only grounded IDs and strong judgments',async()=>{
  const judged=await planner.judge({interestA:'photography',interestB:'cycling',candidates:rows});
  assert.equal(judged.length,1);
  assert.equal(judged[0].bridgeScore,0.91);
+ assert.equal(judged[0].bridgeMode,'groq');
+ assert.equal(planner.getStats().judgeGroqSuccess,1);
 });
