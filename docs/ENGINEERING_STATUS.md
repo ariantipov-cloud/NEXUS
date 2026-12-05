@@ -5,11 +5,11 @@
 - Active integration branch: `nexus/rebuild-search-core-2026-12-05`.
 - Railway GitHub App is installed for the account; the worker service follows this branch.
 - The complete backend module set from `engineering/verified-baseline` has been imported into this branch, including persistence, authentication, API handlers, provider control plane, knowledge extraction, and migrations.
-- Branch-specific additions include the bounded Railway worker, Groq-assisted bridge discovery, strict source relevance judging, rotating interest-pair coverage, generic-interest filtering, a Node API bootstrap, backward-compatible internal search, and MTProto provider wiring.
+- Branch additions include the Railway worker, Groq-assisted source judging, deterministic cross-interest query expansion, rotating pair coverage, generic-interest filtering, a Node API bootstrap, backward-compatible internal search, and MTProto provider wiring.
 
 ## Automated verification
-Latest clean GitHub Actions run:
-- `npm test`: 117 passed, 0 failed.
+Latest completed GitHub Actions run:
+- `npm test`: 121 passed, 0 failed.
 - `npm run check`: passed for all backend .mjs files.
 - `npm run benchmark`: passed.
 - `npm run integration:smoke`: passed against an ephemeral PostgreSQL 16 service.
@@ -22,10 +22,11 @@ The benchmark is synthetic regression coverage only. It is not evidence of live-
 - `nexus-worker` is connected to this branch and deployed successfully.
 - Cron schedule: every 30 minutes.
 - Uses PostgreSQL, the existing Search API internal endpoint, and a server-side Groq key reference.
-- A post-filtering run processed five meaningful interests, skipped one generic label, planned six interest pairs, judged 17 candidates, accepted zero bridge candidates, saved 21 total records, and finished with no errors.
-- Earlier run also completed without errors; bridge acceptance varies by source evidence. Zero accepted results are not treated as a success signal.
+- Each cycle skips generic labels such as “Новости”, scans five meaningful interests, rotates through six pairs, and uses deterministic two-query expansion.
+- One Groq batch judge call is reserved for candidates found across the whole cycle; completion tokens are capped at 600 to reduce TPM reservations.
+- A recent cycle had four candidates for judging but Groq returned HTTP 429 on its token-per-minute limit. The worker fell back to strict lexical validation. The most recent cycle had no candidates to judge, saved 11 ordinary results, and completed with no errors.
+- Groq success is not yet verified after the token cap change; the next candidate-bearing cycle must confirm it. Do not claim AI-verified bridge quality until that happens.
 - Pair selection rotates across cycles instead of repeatedly scanning only the first six combinations.
-- The worker is a bounded first implementation and still depends on the legacy Search API retrieval quality.
 
 ## Production Search API: do not replace yet
 - The existing production Search API remains on its legacy embedded Bun implementation.
@@ -42,8 +43,8 @@ The benchmark is synthetic regression coverage only. It is not evidence of live-
 - Android Gradle build remains unverified.
 
 ## Next gates
-1. Improve and benchmark bridge quality against a manually labelled Russian/English corpus, including local Nha Trang cases.
-2. Evaluate the legacy Search API sources and replace token-overlap ranking with the imported deterministic and AI-assisted pipeline.
+1. Confirm a candidate-bearing Worker cycle succeeds with Groq under the 600-token completion cap; inspect the exact 429 reset details if it still fails.
+2. Improve and benchmark bridge quality against a manually labelled Russian/English corpus, including local Nha Trang cases.
 3. Prepare an isolated staging environment with a recoverable database and verify the new API against live GDELT and MTProto results.
 4. Compare providers on Precision@5, Recall@K, freshness, location correctness, overlap, errors, p95 latency, and cost per relevant result.
 5. Only then prepare a reviewed production rollout with rollback.
