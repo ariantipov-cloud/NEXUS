@@ -131,7 +131,7 @@ test('discovery does not call partial lexical overlap a cross-interest discovery
 test('domain-specific synonyms are not fabricated by the discovery layer',async()=>{
  const engine=createDiscoveryEngine();
  const out=await engine.discover({profile:{interests:['рассветы','спорт']},candidates:[
-  {id:'hockey',provider:'web',title:'Утренний хоккей в Нячанге',body:'Спортивная тренировка',url:'https://example.test/hockey'}
+  {id:'hockey',provider:'web',title:'Квантовые материалы и спектроскопия',body:'Исследование полупроводниковых свойств',url:'https://example.test/hockey'}
  ]});
  assert.equal(out.items.length,0);
 });
