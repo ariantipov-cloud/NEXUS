@@ -203,8 +203,23 @@ async function run(){
   client.release();await pool.end();
  }
 }
-async function ensureSchema(){
- await pool.query(`CREATE TABLE IF NOT EXISTS nexus_worker_runs(
+export async function ensureSchema(db=pool){
+ // The worker and the Opportunity Intelligence API share this evidence table.
+ // Keep this additive and idempotent so a fresh/legacy worker database can ingest
+ // observations even when the full application migration has not yet been applied.
+ await db.query(`CREATE TABLE IF NOT EXISTS nexus_observations(
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  canonical_url TEXT NOT NULL UNIQUE,
+  source_id TEXT NOT NULL,
+  source_type TEXT NOT NULL,
+  title TEXT NOT NULL DEFAULT '',
+  summary TEXT NOT NULL DEFAULT '',
+  published_at TIMESTAMPTZ,
+  observed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  metadata JSONB NOT NULL DEFAULT '{}'::jsonb
+ )`);
+ await db.query('CREATE INDEX IF NOT EXISTS nexus_observations_published_idx ON nexus_observations(published_at DESC)');
+ await db.query(`CREATE TABLE IF NOT EXISTS nexus_worker_runs(
   id BIGSERIAL PRIMARY KEY,status TEXT NOT NULL,started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   finished_at TIMESTAMPTZ,details JSONB,error TEXT
  )`);
