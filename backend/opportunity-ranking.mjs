@@ -54,7 +54,7 @@ export function rankOpportunity(opportunity,{signals=[],now=Date.now()}={}){
  if(marketScale.score===null)rationale.push('Market scale is unknown; no size estimate was invented.');
  if(contradiction>0)rationale.push('Contradictory evidence reduces the rank.');
  if(barrierPenalty>0)rationale.push('Implementation barriers reduce the rank.');
- return {...opportunity,rankScore:Number(score.toFixed(4)),rankTier:tier,rankConfidence:Number(confidenceCoverage.toFixed(4)),rankBreakdown:{version:'commercial-ranking-v1',score:Number(score.toFixed(4)),components,marketScaleEvidence:marketScale.evidence,marketScaleBasis:marketScale.basis,commercialEvidence,popularityMetricsUsed:false,rationale}};
+ return {...opportunity,dimensions:{...(opportunity.dimensions??{}),rankScore:Number(score.toFixed(4)),rankConfidence:Number(confidenceCoverage.toFixed(4)),rankTier:tier},rankScore:Number(score.toFixed(4)),rankTier:tier,rankConfidence:Number(confidenceCoverage.toFixed(4)),rankBreakdown:{version:'commercial-ranking-v1',score:Number(score.toFixed(4)),components,marketScaleEvidence:marketScale.evidence,marketScaleBasis:marketScale.basis,commercialEvidence,popularityMetricsUsed:false,rationale}};
 }
 export function rankOpportunities(opportunities=[],options={}){
  return opportunities.map(x=>rankOpportunity(x,options)).sort((a,b)=>b.rankScore-a.rankScore||b.confidence-a.confidence||String(a.id).localeCompare(String(b.id)));
