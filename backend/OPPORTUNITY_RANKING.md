@@ -34,5 +34,7 @@ The final rank score, tier, confidence coverage and full component breakdown are
 stored in the opportunity `dimensions` JSON. The commercial thesis, evidence
 assessment and complete explanation trail are stored with the hypothesis. The
 PostgreSQL repository hydrates these fields for `GET /api/v1/opportunities`, and
-orders saved opportunities by rank score with a legacy-score fallback. Existing
-rows remain readable without a schema migration.
+orders saved opportunities by rank score with a legacy-score fallback. The
+`GET /api/v1/opportunities/:id` detail route returns the same tenant-scoped thesis,
+evidence, rank breakdown and explanation trail. Existing rows remain readable
+without a schema migration.
