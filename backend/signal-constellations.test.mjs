@@ -48,3 +48,12 @@ test('does not form a constellation from one generic shared word plus domain and
  ];
  assert.equal(detectSignalConstellations(rows,{now}).length,0);
 });
+
+test('syndicated provider aliases from one publisher do not count as independent sources',()=>{
+ const rows=[
+  {...row('s1','google-news',1,'Rare catalyst demand rises in industrial processing',['materials']),publisherDomain:'publisher.example',url:'https://publisher.example/story/1'},
+  {...row('s2','gdelt',2,'Rare catalyst demand rises for industrial processing',['materials']),publisherDomain:'publisher.example',url:'https://www.publisher.example/story/2'},
+  {...row('s3','bing-news',3,'Industrial processing reports rising demand for rare catalyst',['materials']),publisherDomain:'publisher.example',url:'https://publisher.example/story/3'}
+ ];
+ assert.equal(detectSignalConstellations(rows,{now}).length,0);
+});
