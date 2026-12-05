@@ -1,0 +1,53 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createBraveProvider,createTavilyProvider,createTelegramProvider,searchProviders,normalizeCandidate} from './providers.mjs';
+import {buildQueryPlan,rankCandidates} from './query-planner.mjs';
+
+test('normalizes candidates and strips tracking parameters',()=>{
+ const x=normalizeCandidate('brave',{title:' T ',url:'https://EXAMPLE.com/a?utm_source=x#top',description:'<b>Body</b>'});
+ assert.equal(x.canonicalUrl,'https://example.com/a'); assert.equal(x.body,'Body');
+});
+test('Brave adapter sends key in header and maps results',async()=>{
+ let seen; const provider=createBraveProvider({apiKey:'test-secret',fetchImpl:async(url,init)=>{seen={url,init};return {ok:true,json:async()=>({web:{results:[{title:'Workshop',url:'https://x.test',description:'Clay class'}]}})};}});
+ const rows=await provider.search('pottery class');
+ assert.equal(seen.init.headers['X-Subscription-Token'],'test-secret'); assert.equal(rows[0].provider,'brave'); assert.equal(rows[0].title,'Workshop');
+});
+test('Tavily adapter maps result date and content',async()=>{
+ let seen; const p=createTavilyProvider({apiKey:'x',fetchImpl:async(url,init)=>{seen={url,init};return {ok:true,json:async()=>({results:[{title:'A',url:'https://a.test',content:'B',published_date:'2026-12-01'}]})};}});
+ const rows=await p.search('q'); assert.equal(seen.init.headers.Authorization,'Bearer x'); assert.equal(JSON.parse(seen.init.body).api_key,undefined); assert.equal(rows[0].publishedAt,'2026-12-01');
+});
+test('Telegram adapter uses injected MTProto integration',async()=>{
+ const p=createTelegramProvider(async q=>[{messageUrl:'https://t.me/c/1/2',text:`post ${q}`}]); const rows=await p.search('hello');
+ assert.equal(rows[0].provider,'telegram'); assert.match(rows[0].url,/t\.me/);
+});
+test('Telegram-only query never calls web providers',async()=>{
+ let webCalls=0,tgCalls=0; const plan=buildQueryPlan('посты Telegram о велоклубе в Нячанге');
+ const providers=[{name:'brave',search:async()=>{webCalls++;return[];}},{name:'telegram',search:async()=>{tgCalls++;return[];}}];
+ await searchProviders({plan,providers}); assert.equal(webCalls,0); assert.equal(tgCalls,plan.execution.length);
+});
+test('provider failure is isolated and reported',async()=>{
+ const plan=buildQueryPlan('family pottery workshop');
+ const out=await searchProviders({plan,providers:[{name:'broken',search:async()=>{throw Error('down');}},{name:'ok',search:async()=>[{title:'x',url:'https://x.test'}]}]});
+ assert.equal(out.results.length,1); assert.ok(out.providerRuns.some(x=>x.error?.message==='down'));
+});
+test('deduplicates same canonical URL across providers',async()=>{
+ const plan=buildQueryPlan('family pottery workshop');
+ const out=await searchProviders({plan,providers:[{name:'a',search:async()=>[{title:'x',url:'https://x.test?utm_source=one'}]},{name:'b',search:async()=>[{title:'x',url:'https://x.test?utm_source=two'}]}]});
+ assert.equal(out.results.length,1);
+});
+test('rank stage still filters normalized provider results',()=>{
+ const plan=buildQueryPlan('family pottery workshop Nha Trang');
+ const ranked=rankCandidates(plan,[normalizeCandidate('brave',{title:'Family pottery workshop Nha Trang',url:'https://x.test',description:'Clay class'})]);
+ assert.equal(ranked.length,1);
+});
+test('provider orchestration forwards temporal, category, location and language constraints',async()=>{
+ let received=[]; const plan=buildQueryPlan('мастер-класс керамика Нячанг на этой неделе');
+ const providers=[{name:'brave',search:async(q,options)=>{received.push(options);return[];}},{name:'tavily',search:async(q,options)=>{received.push(options);return[];}}];
+ await searchProviders({plan,providers}); assert.equal(received.length,plan.execution.length*2);
+ assert.ok(received.every(x=>x.days===7)); assert.ok(received.every(x=>x.freshness==='pw')); assert.ok(received.every(x=>x.category==='local_events')); assert.ok(received.every(x=>x.locations.includes('nha_trang'))); assert.ok(received.every(x=>x.language==='ru'));
+});
+test('provider orchestration does not invent a freshness window',async()=>{
+ let received; const plan=buildQueryPlan('что такое распределённая система');
+ await searchProviders({plan,providers:[{name:'tavily',search:async(q,options)=>{received=options;return[];}}]});
+ assert.equal(received.days,null); assert.equal(received.freshness,null);
+});
