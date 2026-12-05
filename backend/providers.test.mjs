@@ -71,3 +71,5 @@ test('required location remains a hard ranking signal',()=>{
  assert.equal(good.accepted,true);
  assert.equal(bad.reason,'required_location_missing');
 });
+
+test('Tavily demo adapter is limited to one query per search request',async()=>{let calls=0;const p=createTavilyProvider({apiKey:'x',fetchImpl:async()=>{calls++;return{ok:true,json:async()=>({results:[]})};}});const plan=buildQueryPlan('cycling club events Nha Trang',{semanticVariants:['cycling club events Nha Trang community','cycling club events Nha Trang meetup']});await searchProviders({plan,providers:[p]});assert.equal(p.maxQueriesPerRun,1);assert.equal(calls,1);});
