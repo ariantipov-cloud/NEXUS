@@ -1,4 +1,4 @@
-const tokens=s=>(String(s??'').normalize('NFKC').toLocaleLowerCase().match(/[\\p{L}\\p{N}]{2,}/gu)??[]);
+const tokens=s=>(String(s??'').normalize('NFKC').toLocaleLowerCase().match(/[\p{L}\p{N}]{2,}/gu)??[]);
 const uniq=a=>[...new Set(a)],norm=s=>String(s??'').normalize('NFKC').toLocaleLowerCase().trim();
 function candidateText(c){return [c.title,c.body,c.summary,c.category,c.location].filter(Boolean).join(' ');}
 function termHits(text,terms){
