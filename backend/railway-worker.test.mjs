@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {overlap,canonicalUrl,isMeaningfulInterest} from './railway-worker.mjs';
+import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates} from './railway-worker.mjs';
 
 test('overlap requires evidence from the actual interest terms',()=>{
  assert.equal(overlap('photography','Photography workshop for beginners').coverage,1);
@@ -18,4 +18,33 @@ test('generic news labels are not treated as search interests',()=>{
  assert.equal(isMeaningfulInterest('news updates'),false);
  assert.equal(isMeaningfulInterest('велосипеды'),true);
  assert.equal(isMeaningfulInterest('походы и горы'),true);
+});
+
+test('cross-interest candidate selection reuses both interest result pools',()=>{
+ const left=[
+  {title:'Mountain sunrise trek',url:'https://example.test/trek?utm_source=a',relevance:0.9},
+  {title:'Sunrise photography',url:'https://example.test/photo',relevance:0.8},
+  {title:'Duplicate listing',url:'https://example.test/shared',relevance:0.7}
+ ];
+ const right=[
+  {title:'Cycling through mountain trails',url:'https://example.test/cycle',relevance:0.95},
+  {title:'Shared event listing',url:'https://example.test/shared',relevance:0.85},
+  {title:'Second cycling event',url:'https://example.test/cycle-2',relevance:0.75}
+ ];
+ const selected=selectPairCandidates(left,right,2);
+ assert.equal(selected.length,4);
+ assert.deepEqual(selected.map(x=>x.url),[
+  'https://example.test/trek',
+  'https://example.test/photo',
+  'https://example.test/cycle',
+  'https://example.test/shared'
+ ]);
+});
+test('cross-interest candidate selection rejects invalid URLs and keeps per-side limits',()=>{
+ const selected=selectPairCandidates(
+  [{title:'A',url:'invalid'},{title:'B',url:'https://a.test/1'},{title:'C',url:'https://a.test/2'}],
+  [{title:'D',url:'https://b.test/1'},{title:'E',url:'https://b.test/2'}],
+  1
+ );
+ assert.deepEqual(selected.map(x=>x.url),['https://a.test/1','https://b.test/1']);
 });
