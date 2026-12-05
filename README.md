@@ -18,7 +18,7 @@ NEXUS is a personal opportunity-discovery system. It learns a user's explicitly 
 ## Current verified baseline
 - Private GitHub repository with verified push access.
 - Search core modules and regression tests have been committed.
-- Local consolidated workspace: 122 automated tests passed.
+- Historical consolidated local workspace: 122 automated tests passed before the latest repository-only additions; current GitHub CI is the authoritative check for committed code.
 - Synthetic benchmark: 4 regression fixtures, 1.0 precision / 1.0 recall on those fixtures only. This is **not** a live-web quality metric.
 - Provider adapters for Brave, Tavily, and Telegram exist in the workspace; live credentials, live responses, and production wiring remain unverified.
 

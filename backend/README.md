@@ -14,7 +14,7 @@ npm run benchmark
 ```
 
 ## Current verification
-- 122 automated tests passed in the consolidated local workspace.
+- A prior consolidated local workspace run passed 122 tests; this number is not a claim about the current GitHub branch test count.
 - The benchmark uses four synthetic fixtures only; it is not a live-web relevance score.
 - Provider adapters are unit-tested with mocked fetch responses. Live credentials and live provider responses have not been verified.
 

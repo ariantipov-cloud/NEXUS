@@ -7,7 +7,7 @@ The first demonstrable MVP must work on a free-first baseline. Paid search, adva
 - Private repository: `ariantipov-cloud/NEXUS`.
 - Active work branch: `engineering/verified-baseline`.
 - Core architecture and provider contract updated to formalize free baseline plus optional paid boosters.
-- GitHub Actions workflow checks backend syntax/tests/benchmark and attempts an Android debug build.
+- GitHub Actions workflow checks backend syntax, regression tests, and the synthetic benchmark. Android build is not part of the current workflow.
 
 ## Verified local workspace (Node.js 22)
 - `npm test`: 122 passed, 0 failed.
@@ -20,8 +20,7 @@ The first demonstrable MVP must work on a free-first baseline. Paid search, adva
 - PostgreSQL repositories, rate limiter, server composition, and additive SQL migrations.
 - CI workflow and updated architecture/provider contracts.
 
-## Verification limits
-- GitHub Actions passed after the backend API/auth/database modules and migrations were added. The later Android CI job and per-file syntax-check refinement have not yet been observed to pass.
+## Latest repository verification\n- Commit `d592e18`: backend syntax, regression tests, and synthetic benchmark passed in GitHub Actions (run 48).\n- Commit `a1fe79a`: adds canonical observation/entity/relationship normalizers and tests; CI is running/awaiting confirmation.\n- Budget settlement now records actual vendor charges even when they exceed the estimate and flags the reservation as over-budget. Migration `006_provider_budget_overrun_flag.sql` adds the flag for existing ledgers.\n\n## Verification limits\n- GitHub Actions passed after the backend API/auth/database modules and migrations were added. The later Android CI job and per-file syntax-check refinement have not yet been observed to pass.
 - GitHub currently contains a partial import of the consolidated workspace; full original worker, persistence, Android source, and tests still need exact reconciliation rather than reconstruction from memory.
 - Android Gradle build/device behavior is not yet verified.
 - SQL migrations have not been applied to any database. Migration 002 references existing demo tables and is not a general clean-install migration.
