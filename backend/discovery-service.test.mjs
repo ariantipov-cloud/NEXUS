@@ -177,6 +177,6 @@ test('discovery service retrieves one opportunity within the authenticated tenan
  assert.equal(scope.id,'opp_123456');
  assert.equal(result.rankScore,.81);
  await assert.rejects(()=>service.getOpportunity('','opp_123456'),/Authenticated userId/);
- const isolated=createDiscoveryService({profiles:{},intentions:{},observations:{},matches:{},feedback:{},opportunities:{getForUser:async(userId,id)=>userId==='tenant-a'?item:null;}});
+ const isolated=createDiscoveryService({profiles:{},intentions:{},observations:{},matches:{},feedback:{},opportunities:{getForUser:async(userId,id)=>userId==='tenant-a'?item:null}}});
  assert.equal(await isolated.getOpportunity('tenant-b','opp_123456'),null);
 });
