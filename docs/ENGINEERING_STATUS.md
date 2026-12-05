@@ -48,3 +48,13 @@ The benchmark is synthetic regression coverage only. It is not evidence of live-
 3. Prepare an isolated staging environment with a recoverable database and verify the new API against live GDELT and MTProto results.
 4. Compare providers on Precision@5, Recall@K, freshness, location correctness, overlap, errors, p95 latency, and cost per relevant result.
 5. Only then prepare a reviewed production rollout with rollback.
+
+
+## Unified discovery engine — implementation in progress
+- Added `backend/discovery-engine.mjs`: a deterministic evidence-first composition engine above retrieval.
+- It normalizes flat provider candidates and canonical observation records, applies hard user exclusions, matches active intentions and multiple interests, detects cross-interest synergy, deduplicates canonical URLs/content while retaining alternate-source provenance, clusters related observations, computes a transparent score vector, explains each score with evidence, and sorts a bounded feed.
+- Extension contracts allow future entity extractors/enrichers and scoring dimensions without rewriting the core. Adapter failures are isolated and reported.
+- `discovery-service.mjs` now delegates personalized feed generation to the engine and persists the selected candidate match.
+- Added focused engine and service integration tests. A previously existing Unicode tokenization defect in the free intelligence baseline was corrected: the regular expression had escaped Unicode property classes twice, causing Russian/English profile-overlap tokenization to fail.
+- CI is being used as the authoritative runtime check. Do not treat the engine as production-ready until the complete branch test suite passes and labelled live relevance evaluation is completed.
+- This is development-branch code only. No Railway production API or database migrations were changed.
