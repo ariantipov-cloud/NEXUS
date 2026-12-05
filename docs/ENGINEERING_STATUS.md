@@ -9,7 +9,7 @@
 
 ## Automated verification
 Latest completed GitHub Actions run:
-- `npm test`: 121 passed, 0 failed.
+- `npm test`: 123 passed, 0 failed.
 - `npm run check`: passed for all backend .mjs files.
 - `npm run benchmark`: passed.
 - `npm run integration:smoke`: passed against an ephemeral PostgreSQL 16 service.
@@ -24,9 +24,9 @@ The benchmark is synthetic regression coverage only. It is not evidence of live-
 - Uses PostgreSQL, the existing Search API internal endpoint, and a server-side Groq key reference.
 - Each cycle skips generic labels such as “Новости”, scans five meaningful interests, rotates through six pairs, and uses deterministic two-query expansion.
 - One Groq batch judge call is reserved for candidates found across the whole cycle; completion tokens are capped at 600 to reduce TPM reservations.
-- A recent cycle had four candidates for judging but Groq returned HTTP 429 on its token-per-minute limit. The worker fell back to strict lexical validation. The most recent cycle had no candidates to judge, saved 11 ordinary results, and completed with no errors.
+- Combined searches against the legacy API returned zero results. The Worker now reuses results from the two individual interest searches to build candidate pools. The first diagnostic cycle produced 15 candidates across six pairs; the next, with a two-candidate-per-pair cap, produced 10 candidates. Groq still returned HTTP 429, so no AI-verified discoveries were accepted. The worker safely fell back to strict lexical validation and saved 11 ordinary results with no errors. The request was reduced to 300 completion tokens and shorter source snippets; full rate-limit reset metadata is being captured for the next cycle.
 - Groq success is not yet verified after the token cap change; the next candidate-bearing cycle must confirm it. Do not claim AI-verified bridge quality until that happens.
-- Pair selection rotates across cycles instead of repeatedly scanning only the first six combinations.
+- Pair selection rotates across cycles instead of repeatedly scanning only the first six combinations. Cross-interest candidates are now selected from cached individual-interest results, avoiding empty combined-keyword searches and reducing each cycle from 17 HTTP searches to five.
 
 ## Production Search API: do not replace yet
 - The existing production Search API remains on its legacy embedded Bun implementation.
