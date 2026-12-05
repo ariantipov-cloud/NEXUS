@@ -10,7 +10,7 @@ const asText=value=>{
  if(value&&typeof value==='object')return String(value.title??value.name??value.label??value.value??'');
  return '';
 };
-const words=value=>(String(value??'').toLowerCase().match(/[\\p{L}\\p{N}]+/gu)??[]).filter(x=>x.length>2&&!STOP.has(x));
+const words=value=>(String(value??'').toLowerCase().match(/[\p{L}\p{N}]+/gu)??[]).filter(x=>x.length>2&&!STOP.has(x));
 const overlap=(a,b)=>{const set=new Set(b);return a.filter(x=>set.has(x)).length;};
 const activeIntentionTerms=profile=>{
  const intentions=[...(Array.isArray(profile.activeIntentions)?profile.activeIntentions:[]),...(Array.isArray(profile.intentions)?profile.intentions:[])];
