@@ -187,3 +187,7 @@ test('worker skips extraction without consuming a budget when the budget is exha
  assert.equal(result.status,'budget_exhausted');
  assert.equal(called,false);
 });
+
+test('worker does not treat two unrelated statements as a cross-interest bridge',()=>{
+ assert.equal(hasCrossInterestEvidence('photography','cycling',[{url:'https://example.test/split',title:'Photography exhibition. Cycling event schedule.'}]),false);
+});
