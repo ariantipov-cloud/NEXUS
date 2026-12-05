@@ -57,10 +57,10 @@ test('pair candidate selection marks dedicated retrieval separately from single-
  assert.equal(selected.find(x=>x.url==='https://a.test/1').queryOrigin,'single_interest');
 });
 
-test('worker overlap matches Russian inflections after deterministic normalization',()=>{
- assert.equal(overlap('велосипеды экскурсии','велосипедными экскурсиями на рассвете').coverage,1);
+test('worker overlap matches Russian inflections without topic aliases',()=>{
+ assert.equal(overlap('велосипеды рассветы','велосипедными рассветами').coverage,1);
 });
-test('core observation ingest stores normalized public evidence and inferred domains',async()=>{
+test('core observation ingest stores normalized evidence without guessing fixed domains',async()=>{
  let captured=null;
  const client={query:async(sql,params)=>{captured={sql,params};return{rows:[{id:'observation-uuid'}]};}};
  const id=await saveCoreObservation(client,{url:'https://www.example.test/hotel?utm_source=x',title:'Small hotels need multilingual guest support automation',snippet:'New API enables lower-cost support',provider:'test-provider',publishedAt:'20261205120000'});
@@ -68,16 +68,15 @@ test('core observation ingest stores normalized public evidence and inferred dom
  assert.match(captured.sql,/INSERT INTO nexus_observations/);
  assert.equal(captured.params[0],'https://example.test/hotel');
  const metadata=JSON.parse(captured.params[6]);
- assert.ok(metadata.domains.includes('tourism'));
- assert.ok(metadata.domains.includes('software'));
+ assert.deepEqual(metadata.domains,[]);
+ assert.equal(metadata.semanticExtraction,'pending');
  assert.equal(metadata.publisherDomain,'example.test');
  assert.equal(captured.params[5],'2026-12-05T12:00:00.000Z');
 });
 
-test('deterministic bridge expansion uses one concise semantic query per known pair',()=>{
- assert.equal(buildBridgeExpansionQuery('Велосипеды','Горы Нячанг'),'горный веломаршрут Нячанг');
- assert.equal(buildBridgeExpansionQuery('Велосипеды','Экскурсии'),'велотур');
- assert.equal(buildBridgeExpansionQuery('Рассветы','Экскурсии'),'рассветная экскурсия');
+test('bridge expansion remains domain-neutral and does not inject a topic template',()=>{
+ assert.equal(buildBridgeExpansionQuery('Велосипеды','Горы Нячанг'),'Велосипеды Горы Нячанг');
+ assert.equal(buildBridgeExpansionQuery('Квантовые батареи','Музыкальные фестивали'),'Квантовые батареи Музыкальные фестивали');
  assert.equal(buildBridgeExpansionQuery('Горы Нячанг','Устюжна'),'Горы Нячанг Устюжна');
 });
 test('expanded cross-interest retrieval is skipped only when one result directly covers both interests',()=>{
@@ -95,11 +94,9 @@ test('expanded cross-interest retrieval is skipped only when one result directly
  ]),false);
 });
 
-test('semantic bridge queries stay concise and do not force every synonym into one query',()=>{
- assert.equal(buildBridgeExpansionQuery('Велосипеды','Горы Нячанг'),'горный веломаршрут Нячанг');
- assert.equal(buildBridgeExpansionQuery('Велосипеды','Экскурсии'),'велотур');
- assert.equal(buildBridgeExpansionQuery('Рассветы','Экскурсии'),'рассветная экскурсия');
- assert.equal(buildBridgeExpansionQuery('Горы Нячанг','Устюжна'),'Горы Нячанг Устюжна');
+test('bridge query expansion preserves arbitrary user vocabulary',()=>{
+ assert.equal(buildBridgeExpansionQuery('Генная терапия','Независимая музыка'),'Генная терапия Независимая музыка');
+ assert.equal(buildBridgeExpansionQuery('Промышленная робототехника','Городская логистика'),'Промышленная робототехника Городская логистика');
 });
 
 test('accepted bridge diagnostics retain pair, title, source and decision evidence',()=>{
@@ -117,7 +114,7 @@ test('pair candidate selection promotes a cross-interest result over higher-rank
   [
    {title:'Generic travel news',url:'https://example.test/noise-1',relevance:1},
    {title:'More generic travel news',url:'https://example.test/noise-2',relevance:.99},
-   {title:'Горный веломаршрут Нячанг',url:'https://example.test/cross',relevance:.2}
+   {title:'Велосипеды в горах Нячанг',url:'https://example.test/cross',relevance:.2}
   ],
   'Велосипеды','Горы Нячанг'
  );
