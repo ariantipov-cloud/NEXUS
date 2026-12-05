@@ -11,7 +11,8 @@ function scoreGroup(text,interest){
  const parts=uniq(tokens(interest));
  const hits=termHits(text,[interest]);
  const coverage=hits.length/Math.max(1,parts.length);
- return {interest,matchedTerms:hits,matched:coverage>=0.5,coverage};
+ const minimumCoverage=parts.length<=1?1:Math.max(2,Math.ceil(parts.length*0.5))/parts.length;
+ return {interest,matchedTerms:hits,matched:coverage>=minimumCoverage,coverage};
 }
 export function matchCandidate(candidate,profile={},intentions=[]){
  const text=candidateText(candidate),blocked=(profile.exclusions??[]).filter(x=>hasAny(text,[x]));
