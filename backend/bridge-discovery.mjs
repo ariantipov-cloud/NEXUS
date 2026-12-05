@@ -20,7 +20,7 @@ export function createBridgeDiscovery({apiKey='',model='openai/gpt-oss-20b',fetc
     body:JSON.stringify({model,temperature:0.1,response_format:{type:'json_object'},messages}),
     signal:controller.signal
    });
-   if(!response.ok)throw new Error('groq_http_'+response.status);
+   if(!response.ok){const detail=await response.text();const meta=['retry-after','x-ratelimit-limit-requests','x-ratelimit-remaining-requests','x-ratelimit-limit-tokens','x-ratelimit-remaining-tokens','x-ratelimit-reset-requests','x-ratelimit-reset-tokens'].map(key=>{const value=response.headers?.get?.(key);return value?key+'='+value:null;}).filter(Boolean).join(' ');throw new Error('groq_http_'+response.status+' '+detail.replace(/\\s+/g,' ').slice(0,240)+' '+meta);}
    const data=await response.json(),content=data.choices?.[0]?.message?.content;
    if(typeof content!=='string')throw new Error('groq_empty_content');
    return JSON.parse(content.replace(/^\x60\x60\x60(?:json)?\s*/i,'').replace(/\s*\x60\x60\x60$/,''));
