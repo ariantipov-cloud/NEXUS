@@ -40,3 +40,11 @@ test('extractor usage metadata survives validation for budget settlement',async(
  assert.deepEqual(graph.usage,{prompt_tokens:120,completion_tokens:45});
  assert.equal(graph.responseId,'response-1');
 });
+
+test('unverified model-supplied aliases are never promoted into canonical graph entities',()=>{
+ const graph=validateKnowledgeExtraction([observation],{
+  entities:[{type:'company',name:'Acme',aliases:['Acme Corporation','Completely Different Entity'],observationId:observation.id,quote:'Acme partners with Beta Systems'}],
+  relationships:[]
+ });
+ assert.deepEqual(graph.entities[0].aliases,[]);
+});
