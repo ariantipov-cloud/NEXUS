@@ -2,6 +2,7 @@ import pg from 'pg';
 
 const {Pool}=pg;
 const DATABASE_URL=process.env.DATABASE_URL;
+if(import.meta.url===`file://${process.argv[1]}`&&!DATABASE_URL){console.error('NEXUS_WORKER missing DATABASE_URL');process.exit(1);}
 const API_URL=(process.env.NEXUS_SEARCH_API_URL??'').replace(/\/$/,'');
 const INTERNAL_TOKEN=process.env.NEXUS_INTERNAL_TOKEN;
 const ENABLED=process.env.NEXUS_WORKER_ENABLED==='true';
