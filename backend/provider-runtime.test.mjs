@@ -19,3 +19,14 @@ test('metered knowledge extraction reserves and settles its budget before persis
 
 test('does not release a paid search reservation when settlement fails after vendor success',async()=>{let calls=0,releases=0;const paid={search:async()=>{calls++;return[];}},budgetStore={reserve:async()=>({id:'r'}),settle:async()=>{throw Error('ledger unavailable');},release:async()=>{releases++;}};const runtime=createProviderRuntime({controlPlane:control({mode:'hybrid',search:[{id:'brave',costClass:'paid',adapter:paid}]}),budgetStore,searchCostUnits:{brave:10}});await runtime.discover({query:'cycling club'});assert.equal(calls,1);assert.equal(releases,0);});
 test('does not release a knowledge extraction reservation after successful extraction if settlement fails',async()=>{let calls=0,releases=0,saved;const source={name:'fixture',costClass:'free',search:async()=>[{title:'Acme partners with Beta Systems',url:'https://example.org/ab'}]},extractor={costClass:'paid',extract:async()=>{calls++;return{entities:[],relationships:[]};}},budgetStore={reserve:async()=>({id:'r'}),settle:async()=>{throw Error('ledger unavailable');},release:async()=>{releases++;}},knowledgeStore={persistGraph:async(u,g)=>(saved=g,{observations:g.observations.length,entities:0,relationships:0})};const runtime=createProviderRuntime({controlPlane:control(),freeProviders:[source],knowledgeStore,knowledgeExtractor:extractor,knowledgeExtractionCostUnits:10,budgetStore});const result=await runtime.discover({query:'Acme partners with Beta Systems'});assert.equal(calls,1);assert.equal(releases,0);assert.equal(saved.observations.length,1);assert.equal(result.diagnostics.knowledgePersistence.extractionStatus,'rejected');});
+
+test('internal bounded search can skip tenant knowledge persistence',async()=>{
+ let persisted=0;
+ const runtime=createProviderRuntime({
+  controlPlane:control(),
+  freeProviders:[{name:'gdelt',costClass:'free',search:async()=>[{title:'Cycling club community event',body:'Group rides',url:'https://example.test/cycling'}]}],
+  knowledgeStore:{persistGraph:async()=>{persisted++;return{saved:1};}}
+ });
+ await runtime.discover({query:'cycling club',persistKnowledge:false});
+ assert.equal(persisted,0);
+});
