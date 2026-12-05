@@ -86,3 +86,12 @@ test('opportunity fingerprints survive new observation IDs for the same semantic
  const a=first.find(x=>x.kind==='market_gap'),b=second.find(x=>x.kind==='market_gap');
  assert.equal(a.candidateKey,b.candidateKey);
 });
+
+test('opportunity validation counts publisher domains rather than provider aliases as independent sources',()=>{
+ const left={...demand,id:'demand-syndicated',provider:'google-news',publisherDomain:'publisher.example'};
+ const right={...supply,id:'supply-syndicated',provider:'gdelt',url:'https://www.publisher.example/story/2'};
+ const candidate={kind:'market_gap',subtype:'cost_gap',signalIds:[left.id,right.id],domains:['tourism','software'],demandTypes:['unmet_need'],supplyTypes:['technology'],compatibility:.8,structured:true,evidence:[]};
+ const result=validateOpportunity(candidate,{signals:[left,right],now});
+ assert.equal(result.dimensions.independentSourceCount,1);
+ assert.equal(result.validated,false);
+});
