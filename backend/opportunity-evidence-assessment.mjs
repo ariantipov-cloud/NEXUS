@@ -23,7 +23,7 @@ export function assessOpportunityEvidence(candidate,signals=[]){
   const feasibilityProof=directFeasibility(row)||(row.supplySignals??[]).length>0;
   const barriers=unique([...(Array.isArray(row.barriers)?row.barriers:[]),...(Array.isArray(row.risks)?row.risks:[]),...(Array.isArray(row.constraints)?row.constraints:[]),...(BARRIERS.test(content)?[content.slice(0,240)]:[])]);
   const direct=demandProof||feasibilityProof;
-  const strength=polarity==='neutral'?.15:clamp((direct?.95:.55)+(row.sourceQuality?clamp(row.sourceQuality)*.05:0));
+  const strength=polarity==='neutral'?.15:clamp((explicit?.95:direct?.95:.55)+(row.sourceQuality?clamp(row.sourceQuality)*.05:0));
   return {id:String(row.id),source:sourceOf(row),polarity,strength:Number(strength.toFixed(3)),directEvidence:direct,demandProof,feasibilityProof,barriers,reason:explicit??(negative?'negative_language':direct?'structured_business_evidence':positive?'positive_language':'no_clear_polarity'),url:row.url??row.canonicalUrl??null,publishedAt:row.publishedAt??row.published_at??null};
  });
  const supporting=items.filter(x=>x.polarity==='supporting'),contradicting=items.filter(x=>x.polarity==='contradicting'),neutral=items.filter(x=>x.polarity==='neutral');
