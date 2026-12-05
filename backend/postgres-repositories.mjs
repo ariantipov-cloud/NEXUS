@@ -44,7 +44,7 @@ export function createPostgresRepositories(db){
    return {...saved,evidenceLinkCount:linkedEvidence};
   },
   async getForUser(userId,id){return opportunityFrom(one(await db.query('SELECT * FROM nexus_opportunities WHERE user_id=$1 AND id=$2',[userId,id])));},
-  async listForUser(userId,{limit=20,status=null}={}){const r=await db.query('SELECT * FROM nexus_opportunities WHERE user_id=$1 AND ($2::text IS NULL OR status=$2) ORDER BY COALESCE((dimensions->>'rankScore')::numeric,score) DESC,last_seen DESC LIMIT $3',[userId,status,Math.max(1,Math.min(100,limit))]);return r.rows.map(opportunityFrom);},
+  async listForUser(userId,{limit=20,status=null}={}){const r=await db.query("SELECT * FROM nexus_opportunities WHERE user_id=$1 AND ($2::text IS NULL OR status=$2) ORDER BY COALESCE((dimensions->>'rankScore')::numeric,score) DESC,last_seen DESC LIMIT $3",[userId,status,Math.max(1,Math.min(100,limit))]);return r.rows.map(opportunityFrom);},
   async recordFeedback(userId,opportunityId,event){return one(await db.query(`INSERT INTO nexus_opportunity_feedback(user_id,opportunity_id,feedback_type,features,note)
    SELECT $1,o.id,$3,$4::jsonb,$5 FROM nexus_opportunities o WHERE o.user_id=$1 AND o.id=$2
    RETURNING id,user_id,opportunity_id,feedback_type AS type,features,note,created_at`,[userId,opportunityId,event.type,JSON.stringify(event.features??[]),event.note??'']));},
