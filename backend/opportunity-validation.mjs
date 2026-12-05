@@ -1,0 +1,60 @@
+const clamp=(n,a=0,b=1)=>Math.max(a,Math.min(b,Number.isFinite(n)?n:a));
+const unique=v=>[...new Set(v.filter(Boolean))];
+const date=v=>{const n=typeof v==='number'?(v<1e12?v*1000:v):Date.parse(v??'');return Number.isFinite(n)?n:null;};
+const NEGATIVE=/\b(failed|shut down|closed|cancelled|no demand|unprofitable|discontinued|опроверг|закрыл|закрыт|отмен|не востреб|убыт|провал|нет спроса)\b/iu;
+const POSITIVE=/\b(growth|demand|shortage|waitlist|revenue|funding|launch|adoption|need|спрос|рост|дефицит|выручк|инвестиц|запуск|внедрен|нужд)\b/iu;
+function makeHypothesis(candidate,signals){
+ const demand=(candidate.demandTypes??[]).join(', ')|| (candidate.hasDemand?'observed demand signal':'demand not yet established');
+ const supply=(candidate.supplyTypes??[]).join(', ')|| (candidate.hasSupply?'available capability signal':'supply not yet established');
+ const domains=(candidate.domains??[]).join(' × ')||'multiple domains';
+ return {statement:'Potential opportunity at the intersection of '+domains+'.',problem:'Evidence suggests '+demand+'.',potentialSolution:'Existing capabilities may provide '+supply+'.',whyNow:'The supporting observations are contemporaneous or changing; timing requires validation.',targetAudience:'Not yet established from available evidence.',assumptions:['The observed need is representative of a reachable audience.','The identified capability can be adapted at acceptable cost.','No incumbent solution already closes the gap.'],counterHypotheses:['The signals may be unrelated or coincidental.','The need may be too small or unwilling to pay.','An existing solution may already satisfy the need.'],evidenceSignalIds:candidate.signalIds??[],sourceSignals:signals.map(x=>({id:x.id,title:x.title??null,source:x.source??x.provider??'unknown',url:x.url??null}))};
+}
+export function validateOpportunity(candidate,{signals=[],now=Date.now()}={}){
+ const byId=new Map(signals.map(x=>[String(x.id),x])),rows=(candidate.signalIds??[]).map(id=>byId.get(String(id))).filter(Boolean);
+ const sources=unique(rows.map(x=>String(x.source??x.provider??x.sourceType??'unknown').toLowerCase()).filter(x=>x!=='unknown'));
+ const evidenceIds=unique((candidate.evidence??[]).map(x=>x.id).concat(rows.map(x=>x.id)));
+ const positive=rows.filter(x=>POSITIVE.test([x.title,x.summary,x.body,x.description].join(' '))).length;
+ const negative=rows.filter(x=>NEGATIVE.test([x.title,x.summary,x.body,x.description].join(' '))).length;
+ const newest=Math.max(0,...rows.map(x=>date(x.publishedAt??x.published_at??x.observedAt)??0));
+ const freshness=newest?clamp(Math.exp(-Math.max(0,now-newest)/(45*86400000))):.25;
+ const demandEvidence=clamp((candidate.demandTypes?.length??0)*.18+(candidate.structured?.35:0)+(candidate.hasDemand?.25:0)+(positive/Math.max(1,rows.length))*.25);
+ const supplyEvidence=clamp((candidate.supplyTypes?.length??0)*.18+(candidate.structured?.35:0)+(candidate.hasSupply?.25:0));
+ const sourceSupport=clamp(sources.length/3),evidenceCoverage=clamp((evidenceIds.length/3)*.55+sourceSupport*.45);
+ const contradiction=clamp(negative/Math.max(1,rows.length));
+ const demand=clamp(.45*demandEvidence+.35*sourceSupport+.2*(candidate.signalIds?.length>=2?1:0));
+ const gap=clamp(.45*(candidate.kind==='market_gap'?1:.55)+.3*(candidate.subtype==='access_gap'||candidate.subtype==='capability_gap'?.85:.55)+.25*(candidate.compatibility??.4));
+ const feasibility=clamp(.55*supplyEvidence+.25*(candidate.compatibility??.4)+.2*(candidate.graphConnections?.length?1:0));
+ const crossDomain=clamp(Math.max(0,(candidate.domains?.length??0)-1)/3);
+ const monetization=clamp(.5*demand+.25*gap+.25*(candidate.kind==='market_gap'?.65:.35));
+ const evidence=clamp(.45*evidenceCoverage+.3*sourceSupport+.25*(candidate.structured?1:0));
+ const risk=clamp(.4*contradiction+.3*(1-sourceSupport)+.2*(1-supplyEvidence)+.1*(1-freshness));
+ const dimensions={demand,gap,feasibility,timing:freshness,crossDomain,monetization,evidence,contradiction,risk,evidenceCoverage,independentSourceCount:sources.length,signalCount:rows.length};
+ const score=clamp(.20*demand+.15*gap+.15*feasibility+.15*freshness+.10*crossDomain+.10*monetization+.15*evidence-.12*risk-.12*contradiction);
+ const confidence=clamp(.45*evidence+.25*sourceSupport+.2*(rows.length>=2?1:0)+.1*(candidate.structured?1:0));
+ const invalidated=contradiction>=.75&&rows.length>=2;
+ const validated=confidence>=.62&&risk<.48&&rows.length>=2&&sources.length>=2&&demand>=.35&&feasibility>=.3;
+ const actionable=validated&&score>=.58&&evidenceCoverage>=.55;
+ const status=invalidated?'invalidated':actionable?'actionable':validated?'validated':score>=.42?'emerging':'detected';
+ const actions=[];
+ if(!demandEvidence)actions.push('Collect direct evidence of repeated customer demand.');
+ if(sources.length<2)actions.push('Find an independent source confirming the same need or capability.');
+ if(!supplyEvidence)actions.push('Identify a concrete provider, technology, or resource that can satisfy the need.');
+ if(candidate.kind==='cross_domain')actions.push('Interview participants from both domains to test whether the connection is operationally useful.');
+ if(!rows.some(x=>x.pricing||x.willingnessToPay||x.revenue))actions.push('Test willingness to pay before estimating market size.');
+ if(!actions.length)actions.push('Run a small pilot with a clearly defined target audience and success metric.');
+ const hypothesis=makeHypothesis(candidate,rows);
+ return {...candidate,title:domainsTitle(candidate.domains),hypothesis,dimensions,score:Number(score.toFixed(4)),confidence:Number(confidence.toFixed(4)),risk:Number(risk.toFixed(4)),status,validated,actionable,validation:{independentSources:sources,positiveEvidenceCount:positive,contradictoryEvidenceCount:negative,limitations:['Heuristic evidence scoring; not proof of demand, causality, market size, or profitability.','Source independence is approximated from provider identity and may overcount related publishers.']},nextActions:actions,evidence:rows.map(x=>({id:x.id,title:x.title??null,source:x.source??x.provider??x.sourceType??'unknown',url:x.url??null,publishedAt:x.publishedAt??x.published_at??null}))};
+}
+function domainsTitle(domains=[]){return domains.length?domains.slice(0,3).join(' × ')+' opportunity':'Emerging opportunity hypothesis';}
+export function learnOpportunityPreferences(events=[],{priorStrength=10,maxEvents=500}={}){
+ const weights={useful:1,save:1.2,validated:1.5,actionable:1.7,not_relevant:-1,already_seen:-.5,dismiss:-.7,invalidated:-1.5};
+ const totals=new Map();for(const event of events.slice(0,maxEvents)){const value=weights[event.type];if(!value)continue;const features=event.features??event.explanation??[];for(const feature of features){const key=typeof feature==='string'?feature:feature?.code;if(!key)continue;const row=totals.get(key)??{positive:0,negative:0,count:0};row.count++;if(value>0)row.positive+=value;else row.negative+=Math.abs(value);totals.set(key,row);}}
+ const featureWeights={};for(const [key,row] of totals)featureWeights[key]=Number(clamp(.5+(row.positive-row.negative)/(priorStrength+row.count)*.3,.25,.75).toFixed(4));
+ return {model:'opportunity-preference-v1',featureWeights,eventsUsed:Math.min(events.length,maxEvents)};
+}
+export function scoreOpportunityWithLearning(opportunity,model){
+ if(!model)return opportunity;
+ const codes=[opportunity.kind,opportunity.subtype,...(opportunity.domains??[])],values=codes.map(x=>model.featureWeights?.[x]).filter(Number.isFinite);
+ const adjustment=values.length?values.reduce((a,b)=>a+b,0)/values.length-.5:0;
+ return {...opportunity,score:Number(clamp(opportunity.score+adjustment*.12).toFixed(4)),learning:{model:model.model,featuresUsed:values.length}};
+}
