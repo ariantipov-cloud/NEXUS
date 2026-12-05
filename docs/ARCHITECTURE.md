@@ -53,3 +53,12 @@ The discovery engine now builds an event timeline for each evidence cluster, mea
 Weak signals contribute to a discovery only when corroboration and temporal structure support them. Repeated reports from one provider are penalized; future-dated observations are excluded from temporal scoring. The feed exposes the timeline, candidate emerging topics, forecast horizon, confidence, impact estimate and false-positive flags.
 
 Explicit user feedback is now read per tenant and used to learn smoothed per-user preferences for explanation features and source providers. The learner is bounded, conservative, and only runs when `privacy.allowProfileLearning` is enabled. The feedback history is not used to train a global model. When learning is disabled, the service does not read feedback for ranking. This remains a lightweight online preference model, not a neural model or a validated predictive system.
+
+
+## Opportunity detection engine (development branch)
+
+Trend intelligence is an upstream signal source rather than the final product output. The opportunity pipeline generates candidates from demand, capability, access, cost and manual-work signals; detects gaps between demand and available supply; finds cross-domain bridges; matches demand to capabilities; and creates structured hypotheses with assumptions and counter-hypotheses.
+
+Validation scores demand (20%), gap (15%), feasibility (15%), timing (15%), cross-domain fit (10%), monetization potential (10%) and evidence quality (15%), while separately exposing source support, evidence coverage, contradiction count and risk. Each opportunity receives a lifecycle state (detected, emerging, validated, actionable, invalidated) and concrete next validation actions. This scoring is heuristic, not proof of market demand, causality, market size or profitability.
+
+Migration 009 stores tenant-scoped opportunity snapshots and feedback. The authenticated discovery API returns opportunities alongside signal discoveries and accepts feedback at /api/v1/opportunities/{id}/feedback. Personal opportunity preference learning is disabled when profile learning consent is off. Source independence remains approximated by provider identity; syndicated publishers can still inflate apparent corroboration. This development-branch implementation is not a production rollout.

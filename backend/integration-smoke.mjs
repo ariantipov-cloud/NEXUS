@@ -4,6 +4,7 @@ import pg from 'pg';
 import {createNexusRuntime} from './server.mjs';
 import {createPostgresKnowledgeRepository} from './postgres-knowledge-repository.mjs';
 import {normalizeObservation,normalizeEntity,normalizeRelationship} from './information-model.mjs';
+import {createPostgresRepositories} from './postgres-repositories.mjs';
 
 const {Pool}=pg;
 const databaseUrl=process.env.DATABASE_URL;
@@ -17,7 +18,7 @@ try{
  CREATE TABLE nexus_demo_interests (id BIGSERIAL PRIMARY KEY, user_id UUID NOT NULL REFERENCES nexus_demo_users(id) ON DELETE CASCADE, topic TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
  CREATE TABLE nexus_demo_discoveries (id BIGSERIAL PRIMARY KEY, user_id UUID NOT NULL REFERENCES nexus_demo_users(id) ON DELETE CASCADE, interest_id BIGINT REFERENCES nexus_demo_interests(id) ON DELETE SET NULL, url TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', snippet TEXT NOT NULL DEFAULT '', provider TEXT NOT NULL DEFAULT 'web', published_at TIMESTAMPTZ, feedback TEXT, discovered_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), UNIQUE(user_id,url));`);
  const migrations=(await readdir(new URL('./migrations/',import.meta.url))).filter(x=>x.endsWith('.sql')).sort();
- assert.equal(migrations.length,8,'all eight migrations must be present');
+ assert.equal(migrations.length,9,'all nine migrations must be present');
  for(const file of migrations)await client.query(await readFile(new URL('./migrations/'+file,import.meta.url),'utf8'));
  const knowledge=createPostgresKnowledgeRepository(pool);
  const observation=normalizeObservation({provider:'ci',url:'https://example.test/graph-evidence',title:'Acme funds Quantum Research Lab',body:'Acme funds Quantum Research Lab to develop advanced materials.'});
@@ -29,6 +30,12 @@ try{
  assert.equal(graph.entities.length,2);
  assert.ok(graph.entities.every(entity=>entity.evidenceObservationIds.includes(legacy.rows[0].id)));
  assert.equal(graph.relationships.length,1);
+ const opportunityRepo=createPostgresRepositories(pool).opportunities;
+ const stored=await opportunityRepo.upsert('ci-opportunity-user',{fingerprint:'smoke-opportunity',title:'Smoke opportunity',status:'validated',score:.72,confidence:.8,risk:.2,kind:'market_gap',subtype:'demand_gap',dimensions:{demand:.8},hypothesis:{statement:'Test only'},evidence:[{id:legacy.rows[0].id}],domains:['tourism'],nextActions:['Interview customers']});
+ assert.ok(stored.id);
+ const feedbackRow=await opportunityRepo.recordFeedback('ci-opportunity-user',stored.id,{type:'useful',features:['market_gap'],note:'integration'});
+ assert.ok(feedbackRow.id);
+ assert.equal((await opportunityRepo.listFeedback('ci-opportunity-user')).length,1);
 }finally{client.release();await pool.end();}
 
 const env={

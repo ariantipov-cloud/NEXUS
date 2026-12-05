@@ -24,8 +24,8 @@ npm run benchmark
 - `providers.mjs`: Brave, Tavily, and Telegram adapter orchestration.
 - `pipeline.mjs`: retrieval, normalization, deterministic filters, optional AI reranking and fallback.
 - `discovery-engine.mjs`: unified personalized discovery, cross-interest matching, evidence clustering, provenance-preserving deduplication, temporal chains, weak-signal detection, emerging-topic detection, forecast heuristics, false-positive controls, feedback-adaptive ranking, grounded explanations, and extension adapters.
-- `temporal-intelligence.mjs`: event timelines, temporal spread/growth, independent-source corroboration, noise risk, bounded significance horizon, and consent-aware per-user feedback learning.
-- `discovery-service.mjs`: authenticated profile/intent service; discovery now delegates to the unified engine and persists selected evidence matches.
+- `temporal-intelligence.mjs`: event timelines, temporal spread/growth, independent-source corroboration, noise risk, bounded significance horizon, and consent-aware per-user feedback learning.\n- `opportunity-gap-detector.mjs`, `cross-domain-discovery.mjs`, `opportunity-candidate-generator.mjs`: detect demand/capability/access gaps, cross-domain bridges, and demand-to-supply matches.\n- `opportunity-validation.mjs` and `opportunity-engine.mjs`: evidence-backed hypotheses, validation, weighted scoring, contradiction risk, lifecycle state, next actions, and bounded per-user feedback preferences.\n- `migrations/009_opportunities.sql`: tenant-scoped opportunity snapshots and explicit opportunity feedback.
+- `discovery-service.mjs`: authenticated profile/intent service; runs signal and opportunity discovery, persists opportunity snapshots, and records tenant-scoped opportunity feedback.
 - `free-pipeline.mjs`: free-first/paid-budget policy.
 - `ai-runtime.mjs`: structured intent understanding and candidate reranking.
 - `postgres-repositories.mjs`: tenant-scoped persistence.
