@@ -14,7 +14,6 @@ import {createDiscoveryService} from './discovery-service.mjs';
 import {createApiV1Handler} from './api-v1-handler.mjs';
 import {createProfile} from './profile-model.mjs';
 import {buildTypedKnowledgeGraph,findEvidencePaths} from './knowledge-graph-engine.mjs';
-import {exportTenantOpportunityDataset} from './opportunity-dataset-exporter.mjs';
 
 const {Pool}=pg;
 const databaseUrl=process.env.DATABASE_URL;
