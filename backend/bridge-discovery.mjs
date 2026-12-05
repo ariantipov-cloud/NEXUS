@@ -27,6 +27,51 @@ export function createBridgeDiscovery({apiKey='',model='openai/gpt-oss-20b',fetc
   }finally{clearTimeout(timer);}
  }
  return {
+  async generatePlans(pairs=[]){
+   const fallback=pair=>({id:String(pair.id),interestA:clean(pair.interestA),interestB:clean(pair.interestB),bridge:'Intersection of two user interests',queries:[clean(pair.interestA)+' '+clean(pair.interestB)],mode:'lexical_fallback'});
+   if(!pairs.length)return [];
+   if(!apiKey){stats.queryFallback++;stats.queryFallbackReasons.push('missing_api_key');return pairs.map(fallback);}
+   try{
+    const data=await ask([
+     {role:'system',content:'You are NEXUS opportunity-bridge generator. For each supplied pair, find a plausible concrete real-world intersection: activities, events, communities, projects, learning, earning, tools or useful resources. Do not invent a specific event, offer, person or fact. Return JSON only: {plans:[{id:string,bridge:string,queries:string[]}]}. Preserve the language of each interest pair. Produce at most two concise search queries per pair that express a meaningful bridge, not just the two words concatenated. Keep every supplied id exactly.'},
+     {role:'user',content:JSON.stringify({pairs:pairs.map(p=>({id:String(p.id),interestA:p.interestA,interestB:p.interestB,location:p.location??null}))})}
+    ]);
+    const rows=Array.isArray(data.plans)?data.plans:[];
+    const byId=new Map(rows.map(row=>[String(row.id),row]));
+    const plans=pairs.map(pair=>{
+     const row=byId.get(String(pair.id));
+     const queries=[...new Set((Array.isArray(row?.queries)?row.queries:[]).map(clean).filter(q=>q.length>=5&&q.length<=180))].slice(0,2);
+     if(!queries.length){stats.queryFallback++;stats.queryFallbackReasons.push('missing_plan:'+String(pair.id));return fallback(pair);}
+     return{id:String(pair.id),interestA:clean(pair.interestA),interestB:clean(pair.interestB),bridge:clean(row.bridge).slice(0,300)||'Intersection of two user interests',queries,mode:'groq'};
+    });
+    stats.queryGroqSuccess++;
+    return plans;
+   }catch(error){stats.queryFallback++;stats.queryFallbackReasons.push(String(error).slice(0,180));return pairs.map(fallback);}
+  },
+  async judgeBatch(groups=[]){
+   const candidates=[];
+   for(const group of groups){
+    for(const candidate of (group.candidates??[])){
+     if(candidates.length>=24)break;
+     candidates.push({id:String(candidates.length),pairId:String(group.id),interestA:group.interestA,interestB:group.interestB,bridge:group.bridge,candidate});
+    }
+    if(candidates.length>=24)break;
+   }
+   const fallback=()=>groups.flatMap(group=>lexicalFallback(group.interestA,group.interestB,group.candidates??[]).map(candidate=>({...candidate,pairId:String(group.id)})));
+   if(!apiKey){stats.judgeFallback++;stats.judgeFallbackReasons.push('missing_api_key');return fallback();}
+   if(!candidates.length){stats.judgeNoCandidates++;return [];}
+   try{
+    const compact=candidates.map(item=>({id:item.id,interestA:item.interestA,interestB:item.interestB,bridge:item.bridge,title:clean(item.candidate.title).slice(0,220),snippet:clean(item.candidate.snippet??item.candidate.body).slice(0,420),url:item.candidate.url}));
+    const data=await ask([
+     {role:'system',content:'You are a strict evidence-based relevance judge for NEXUS. For each candidate, decide whether its title/snippet provides direct evidence connecting BOTH interests in that candidate’s pair. A merely imaginable connection, a single-interest match, incidental word overlap, generic directory, address result, unrelated listing, SEO bait or vague page is irrelevant. Never infer details absent from the source. Return JSON only: {results:[{id:string,relevant:boolean,score:number,reason:string}]}. Use score 0..1 and a short source-grounded reason. Keep ids exactly.'},
+     {role:'user',content:JSON.stringify({candidates:compact})}
+    ]);
+    const allowed=new Set(candidates.map(item=>item.id)),rows=Array.isArray(data.results)?data.results:[];
+    stats.judgeGroqSuccess++;
+    return rows.filter(row=>allowed.has(String(row.id))&&row.relevant===true&&clamp(row.score)>=0.72&&clean(row.reason).length>=10)
+     .map(row=>{const item=candidates[Number(row.id)];return{...item.candidate,pairId:item.pairId,bridgeScore:clamp(row.score),bridgeMode:'groq',bridgeReason:clean(row.reason).slice(0,400)};});
+   }catch(error){stats.judgeFallback++;stats.judgeFallbackReasons.push(String(error).slice(0,180));return fallback();}
+  },
   async generateQueries({interestA,interestB,location=null}){
    const fallback={queries:[clean(interestA)+' '+clean(interestB)],bridge:'Intersection of two user interests',mode:'lexical_fallback'};
    if(!apiKey){stats.queryFallback++;stats.queryFallbackReasons.push('missing_api_key');return fallback;}
