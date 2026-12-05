@@ -2,6 +2,7 @@ import {createServer} from 'node:http';
 import {timingSafeEqual} from 'node:crypto';
 import pg from 'pg';
 import {createNexusProviderStack} from './provider-stack.mjs';
+import {createTelegramProvider} from './providers.mjs';
 import {createNexusProductionServer} from './server-app.mjs';
 
 const {Pool}=pg;
@@ -57,13 +58,31 @@ export function createNexusHttpServer({api,providerRuntime,internalToken,logger=
  });
  return server;
 }
+
+export function createTelegramProviderFromEnv({env=process.env,fetchImpl=fetch}={}){
+ if(!env.NEXUS_MTPROTO_URL||!env.NEXUS_CONNECT_KEY)return null;
+ const provider=createTelegramProvider(async(query,{limit=10}={})=>{
+  const endpoint=new URL('/api/search',env.NEXUS_MTPROTO_URL);
+  endpoint.searchParams.set('q',String(query).slice(0,500));
+  endpoint.searchParams.set('limit',String(Math.min(40,Math.max(1,Number(limit)||10))));
+  const response=await fetchImpl(endpoint.toString(),{headers:{'x-nexus-connect-key':env.NEXUS_CONNECT_KEY,accept:'application/json'},signal:AbortSignal.timeout(12000)});
+  if(!response.ok)throw new Error('MTProto HTTP '+response.status);
+  const data=await response.json();
+  if(data?.ok!==true||!Array.isArray(data.items))throw new Error('MTProto returned an invalid search response');
+  return data.items;
+ });
+ provider.costClass='free';
+ return provider;
+}
+
 export async function createNexusRuntime({env=process.env,logger=console,fetchImpl=fetch}={}){
  if(!env.DATABASE_URL)throw new Error('DATABASE_URL is required');
  if(!env.NEXUS_INTERNAL_TOKEN)throw new Error('NEXUS_INTERNAL_TOKEN is required');
  if(!env.NEXUS_AUTH_SECRET&&env.NEXUS_AUTH_MODE!=='jwks')throw new Error('NEXUS_AUTH_SECRET is required for HS256 auth');
  const db=new Pool({connectionString:env.DATABASE_URL,ssl:env.PGSSLMODE==='disable'?false:{rejectUnauthorized:false},max:10,connectionTimeoutMillis:10000,idleTimeoutMillis:30000});
  try{
-  const stack=createNexusProviderStack({db,env,fetchImpl,logger});
+  const telegramProvider=createTelegramProviderFromEnv({env,fetchImpl});
+  const stack=createNexusProviderStack({db,env,fetchImpl,freeProviders:telegramProvider?[telegramProvider]:[],logger});
   const sources={async listPublicStatus(){const state=await stack.providerControlPlane.list();return state.providers.map(({id,capability,costClass,configured,implemented,enabled,lastTestStatus})=>({id,capability,costClass,configured,implemented,enabled,lastTestStatus}));}};
   const api=await createNexusProductionServer({db,env,sources,providerControlPlane:stack.providerControlPlane,providerRuntime:stack.providerRuntime,logger});
   const server=createNexusHttpServer({api,providerRuntime:stack.providerRuntime,internalToken:env.NEXUS_INTERNAL_TOKEN,logger});
