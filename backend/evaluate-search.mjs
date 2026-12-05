@@ -6,8 +6,9 @@ export function evaluateSearchRun(corpus,{now=Date.now()}={}){
  const queries=Array.isArray(corpus?.queries)?corpus.queries:[],precision=[],recall=[],latencies=[],providerRelevant={},errors=new Set();
  let total=0,duplicates=0,dated=0,fresh=0,locationChecked=0,locationCorrect=0,attributed=0;
  for(const query of queries){
-  const rows=Array.isArray(query.results)?[...query.results].sort((a,b)=>Number(a.rank??999)-Number(b.rank??999)):[],expected=new Set((query.relevantUrls??[]).map(canonical).filter(Boolean)),seen=new Set(),top=rows.slice(0,5);
-  const topHits=top.filter(row=>{const url=canonical(row.url);return url&&expected.has(url);});
+  const rows=Array.isArray(query.results)?[...query.results].sort((a,b)=>Number(a.rank??999)-Number(b.rank??999)):[],expected=new Set((query.relevantUrls??[]).map(canonical).filter(Boolean)),seen=new Set(),top=[];
+  const topSeen=new Set();for(const row of rows){const url=canonical(row.url);if(!url||topSeen.has(url))continue;topSeen.add(url);top.push(row);if(top.length===5)break;}
+  const topHits=top.filter(row=>expected.has(canonical(row.url)));
   precision.push(top.length?topHits.length/top.length:0);
   const allHits=rows.filter(row=>{const url=canonical(row.url);return url&&expected.has(url);});
   recall.push(expected.size?new Set(allHits.map(row=>canonical(row.url))).size/expected.size:null);

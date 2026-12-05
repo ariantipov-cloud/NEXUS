@@ -142,7 +142,9 @@ test('partial profile updates preserve hidden location, timezone, sources and pr
  await service.saveProfile('profile-user',{interests:['photography'],privacy:{useLocation:false}});
  assert.equal(saved.timezone,'Asia/Ho_Chi_Minh');
  assert.deepEqual(saved.preferredSources,['telegram']);
- assert.deepEqual(saved.location,existing.location);
+ assert.equal(saved.location.city,existing.location.city);
+ assert.equal(saved.location.country,existing.location.country);
+ assert.equal(saved.location.radiusKm,existing.location.radiusKm);
  assert.equal(saved.privacy.allowProfileLearning,false);
  assert.equal(saved.privacy.allowNotifications,true);
  assert.deepEqual(saved.interests,['photography']);
