@@ -22,7 +22,7 @@ export function validateOpportunity(candidate,{signals=[],now=Date.now()}={}){
  const sourceSupport=clamp(sources.length/3),evidenceCoverage=clamp((evidenceIds.length/3)*.55+sourceSupport*.45);
  const contradiction=clamp(negative/Math.max(1,rows.length));
  const demand=clamp(.45*demandEvidence+.35*sourceSupport+.2*(candidate.signalIds?.length>=2?1:0));
- const gap=clamp(.45*(candidate.kind==='market_gap'?1:.55)+.3*(candidate.subtype==='access_gap'||candidate.subtype==='capability_gap'?.85:.55)+.25*(candidate.compatibility??.4));
+ const gapSubtype=['access_gap','capability_gap'].includes(candidate.subtype)?.85:.55;\n const gap=clamp(.45*(candidate.kind==='market_gap'?1:.55)+.3*gapSubtype+.25*(candidate.compatibility??.4));
  const feasibility=clamp(.55*supplyEvidence+.25*(candidate.compatibility??.4)+.2*(candidate.graphConnections?.length?1:0));
  const crossDomain=clamp(Math.max(0,(candidate.domains?.length??0)-1)/3);
  const monetization=clamp(.5*demand+.25*gap+.25*(candidate.kind==='market_gap'?.65:.35));
@@ -34,7 +34,7 @@ export function validateOpportunity(candidate,{signals=[],now=Date.now()}={}){
  const invalidated=contradiction>=.75&&rows.length>=2;
  const validated=confidence>=.62&&risk<.48&&rows.length>=2&&sources.length>=2&&demand>=.35&&feasibility>=.3;
  const actionable=validated&&score>=.58&&evidenceCoverage>=.55;
- const status=invalidated?'invalidated':actionable?'actionable':validated?'validated':score>=.42?'emerging':'detected';
+ const stale=newest>0&&now-newest>90*86400000;\n const developing=actionable&&rows.length>=4&&sources.length>=3&&score>=.68;\n const status=invalidated?'invalidated':stale?'expired':developing?'developing':actionable?'actionable':validated?'validated':score>=.42?'emerging':'detected';
  const actions=[];
  if(!demandEvidence)actions.push('Collect direct evidence of repeated customer demand.');
  if(sources.length<2)actions.push('Find an independent source confirming the same need or capability.');

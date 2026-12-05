@@ -1,4 +1,4 @@
-const clamp=(n,a=0,b=1)=>Math.max(a,Math.min(b,Number.isFinite(n)?n:a));
+import {extractOpportunitySignals} from './opportunity-gap-detector.mjs';\nconst clamp=(n,a=0,b=1)=>Math.max(a,Math.min(b,Number.isFinite(n)?n:a));
 const unique=v=>[...new Set(v.filter(Boolean))];
 const list=v=>Array.isArray(v)?v:[];
 function domainsOf(signal){

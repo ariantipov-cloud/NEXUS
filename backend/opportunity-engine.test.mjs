@@ -63,7 +63,7 @@ test('opportunity preference learner is bounded and opt-out can be enforced by c
  assert.equal(learnOpportunityPreferences(Array.from({length:600},()=>({type:'useful',features:['x']}))).eventsUsed,500);
 });
 
-test('unsupported or empty evidence does not become an actionable opportunity',async()=>{
+test('Russian-language demand and capability phrases are recognized',()=>{\n const ruNeed={id:'ru-need',provider:'forum',title:'Малому бизнесу нужен недорогой сервис, не хватает автоматизации',demandSignals:['unmet_need']};\n const ruSupply={id:'ru-supply',provider:'dev',title:'Новая платформа позволяет автоматизировать обработку заявок',supplySignals:['technology','capability']};\n const candidates=generateOpportunityCandidates({signals:[ruNeed,ruSupply]});\n assert.ok(candidates.some(x=>x.kind==='market_gap'));\n});\n\ntest('unsupported or empty evidence does not become an actionable opportunity',async()=>{
  const engine=createOpportunityEngine();
  const out=await engine.discover({signals:[
   signal('a','one',3,{title:'Museum restoration begins',domains:['culture']}),
