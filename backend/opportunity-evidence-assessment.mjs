@@ -12,7 +12,7 @@ function explicitPolarity(row){
  return null;
 }
 function directDemand(row){return ['customerInterview','customer_interview','waitlistCount','purchaseCount','paidPilot','signedContract','revenue','willingnessToPay','conversionRate','retentionRate','repeatUsage'].some(k=>row[k]!==undefined&&row[k]!==null&&row[k]!==false&&row[k]!=='');}
-function directFeasibility(row){return ['workingPrototype','pilotResult','deploymentCount','activeUsers','integrationComplete','capability','technology','solution'].some(k=>row[k]!==undefined&&row[k]!==null&&row[k]!==false&&row[k]!=='');}
+function directFeasibility(row){return ['workingPrototype','paidPilot','pilotResult','deploymentCount','activeUsers','integrationComplete','capability','technology','solution'].some(k=>row[k]!==undefined&&row[k]!==null&&row[k]!==false&&row[k]!=='');}
 export function assessOpportunityEvidence(candidate,signals=[]){
  const byId=new Map(signals.map(x=>[String(x.id),x]));
  const rows=unique((candidate.signalIds??[]).map(String)).map(id=>byId.get(id)).filter(Boolean);
