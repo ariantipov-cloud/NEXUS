@@ -1,6 +1,6 @@
 const clamp=(n,min=0,max=1)=>Math.max(min,Math.min(max,Number(n)||0));
-const clean=s=>String(s??'').replace(/<[^>]*>/g,' ').replace(/\\s+/g,' ').trim();
-const tokens=s=>new Set((String(s??'').normalize('NFKC').toLocaleLowerCase().match(/[\\p{L}\\p{N}]{3,}/gu)??[]));
+const clean=s=>String(s??'').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim();
+const tokens=s=>new Set((String(s??'').normalize('NFKC').toLocaleLowerCase().match(/[\p{L}\p{N}]{3,}/gu)??[]));
 function lexicalFallback(a,b,candidates){
  const left=tokens(a),right=tokens(b);
  return candidates.filter(c=>{
@@ -21,7 +21,7 @@ export function createBridgeDiscovery({apiKey='',model='openai/gpt-oss-20b',fetc
    if(!response.ok)throw new Error('groq_http_'+response.status);
    const data=await response.json(),content=data.choices?.[0]?.message?.content;
    if(typeof content!=='string')throw new Error('groq_empty_content');
-   return JSON.parse(content.replace(/^\x60\x60\x60(?:json)?\\s*/i,'').replace(/\\s*\x60\x60\x60$/,''));
+   return JSON.parse(content.replace(/^\x60\x60\x60(?:json)?\s*/i,'').replace(/\s*\x60\x60\x60$/,''));
   }finally{clearTimeout(timer);}
  }
  return {
