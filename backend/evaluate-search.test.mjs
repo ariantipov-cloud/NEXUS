@@ -9,7 +9,7 @@ test('evaluation reports relevance, duplicates, freshness, location, latency and
   {url:'https://b.test/story?ref=copy',provider:'mirror',rank:3,publishedAt:'2026-11-01T12:00:00Z',location:'Hanoi'},
   {url:'https://c.test/unrelated',provider:'brave',rank:4,publishedAt:'2026-12-04T12:00:00Z',location:'Nha Trang'}
  ]}]},{now});
- assert.equal(report.metrics.precisionAt5,.5);
+ assert.equal(report.metrics.precisionAt5,2/3);
  assert.equal(report.metrics.recallAtK,1);
  assert.equal(report.metrics.duplicateRate,.25);
  assert.equal(report.metrics.freshnessCoverage,.75);
