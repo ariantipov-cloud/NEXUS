@@ -5,8 +5,8 @@ import {detectOpportunityGaps} from './opportunity-gap-detector.mjs';
 import {generateOpportunityCandidates} from './opportunity-candidate-generator.mjs';
 
 test('shared location and generic demand/supply wording do not link unrelated observations',()=>{
- const demand={id:'d',title:'Need affordable housing in Nha Trang',body:'Residents report a serious housing shortage'};
- const supply={id:'s',title:'New software platform launches in Nha Trang',body:'A technology company released a developer tool'};
+ const demand={id:'d',title:'Need affordable housing in Nha Trang',body:'Residents report a serious housing shortage',entities:[{type:'place',name:'Nha Trang'}]};
+ const supply={id:'s',title:'New software platform launches in Nha Trang',body:'A technology company released a developer tool',entities:[{type:'place',name:'Nha Trang'}]};
  assert.equal(linkObservationEvidence(demand,supply).linked,false);
  assert.equal(detectOpportunityGaps([demand,supply]).length,0);
 });
