@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,saveCoreObservation,ensureSchema} from './railway-worker.mjs';
+import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,saveCoreObservation,ensureSchema,extractAndPersistKnowledge} from './railway-worker.mjs';
 
 test('overlap requires evidence from the actual interest terms',()=>{
  assert.equal(overlap('photography','Photography workshop for beginners').coverage,1);
@@ -139,4 +139,23 @@ test('worker bootstraps the shared observation store idempotently before ingesti
  assert.match(statements[0],/metadata JSONB NOT NULL/);
  assert.match(statements[1],/nexus_observations_published_idx/);
  assert.match(statements[2],/CREATE TABLE IF NOT EXISTS nexus_worker_runs/);
+});
+
+test('worker persists only source-verified extracted entities and relationships',async()=>{
+ let persisted=null;
+ const result=await extractAndPersistKnowledge({
+  userId:'user-1',
+  items:[{url:'https://example.test/acme',provider:'web',title:'Acme Research announced a robotics project',body:'Acme Research launched a new robotics platform.'}],
+  extractor:{extract:async({observations})=>({entities:[{type:'organization',name:'Acme Research',observationId:observations[0].id,quote:'Acme Research launched a new robotics platform.'}],relationships:[]})},
+  repository:{persistGraph:async(userId,graph)=>(persisted={userId,graph},{observations:graph.observations.length,entities:graph.entities.length,relationships:graph.relationships.length})}
+ });
+ assert.equal(result.status,'persisted');
+ assert.equal(result.observations,1);
+ assert.equal(result.entities,1);
+ assert.equal(persisted.userId,'user-1');
+ assert.equal(persisted.graph.entities[0].evidenceObservationIds.length,1);
+});
+test('worker leaves knowledge extraction disabled when no extractor is configured',async()=>{
+ const result=await extractAndPersistKnowledge({userId:'user-1',items:[{url:'https://example.test/a',title:'A story'}]});
+ assert.equal(result.status,'disabled');
 });
