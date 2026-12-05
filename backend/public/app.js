@@ -31,7 +31,7 @@
     const id = escapeHtml(item.id || item.recordId || '');
     const hypothesis = item.hypothesis || {};
     const thesis = item.thesis || hypothesis.commercialThesis || {};
-    const title = item.title || thesis.oneLine || hypothesis.statement || (item.domains || []).join(' × ') || 'Гипотеза возможности';
+    const title = thesis.oneLine || item.title || hypothesis.statement || (item.domains || []).join(' × ') || 'Гипотеза возможности';
     const actions = (item.nextActions || []).slice(0,2);
     const score = Math.round(Number(item.rankScore ?? item.score ?? 0) * 100);
     const confidence = Math.round(Number(item.rankConfidence ?? item.confidence ?? 0) * 100);
