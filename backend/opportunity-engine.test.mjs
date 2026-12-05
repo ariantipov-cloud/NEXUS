@@ -164,3 +164,31 @@ test('opportunity engine attaches a grounded commercial thesis and exposes missi
  assert.ok(item.explanations.some(x=>x.code==='commercial_thesis'));
  assert.ok(item.dimensions.commercialThesisConfidence>0);
 });
+
+test('validation requires independent supporting evidence and exposes contradictory sources',()=>{
+ const rows=[
+  {id:'support-a',publisherDomain:'buyer-a.example',title:'Paid pilot signed by a customer',paidPilot:true,customerInterview:true},
+  {id:'support-b',publisherDomain:'vendor-b.example',title:'Working prototype deployed',workingPrototype:true},
+  {id:'contra-c',publisherDomain:'review-c.example',title:'Product failed and was discontinued',evidencePolarity:'contradicting'}
+ ];
+ const candidate={kind:'cross_domain',subtype:'multi_source_intersection',signalIds:rows.map(x=>x.id),domains:['tourism','software'],demandTypes:['unmet_need'],supplyTypes:['technology'],hasDemand:true,hasSupply:true,structured:true,compatibility:.9,evidence:[]};
+ const result=validateOpportunity(candidate,{signals:rows,now});
+ assert.equal(result.evidenceAssessment.supportingSourceCount,2);
+ assert.equal(result.evidenceAssessment.contradictingSourceCount,1);
+ assert.equal(result.evidenceAssessment.demand.proofCount,1);
+ assert.equal(result.evidenceAssessment.feasibility.proofCount,1);
+ assert.equal(result.evidenceAssessment.contradicting[0].id,'contra-c');
+ assert.ok(result.dimensions.barrierCount>=0);
+ assert.ok(result.risk>0);
+});
+test('one supporting publisher plus neutral mentions cannot be validated as corroborated',()=>{
+ const rows=[
+  {id:'only-support',publisherDomain:'source-a.example',title:'Paid pilot signed by a customer',paidPilot:true},
+  {id:'neutral-1',publisherDomain:'source-b.example',title:'Industry overview published'},
+  {id:'neutral-2',publisherDomain:'source-c.example',title:'Annual report released'}
+ ];
+ const candidate={kind:'market_gap',subtype:'cost_gap',signalIds:rows.map(x=>x.id),domains:['software'],demandTypes:['unmet_need'],supplyTypes:['technology'],hasDemand:true,hasSupply:true,structured:true,compatibility:.9,evidence:[]};
+ const result=validateOpportunity(candidate,{signals:rows,now});
+ assert.equal(result.evidenceAssessment.supportingSourceCount,1);
+ assert.equal(result.validated,false);
+});
