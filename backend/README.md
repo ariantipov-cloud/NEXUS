@@ -35,7 +35,8 @@ npm run benchmark:opportunities
 - `ai-runtime.mjs`: structured intent understanding and candidate reranking.
 - `postgres-repositories.mjs`: tenant-scoped persistence.
 - `server-app.mjs` and `api-v1-handler.mjs`: authenticated API composition.
-- `railway-worker.mjs`: bounded Railway worker; deployment status is tracked separately from core test status.
+- `railway-worker.mjs`: bounded Railway worker; performs dedicated pairwise cross-interest retrieval in addition to reusing individual-interest results, and records per-pair retrieval diagnostics.
+- Opportunity validation resolves publisher domains before provider labels so syndicated feeds are not treated as independent corroboration.
 
 ## Verification boundary
 Automated tests and synthetic benchmarks establish regression behavior only. They do not establish live-source precision, source independence beyond publisher-domain heuristics, or commercial value. The production Search API remains separate from this development branch.
