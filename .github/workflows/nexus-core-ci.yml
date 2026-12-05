@@ -45,6 +45,9 @@ jobs:
       - name: Run temporal intelligence benchmark
         working-directory: backend
         run: npm run benchmark:temporal
+      - name: Run opportunity intelligence benchmark
+        working-directory: backend
+        run: npm run benchmark:opportunities
       - name: Run PostgreSQL integration smoke
         working-directory: backend
         run: npm run integration:smoke

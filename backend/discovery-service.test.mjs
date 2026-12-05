@@ -113,3 +113,19 @@ test('opportunity learning opt-out prevents opportunity feedback reads',async()=
  assert.equal(reads,0);
  assert.equal(out.diagnostics.opportunityFeedbackEventsUsed,0);
 });
+
+test('opportunity engine receives underlying evidence observations, not only cluster representatives',async()=>{
+ let received=[];
+ const service=createDiscoveryService({
+  profiles:{get:async()=>({interests:['research']}),upsert:async()=>({})},
+  intentions:{list:async()=>[],get:async()=>null,insert:async()=>({}),update:async()=>({})},
+  observations:{listRecent:async()=>[{id:'obs-a',provider:'wire-a',title:'Research one'},{id:'obs-b',provider:'wire-b',title:'Research two'}]},
+  matches:{upsert:async()=>({id:'m'}),getForUser:async()=>null},
+  feedback:{insert:async()=>({})},
+  engine:{discover:async()=>({items:[{id:'obs-a',title:'Research cluster',summary:'Combined evidence',source:'wire-a',evidence:[{id:'obs-a',title:'Research one',source:'wire-a'},{id:'obs-b',title:'Research two',source:'wire-b'}],match:{explanations:[]}}],diagnostics:{}})},
+  opportunityEngine:{discover:async(input)=>(received=input.signals,{items:[],diagnostics:{}})}
+ });
+ await service.discover('evidence-user');
+ assert.deepEqual(received.map(x=>x.id),['obs-a','obs-b']);
+ assert.equal(received[1].provider,'wire-b');
+});

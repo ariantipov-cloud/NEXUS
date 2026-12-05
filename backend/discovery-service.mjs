@@ -1,5 +1,4 @@
 import {learnRankingWeights} from './temporal-intelligence.mjs';
-import {learnOpportunityPreferences} from './opportunity-validation.mjs';
 import {createProfile,createIntention,profileContext} from './profile-model.mjs';
 import {createDiscoveryEngine} from './discovery-engine.mjs';
 import {createOpportunityEngine} from './opportunity-engine.mjs';
@@ -27,7 +26,7 @@ export function createDiscoveryService({profiles,intentions,observations,matches
    const result=await engine.discover({candidates:recent,profile:profile??{},intentions:activeIntentions,knowledgeGraph,feedbackByCandidate,rankingModel,limit});
    const byId=new Map(recent.map(candidate=>[String(candidate.id),candidate])),persisted=[];
    for(const item of result.items){const candidateId=item.id??item.evidence.find(x=>x.id)?.id;const row=await matches.upsert(userId,candidateId,item.score,item.match.explanations);persisted.push({...item,candidate:byId.get(String(candidateId))??null,matchRecordId:row.id});}
-   const opportunitySignals=persisted.map(item=>({...byId.get(String(item.id)),...item,id:String(item.id),title:item.title,summary:item.summary,source:item.source,provider:item.source,url:item.url,graphConnections:item.graphConnections}));
+   const opportunitySignals=persisted.flatMap(item=>(item.evidence?.length?item.evidence:[{id:item.id,title:item.title,url:item.url,source:item.source,publishedAt:item.publishedAt}]).map(evidence=>({...byId.get(String(evidence.id)),id:String(evidence.id),title:evidence.title??item.title,summary:item.summary,source:evidence.source??item.source,provider:evidence.source??item.source,url:evidence.url??item.url,publishedAt:evidence.publishedAt??item.publishedAt,graphConnections:item.graphConnections??[]})));
    const opportunityResult=await opportunityEngine.discover({signals:opportunitySignals,profile:profile??{},knowledgeGraph,feedbackEvents:learningAllowed?opportunityFeedback:[],now:Date.now(),limit:opportunityLimit});
    const savedOpportunities=[];
    for(const opportunity of opportunityResult.items){const saved=opportunities?.upsert?await opportunities.upsert(userId,opportunity):null;savedOpportunities.push({...opportunity,recordId:saved?.id??null,firstSeen:saved?.firstSeen??null,lastSeen:saved?.lastSeen??null});}
