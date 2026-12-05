@@ -27,7 +27,7 @@ export function mapPostgresRowsToEvaluationDataset({userId,observations=[],entit
  const graphRelationships=relationships.map(row=>({
   id:String(row.id),fromEntityId:String(row.from_entity_id??row.fromEntityId),toEntityId:String(row.to_entity_id??row.toEntityId),
   type:row.relationship_type??row.type,confidence:Number(row.confidence??.5),
-  evidenceObservationIds:unique(row.evidenceObservationIds??[]),direction:row.direction??'directed',
+  evidenceObservationIds:unique(row.evidenceObservationIds??row.evidence_observation_ids??[]),direction:row.direction??'directed',
   validFrom:row.valid_from??row.validFrom??null,validTo:row.valid_to??row.validTo??null,
   sourceDomains:row.source_domains??row.sourceDomains??[],claimStatus:row.claim_status??row.claimStatus??'association'
  }));
