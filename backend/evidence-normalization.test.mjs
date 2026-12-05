@@ -37,8 +37,8 @@ test('multiple feeds from one publisher do not masquerade as independent corrobo
 
 test('discovery exposes normalized publisher domains in evidence and source scoring',async()=>{
  const out=await createDiscoveryEngine().discover({profile:{interests:['coral reefs']},candidates:[
-  {id:'a',provider:'aggregator-one',title:'Coral reefs face rising heat',body:'Coral reefs in coastal waters',url:'https://publisher.example/a'},
-  {id:'b',provider:'aggregator-two',title:'Coral reefs face rising heat',body:'Coral reefs in coastal waters',url:'https://publisher.example/b'}
+  {id:'a',provider:'aggregator-one',title:'Coral reefs face rising heat',body:'Coral reefs in coastal waters',url:'https://publisher.example/a',publishedAt:'2026-12-05T10:00:00Z'},
+  {id:'b',provider:'aggregator-two',title:'Coral reefs face rising heat',body:'Coral reefs in coastal waters',url:'https://publisher.example/b',publishedAt:'2026-12-05T11:00:00Z'}
  ]});
  assert.equal(out.items.length,1);
  assert.equal(out.items[0].sources.length,1);
