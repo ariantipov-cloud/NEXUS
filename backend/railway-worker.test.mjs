@@ -45,3 +45,14 @@ test('cross-interest candidate selection rejects invalid URLs and keeps per-side
  );
  assert.deepEqual(selected.map(x=>x.url),['https://a.test/1','https://b.test/1']);
 });
+
+test('pair candidate selection marks dedicated retrieval separately from single-interest reuse',()=>{
+ const selected=selectPairCandidates(
+  [{title:'Mountain trek',url:'https://a.test/1',relevance:.8}],
+  [{title:'Cycling route',url:'https://b.test/1',relevance:.8}],
+  2,
+  [{title:'Mountain cycling event',url:'https://c.test/1',relevance:.7}]
+ );
+ assert.equal(selected.find(x=>x.url==='https://c.test/1').queryOrigin,'cross_interest');
+ assert.equal(selected.find(x=>x.url==='https://a.test/1').queryOrigin,'single_interest');
+});
