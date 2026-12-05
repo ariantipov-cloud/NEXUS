@@ -1,6 +1,6 @@
 /** Small deterministic morphology layer for Russian and English retrieval terms. */
-const RU_SUFFIXES=['иями','ями','ами','ией','иям','иях','его','ого','ему','ому','ыми','ими','ее','ие','ые','ое','ая','яя','ую','юю','ых','их','ым','им','ом','ем','ий','ый','ой','ей','ия','ии','ев','ов','ам','ям','ах','ях','а','я','ы','и','е','о','у','ю','ь'];
-const EN_SUFFIXES=['ingly','edly','ments','ment','ation','ations','ities','ity','ness','less','ful','ers','ies','ing','ed','es','s'];
+const RU_SUFFIXES=['иями','ями','ами','ными','ные','ией','иям','иях','его','ого','ему','ому','ыми','ими','ее','ие','ые','ое','ая','яя','ую','юю','ых','их','ым','им','ом','ем','ий','ый','ой','ей','ия','ию','ии','ев','ов','ам','ям','ах','ях','а','я','ы','и','е','о','у','ю','ь'];
+const EN_SUFFIXES=['ingly','edly','ments','ment','ities','ity','ness','less','ful','ies','ing','ed','es','s'];
 function stemRussian(token){
  const word=token.replace(/ё/g,'е');
  for(const suffix of RU_SUFFIXES)if(word.endsWith(suffix)&&word.length-suffix.length>=3)return word.slice(0,-suffix.length);
