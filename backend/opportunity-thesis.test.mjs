@@ -1,0 +1,39 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {formulateOpportunityThesis} from './opportunity-thesis.mjs';
+
+const now=Date.parse('2026-12-06T12:00:00Z');
+const signals=[
+ {id:'n1',publisherDomain:'hotels.example',publishedAt:new Date(now-3*86400000).toISOString(),title:'Small hotels need affordable multilingual guest support',problem:'Manual guest support is expensive',buyer:'small hotel operators',endUser:'front desk teams',demandSignals:['unmet_need'],domains:['tourism']},
+ {id:'n2',publisherDomain:'dev.example',publishedAt:new Date(now-2*86400000).toISOString(),title:'Translation API automates multilingual support',solution:'Translation API for guest messaging',supplySignals:['technology'],domains:['software']},
+ {id:'n3',publisherDomain:'clinic.example',publishedAt:new Date(now-86400000).toISOString(),title:'Clinics seek multilingual patient communication',domains:['healthcare'],pricing:'$49 per month',competitors:['Legacy translation vendor']}
+];
+test('formulates buyer, problem, solution, timing, commercial evidence and validation tests',()=>{
+ const thesis=formulateOpportunityThesis({signalIds:['n1','n2','n3'],domains:['tourism','software','healthcare'],problem:'Manual guest support is expensive',solution:'Translation API for guest messaging',demandTypes:['unmet_need'],supplyTypes:['technology']},signals,{now});
+ assert.match(thesis.oneLine,/small hotel operators/);
+ assert.equal(thesis.buyer.basis,'explicit_source_field');
+ assert.equal(thesis.problem.basis,'explicit_or_extracted_signal');
+ assert.equal(thesis.solution.basis,'explicit_or_extracted_signal');
+ assert.equal(thesis.whyNow.basis,'timestamps_and_temporal_forecast'===thesis.whyNow.basis?'timestamps_and_temporal_forecast':'observation_recency');
+ assert.deepEqual(thesis.commercialModel.competitors,['Legacy translation vendor']);
+ assert.deepEqual(thesis.commercialModel.pricingEvidence,['$49 per month']);
+ assert.equal(thesis.validationExperiments.length,3);
+ assert.ok(thesis.evidence.supporting.length===3);
+ assert.ok(thesis.guardrails.length>=3);
+});
+test('does not invent a buyer, pricing or a solution when the signals do not support them',()=>{
+ const thesis=formulateOpportunityThesis({signalIds:['x'],domains:['aviation']},[{id:'x',provider:'feed',title:'Airport terminal renovation begins'}],{now});
+ assert.equal(thesis.buyer.value,'Organizations operating in aviation');
+ assert.equal(thesis.buyer.basis,'domain_level_inference');
+ assert.equal(thesis.solution.value,null);
+ assert.equal(thesis.commercialModel.revenueModel.basis,'commercial_hypothesis_not_observed');
+ assert.ok(thesis.missingEvidence.includes('willingness to pay and price evidence'));
+ assert.equal(thesis.confidenceLabel,'early_hypothesis');
+});
+test('keeps contradictory evidence visible rather than hiding it',()=>{
+ const thesis=formulateOpportunityThesis({signalIds:['x','y'],domains:['software']},[
+  {id:'x',publisherDomain:'a.example',title:'Teams need automation'},
+  {id:'y',publisherDomain:'b.example',title:'The automation product failed and was discontinued'}
+ ],{now});
+ assert.equal(thesis.evidence.contradicting.length,1);
+});
