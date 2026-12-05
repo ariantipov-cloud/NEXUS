@@ -9,7 +9,7 @@
 
 ## Automated verification
 Latest completed GitHub Actions run:
-- `npm test`: 180 passed, 0 failed in the latest completed full CI run (commit 47d92195).
+- `npm test`: 180 passed, 0 failed in the latest completed full CI run (commit 9639db60).
 - `npm run check`: passed for all backend .mjs files.
 - `npm run benchmark`: passed.
 - `npm run integration:smoke`: passed against an ephemeral PostgreSQL 16 service.
@@ -71,5 +71,5 @@ The benchmark is synthetic regression coverage only. It is not evidence of live-
 - Scoring exposes demand, gap, feasibility, timing, cross-domain fit, monetization potential and evidence quality separately from confidence and risk. Scores are heuristic and are not calibrated probabilities, proof of demand, or profitability estimates.
 - Opportunities have stable semantic fingerprints, tenant-scoped PostgreSQL persistence, lifecycle states (detected, emerging, validated, actionable, developing, expired, invalidated), stale-record expiry, a history endpoint (GET /api/v1/opportunities) and explicit feedback (POST /api/v1/opportunities/{id}/feedback).
 - Per-user opportunity preferences learn from explicit feedback only when privacy.allowProfileLearning is enabled. Learning is bounded to the latest 500 events and is not global model training.
-- CI includes opportunity unit fixtures, a synthetic precision/recall regression benchmark and PostgreSQL persistence smoke. The latest completed full CI run passed 180 tests and all checks; subsequent temporal-timing integration commits are still being verified.
+- CI includes opportunity unit fixtures, a synthetic precision/recall regression benchmark and PostgreSQL persistence smoke. The latest completed full CI run at commit 9639db60 passed 180 tests, syntax checks, all three deterministic benchmarks and PostgreSQL integration smoke.
 - Migration 009 is additive and has not been applied to production. The production Search API and Worker deployment have not been replaced by this development branch.

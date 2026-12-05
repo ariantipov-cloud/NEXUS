@@ -11,10 +11,12 @@ Free-first discovery core with query planning, source adapters, deterministic fi
 npm test
 npm run check
 npm run benchmark
+npm run benchmark:temporal
+npm run benchmark:opportunities
 ```
 
 ## Current verification
-- Most recent completed full GitHub Actions run: 180 automated tests passed, 0 failed; syntax checks, core benchmark, temporal benchmark, opportunity benchmark and PostgreSQL integration smoke all passed. Subsequent opportunity timing refinements are being verified.
+- Most recent completed full GitHub Actions run: 180 automated tests passed, 0 failed; syntax checks, core benchmark, temporal benchmark, opportunity benchmark and PostgreSQL integration smoke all passed. The temporal-trend timing integration is included in that passing run.
 - Added focused temporal intelligence, emerging trend, noise-control, ranking learner, service consent and engine integration tests; current branch CI is running.
 - The temporal and opportunity benchmarks use synthetic regression fixtures only; they are not live-web relevance or commercial-viability scores.
 - Provider adapters are unit-tested with mocked fetch responses. Live credentials and live provider responses have not been verified.
