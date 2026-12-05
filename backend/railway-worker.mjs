@@ -214,7 +214,7 @@ async function run(){
    if(KNOWLEDGE_EXTRACTION_ENABLED&&knowledgeSchemaAvailable&&knowledgeBatch.length){
     for(let offset=0;offset<knowledgeBatch.length;offset+=40){
      try{
-      const result=await extractAndPersistKnowledge({userId:String(user.id),items:knowledgeBatch.slice(offset,offset+40),extractor:knowledgeExtractor,repository:createPostgresKnowledgeRepository(pool),budgetStore:knowledgeBudgetStore,estimatedUnits:KNOWLEDGE_ESTIMATED_BATCH_UNITS,estimateActualUnits:usage=>{const input=Number(usage?.prompt_tokens??usage?.input_tokens??0),output=Number(usage?.completion_tokens??usage?.output_tokens??0);return Math.max(1,Math.ceil((input*KNOWLEDGE_INPUT_RATE+output*KNOWLEDGE_OUTPUT_RATE)/1000));}});
+      const result=await extractAndPersistKnowledge({userId:String(user.id),items:knowledgeBatch.slice(offset,offset+40),extractor:knowledgeExtractor,repository:createPostgresKnowledgeRepository(pool),budgetStore:knowledgeBudgetStore,estimatedUnits:KNOWLEDGE_ESTIMATED_BATCH_UNITS,estimateActualUnits:usage=>{const input=Number(usage?.prompt_tokens??usage?.input_tokens??0),output=Number(usage?.completion_tokens??usage?.output_tokens??0);return input+output>0?Math.max(1,Math.ceil((input*KNOWLEDGE_INPUT_RATE+output*KNOWLEDGE_OUTPUT_RATE)/1000)):KNOWLEDGE_ESTIMATED_BATCH_UNITS;}});
       if(result.status==='persisted'){knowledgeExtractionBatches++;knowledgeObservations+=result.observations;knowledgeEntities+=result.entities;knowledgeRelationships+=result.relationships;}else if(result.status==='budget_exhausted')knowledgeBudgetExhausted++;
      }catch(error){knowledgeExtractionErrors.push({userId:String(user.id),error:String(error).slice(0,240)});}
     }
