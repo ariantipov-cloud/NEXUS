@@ -65,6 +65,7 @@
     $('#language').value = context.language || 'ru';
     $('#city').value = context.location?.city || '';
     $('#use-location').checked = context.privacy?.useLocation === true;
+    $('#learn-profile').checked = context.privacy?.allowProfileLearning === true;
     setConnected(true); setMessage('Контекст загружен. Возможности и находки обновлены.'); render();
   };
   $('#api-base').value = state.apiBase;
@@ -84,7 +85,7 @@
     event.preventDefault();
     try {
       const city = $('#city').value.trim();
-      await api('/api/v1/me/profile', {method:'PUT',body:JSON.stringify({language:$('#language').value,interests:listValue($('#interests').value),exclusions:listValue($('#exclusions').value),location:city?{city}:null,privacy:{useLocation:$('#use-location').checked,allowProfileLearning:$('#learn-profile').checked}})});
+      await api('/api/v1/me/profile', {method:'PUT',body:JSON.stringify({language:$('#language').value,timezone:state.context?.timezone||'UTC',preferredSources:state.context?.preferredSources||[],interests:listValue($('#interests').value),exclusions:listValue($('#exclusions').value),...(city?{location:{...(state.context?.location||{}),city}}:{}),privacy:{useLocation:$('#use-location').checked,allowProfileLearning:$('#learn-profile').checked,allowNotifications:state.context?.privacy?.allowNotifications===true}})});
       await load(); setMessage('Профиль сохранён.');
     } catch (error) { setMessage(error.message, true); }
   });
