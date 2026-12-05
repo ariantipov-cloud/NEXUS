@@ -38,3 +38,12 @@ test('ranking is deterministic and uses stable tie breaking',()=>{
  const second=rankOpportunities([b,a],{signals,now:Date.parse('2026-12-06')}).map(x=>x.id);
  assert.deepEqual(first,second);
 });
+
+test('market scale uses explicit monetary values or explicit buyer counts only',()=>{
+ const money=rankOpportunity(base,{signals:[{id:'a',publisherDomain:'a.example',tam:'USD 50m'}]});
+ assert.equal(money.rankBreakdown.marketScaleBasis,'explicit_monetary_source_fields');
+ assert.ok(money.rankBreakdown.marketScaleEvidence[0].value===50000000);
+ const buyers=rankOpportunity(base,{signals:[{id:'a',publisherDomain:'a.example',buyerCount:25000}]});
+ assert.equal(buyers.rankBreakdown.marketScaleBasis,'explicit_buyer_count_fields');
+ assert.equal(buyers.rankBreakdown.marketScaleEvidence[0].value,25000);
+});
