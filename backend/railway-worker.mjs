@@ -2,6 +2,9 @@ import pg from 'pg';
 import {createBridgeDiscovery} from './bridge-discovery.mjs';
 import {normalizedTokens} from './text-normalization.mjs';
 import {interestCoverage} from './interest-semantics.mjs';
+import {normalizeObservation} from './information-model.mjs';
+import {extractVerifiedKnowledge,createOpenAICompatibleKnowledgeExtractor} from './knowledge-extraction.mjs';
+import {createPostgresKnowledgeRepository} from './postgres-knowledge-repository.mjs';
 
 const {Pool}=pg;
 const DATABASE_URL=process.env.DATABASE_URL;
@@ -9,6 +12,8 @@ if(import.meta.url===`file://${process.argv[1]}`&&!DATABASE_URL){console.error('
 const API_URL=(process.env.NEXUS_SEARCH_API_URL??'').replace(/\/$/,'');
 const INTERNAL_TOKEN=process.env.NEXUS_INTERNAL_TOKEN;
 const ENABLED=process.env.NEXUS_WORKER_ENABLED==='true';
+const KNOWLEDGE_EXTRACTION_ENABLED=process.env.NEXUS_KNOWLEDGE_EXTRACTION_ENABLED==='true'&&Boolean(process.env.NEXUS_KNOWLEDGE_API_KEY??process.env.GROQ_API_KEY);
+const knowledgeExtractor=KNOWLEDGE_EXTRACTION_ENABLED?createOpenAICompatibleKnowledgeExtractor({baseUrl:process.env.NEXUS_KNOWLEDGE_API_BASE_URL??'https://api.groq.com/openai/v1',apiKey:process.env.NEXUS_KNOWLEDGE_API_KEY??process.env.GROQ_API_KEY,model:process.env.NEXUS_KNOWLEDGE_MODEL??process.env.GROQ_MODEL??'openai/gpt-oss-20b'}):null;
 const MAX_USERS=Number(process.env.NEXUS_WORKER_MAX_USERS??100);
 const MAX_INTERESTS=8;
 const MAX_PAIRS=Number(process.env.NEXUS_WORKER_MAX_PAIRS??6);
@@ -51,6 +56,20 @@ export function summarizeBridgeCandidate(item,groups=[]){
  const source=url?new URL(url).hostname.replace(/^www[.]/,''):'unknown';
  const group=groups.find(x=>String(x.id)===String(item.pairId));
  return {pair:group?group.interestA+' × '+group.interestB:String(item.pairId??''),title:String(item.title??'Без названия').slice(0,140),source,score:Number(Number(item.bridgeScore??0).toFixed(2)),mode:String(item.bridgeMode??'unknown'),reason:String(item.bridgeReason??'').slice(0,180)};
+}
+export async function extractAndPersistKnowledge({userId,items=[],extractor,repository,observedAt=new Date().toISOString()}={}){
+ if(!extractor||!repository)return{status:'disabled',observations:0,entities:0,relationships:0};
+ const byId=new Map();
+ for(const item of items){
+  const url=item?.canonicalUrl??item?.url,provider=String(item?.provider??item?.sourceType??'web');
+  const observation=normalizeObservation({provider,sourceId:item?.sourceId??url,url,canonicalUrl:url,title:item?.title??item?.content?.title??'',body:item?.body??item?.snippet??item?.summary??item?.content?.body??'',publishedAt:item?.publishedAt??item?.published_at??null,language:item?.language??null,qualityScore:item?.qualityScore??null},{observedAt});
+  byId.set(observation.id,observation);
+ }
+ const observations=[...byId.values()];
+ if(!observations.length)return{status:'empty',observations:0,entities:0,relationships:0};
+ const graph=await extractVerifiedKnowledge({extractor,observations});
+ const persisted=await repository.persistGraph(String(userId),{observations,...graph});
+ return{status:'persisted',...persisted};
 }
 export async function saveCoreObservation(client,{url,title='',snippet='',provider='web',publishedAt=null}={}){
  const canonical=canonicalUrl(url);if(!canonical)return null;
@@ -95,17 +114,18 @@ async function run(){
   runId=started.rows[0].id;
   if(!ENABLED){await client.query("UPDATE nexus_worker_runs SET status='disabled',finished_at=NOW(),details=$2 WHERE id=$1",[runId,JSON.stringify({reason:'NEXUS_WORKER_ENABLED is not true'})]);console.log('NEXUS_WORKER disabled by configuration');return;}
   if(!DATABASE_URL||!API_URL||!INTERNAL_TOKEN)throw new Error('missing_required_configuration');
-  let coreObservationAvailable=false;
+  let coreObservationAvailable=false,knowledgeSchemaAvailable=false;
   try{const schema=await client.query("SELECT to_regclass('nexus_observations') AS table_name");coreObservationAvailable=Boolean(schema.rows[0]?.table_name);}catch{}
+  if(KNOWLEDGE_EXTRACTION_ENABLED){try{const schema=await client.query("SELECT to_regclass('nexus_knowledge_observations') AS observations,to_regclass('nexus_knowledge_entities') AS entities,to_regclass('nexus_knowledge_relationships') AS relationships,to_regclass('nexus_knowledge_entity_evidence') AS entity_evidence");const row=schema.rows[0]??{};knowledgeSchemaAvailable=Boolean(row.observations&&row.entities&&row.relationships&&row.entity_evidence);}catch{}}
   const users=await client.query('SELECT id FROM nexus_demo_users ORDER BY created_at DESC LIMIT $1',[MAX_USERS]);
-  let userCount=0,interestCount=0,skippedInterests=0,individualQueries=0,individualResults=0,synergyQueries=0,synergyResults=0,bridgePlans=0,bridgeCandidatesPrepared=0,bridgeJudged=0,bridgeAccepted=0,bridgeAcceptedGroq=0,bridgeAcceptedFallback=0,coreObservationWrites=0,coreObservationErrors=[],saved=0,errors=[],pairDiagnostics=[],bridgeAcceptedSamples=[];
+  let userCount=0,interestCount=0,skippedInterests=0,knowledgeExtractionBatches=0,knowledgeObservations=0,knowledgeEntities=0,knowledgeRelationships=0,knowledgeExtractionErrors=[],individualQueries=0,individualResults=0,synergyQueries=0,synergyResults=0,bridgePlans=0,bridgeCandidatesPrepared=0,bridgeJudged=0,bridgeAccepted=0,bridgeAcceptedGroq=0,bridgeAcceptedFallback=0,coreObservationWrites=0,coreObservationErrors=[],saved=0,errors=[],pairDiagnostics=[],bridgeAcceptedSamples=[];
   for(const user of users.rows){
    const interests=await client.query('SELECT id,topic FROM nexus_demo_interests WHERE user_id=$1 ORDER BY id LIMIT $2',[user.id,MAX_INTERESTS]);
    if(!interests.rows.length)continue;
    userCount++;
    const activeInterests=interests.rows.filter(interest=>isMeaningfulInterest(interest.topic));
    skippedInterests+=interests.rows.length-activeInterests.length;
-   const interestResults=new Map();
+   const interestResults=new Map(),knowledgeBatch=[];
    for(const interest of activeInterests){
     interestCount++;
     try{
@@ -116,6 +136,8 @@ async function run(){
       const match=overlap(interest.topic,text);
       if(match.coverage<0.5)continue;
       if(coreObservationAvailable){try{await saveCoreObservation(client,item);coreObservationWrites++;}catch(error){coreObservationErrors.push(String(error).slice(0,180));coreObservationAvailable=false;}}
+    knowledgeBatch.push(item);
+      knowledgeBatch.push(item);
       await saveDiscovery(client,{userId:user.id,interestId:interest.id,url,title:String(item.title??''),snippet:String(item.snippet??item.body??''),provider:String(item.provider??'web'),publishedAt:item.publishedAt});
       saved++;
      }
@@ -174,8 +196,16 @@ async function run(){
     if(item.bridgeMode==='groq')bridgeAcceptedGroq++;else bridgeAcceptedFallback++;
     saved++;
    }
+   if(KNOWLEDGE_EXTRACTION_ENABLED&&knowledgeSchemaAvailable&&knowledgeBatch.length){
+    for(let offset=0;offset<knowledgeBatch.length;offset+=40){
+     try{
+      const result=await extractAndPersistKnowledge({userId:String(user.id),items:knowledgeBatch.slice(offset,offset+40),extractor:knowledgeExtractor,repository:createPostgresKnowledgeRepository(pool)});
+      if(result.status==='persisted'){knowledgeExtractionBatches++;knowledgeObservations+=result.observations;knowledgeEntities+=result.entities;knowledgeRelationships+=result.relationships;}
+     }catch(error){knowledgeExtractionErrors.push({userId:String(user.id),error:String(error).slice(0,240)});}
+    }
+   }
   }
-  const details={users:userCount,interests:interestCount,skippedInterests,individualQueries,individualResults,synergyQueries,synergyResults,bridgePlans,bridgeCandidatesPrepared,bridgeJudged,bridgeAccepted,bridgeAcceptedGroq,bridgeAcceptedFallback,bridgeAcceptedSamples,coreObservationAvailable,coreObservationWrites,coreObservationErrors:coreObservationErrors.slice(0,10),bridgeStats:bridgeDiscovery.getStats(),pairDiagnostics:pairDiagnostics.slice(0,MAX_PAIRS),saved,errors:errors.slice(0,30)};
+  const details={users:userCount,interests:interestCount,skippedInterests,knowledgeExtractionEnabled:KNOWLEDGE_EXTRACTION_ENABLED,knowledgeSchemaAvailable,knowledgeExtractionBatches,knowledgeObservations,knowledgeEntities,knowledgeRelationships,knowledgeExtractionErrors:knowledgeExtractionErrors.slice(0,10),individualQueries,individualResults,synergyQueries,synergyResults,bridgePlans,bridgeCandidatesPrepared,bridgeJudged,bridgeAccepted,bridgeAcceptedGroq,bridgeAcceptedFallback,bridgeAcceptedSamples,coreObservationAvailable,coreObservationWrites,coreObservationErrors:coreObservationErrors.slice(0,10),bridgeStats:bridgeDiscovery.getStats(),pairDiagnostics:pairDiagnostics.slice(0,MAX_PAIRS),saved,errors:errors.slice(0,30)};
   await client.query("UPDATE nexus_worker_runs SET status=$2,finished_at=NOW(),details=$3 WHERE id=$1",[runId,errors.length?'partial':'success',JSON.stringify(details)]);
   console.log('NEXUS_WORKER completed '+JSON.stringify(details));
  }catch(error){
