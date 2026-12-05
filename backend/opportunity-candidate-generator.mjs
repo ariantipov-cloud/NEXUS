@@ -12,7 +12,7 @@ export function generateOpportunityCandidates({signals=[],knowledgeGraph={}}={})
   out.push({kind:'market_gap',subtype:gap.gapType,signalIds:ids,domains:gap.domains,evidence:gap.evidence,compatibility:gap.compatibility,structured:gap.structured,problem:gap.problem,solution:gap.solution,demandTypes:gap.demandTypes,supplyTypes:gap.supplyTypes,entities:unique(rows.flatMap(x=>Array.isArray(x.entities)?x.entities.map(e=>typeof e==='string'?e:e?.name):[])),targetAudience:rows.map(x=>x.targetAudience??x.audience??x.customerSegments).find(Boolean)??null,competitiveEvidence:rows.flatMap(x=>[...(Array.isArray(x.competitors)?x.competitors:[]),...(Array.isArray(x.existingSolutions)?x.existingSolutions:[]),...(Array.isArray(x.alternatives)?x.alternatives:[])]).filter(Boolean)});
  }
  for(const bridge of bridges){
-  const ids=bridge.signalIds??[],rows=ids.map(id=>index.get(id)).filter(Boolean);
+  const ids=bridge.signalIds??[],rows=ids.map(id=>signalIndex.get(id)).filter(Boolean);
   if(ids.length<2&&!(bridge.graphConnections??[]).length)continue;
   const hasDemand=rows.some(row=>normalized.find(x=>x.id===row.id)?.demand.length);
   const hasSupply=rows.some(row=>normalized.find(x=>x.id===row.id)?.supply.length);
