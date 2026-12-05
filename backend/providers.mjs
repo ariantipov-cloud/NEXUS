@@ -97,7 +97,7 @@ export function createOsmProvider({fetchImpl=fetch,timeoutMs=15000,radiusMeters=
   const center=await geocode(place);if(!center)return [];
   const radius=Math.min(10000,Math.max(500,Number(radiusMeters)||5000));
   const count=Math.min(100,Math.max(1,Number(maxElements)||60));
-  const q=`[out:json][timeout:15];(nwr(around:${radius},${center.lat},${center.lon})[tourism];nwr(around:${radius},${center.lat},${center.lon})[leisure];nwr(around:${radius},${center.lat},${center.lon})[amenity];nwr(around:${radius},${center.lat},${center.lon})[natural];nwr(around:${radius},${center.lat},${center.lon})[route];);out center tags ${count};`;
+  const q=`[out:json][timeout:15];(nwr(around:${radius},${center.lat},${center.lon})[tourism];nwr(around:${radius},${center.lat},${center.lon})[leisure];nwr(around:${radius},${center.lat},${center.lon})[amenity];nwr(around:${radius},${center.lat},${center.lon})[natural];nwr(around:${radius},${center.lat},${center.lon})[route]; );out center ${count};`;
   const key='pois:'+place.toLowerCase()+':'+radius;let rows=cache.get(key);
   if(rows&&rows.expires>Date.now())return rows.value.slice(0,limit);
   await pause();const data=await getJson(overpassUrl,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({data:q}).toString()});
@@ -107,12 +107,12 @@ export function createOsmProvider({fetchImpl=fetch,timeoutMs=15000,radiusMeters=
    const lat=Number(el.lat??el.center?.lat),lon=Number(el.lon??el.center?.lon);
    const details=Object.entries(tags).filter(([k])=>['tourism','leisure','amenity','natural','route','sport','access','opening_hours'].includes(k)).map(([k,v])=>`${k}: ${v}`).join('; ');
    const semanticTags=[];
-   if(tags.leisure==='park'||tags.leisure==='garden')semanticTags.push('park green space outdoor recreation nature walking picnic');
-   if(tags.natural==='beach'||tags.sport==='swimming')semanticTags.push('beach coast swimming sea outdoor recreation');
-   if(tags.route==='bicycle'||tags.route==='mtb'||tags.bicycle==='yes')semanticTags.push('cycling bicycle bike route');
-   if(tags.tourism==='attraction'||tags.tourism==='viewpoint')semanticTags.push('tourist attraction sightseeing viewpoint');
-   if(tags.leisure==='sports_centre'||tags.leisure==='pitch')semanticTags.push('sports fitness activity');
-   if(tags.amenity==='restaurant'||tags.amenity==='cafe')semanticTags.push('food restaurant cafe dining');
+   if(tags.leisure==='park'||tags.leisure==='garden')semanticTags.push('park green space outdoor recreation nature walking picnic парк сад зелёная зона прогулки отдых');
+   if(tags.natural==='beach'||tags.sport==='swimming')semanticTags.push('beach coast swimming sea outdoor recreation пляж море побережье плавание купание');
+   if(tags.route==='bicycle'||tags.route==='mtb'||tags.bicycle==='yes')semanticTags.push('cycling bicycle bike route велосипед велосипедный маршрут велопрогулка');
+   if(tags.tourism==='attraction'||tags.tourism==='viewpoint')semanticTags.push('tourist attraction sightseeing viewpoint достопримечательность экскурсия смотровая площадка');
+   if(tags.leisure==='sports_centre'||tags.leisure==='pitch')semanticTags.push('sports fitness activity спорт фитнес тренировка спортивная площадка');
+   if(tags.amenity==='restaurant'||tags.amenity==='cafe')semanticTags.push('food restaurant cafe dining еда ресторан кафе обед');
    const type=el.type??'node',id=el.id;
    return normalizeCandidate('osm',{title:name,url:`https://www.openstreetmap.org/${type}/${id}`,description:[details,...semanticTags].filter(Boolean).join('; ')||'OpenStreetMap map feature',location:center.label,category:null});
   }).filter(Boolean);
