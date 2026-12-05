@@ -50,7 +50,7 @@ export function createOpportunityEngine({defaultLimit=10,minScore=.2}={}){
   const mutationParents=new Map();
   for(const parent of [...priorOpportunities,...opportunities]){if(parent.fingerprint)mutationParents.set(parent.fingerprint,parent);}
   const mutations=mutateOpportunities([...mutationParents.values()],{signals,now,limit:Math.min(12,limit)});
-  for(const mutation of mutations){mutation.lifecycle=evaluateOpportunityLifecycle(mutation,{signals,now});mutation.dimensions.lifecycle=mutation.lifecycle;mutation.explanations=[{code:'opportunity_mutation',text:'Гипотеза получена комбинированием двух родительских возможностей; требуется отдельная проверка.',evidence:mutation.signalIds??[]}];}
+  for(const mutation of mutations){mutation.thesis=formulateOpportunityThesis(mutation,signals,{now});mutation.hypothesis.commercialThesis=mutation.thesis;mutation.dimensions.commercialThesisConfidence=mutation.thesis.confidence;mutation.dimensions.missingCommercialEvidence=mutation.thesis.missingEvidence.length;mutation.lifecycle=evaluateOpportunityLifecycle(mutation,{signals,now});mutation.dimensions.lifecycle=mutation.lifecycle;mutation.explanations=[{code:'opportunity_mutation',text:'Гипотеза получена комбинированием двух родительских возможностей; требуется отдельная проверка.',evidence:mutation.signalIds??[]},{code:'commercial_thesis',text:mutation.thesis.oneLine,evidence:mutation.thesis.evidence.supporting.map(x=>x.signalId)}];}
   opportunities.push(...mutations);
   const dnaRelations=findSimilarOpportunityDNA(opportunities.filter(x=>x.kind!=='opportunity_mutation'),{minScore:.24,limit:40});
   const dnaById=new Map();
