@@ -47,3 +47,12 @@ test('market scale uses explicit monetary values or explicit buyer counts only',
  assert.equal(buyers.rankBreakdown.marketScaleBasis,'explicit_buyer_count_fields');
  assert.equal(buyers.rankBreakdown.marketScaleEvidence[0].value,25000);
 });
+
+test('learned user preference adjusts the final commercial rank in both directions',()=>{
+ const neutral=rankOpportunity(base,{signals,now:Date.parse('2026-12-06')});
+ const positive=rankOpportunity({...base,learning:{adjustment:.25,matchedFeatures:['reason:evidence']}},{signals,now:Date.parse('2026-12-06')});
+ const negative=rankOpportunity({...base,learning:{adjustment:-.25,matchedFeatures:['reason:evidence']}},{signals,now:Date.parse('2026-12-06')});
+ assert.ok(positive.rankScore>neutral.rankScore);
+ assert.ok(negative.rankScore<neutral.rankScore);
+ assert.equal(positive.rankBreakdown.learning.matchedFeatures[0],'reason:evidence');
+});
