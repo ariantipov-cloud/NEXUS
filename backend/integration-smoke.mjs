@@ -9,6 +9,7 @@ import {saveCoreObservation,ensureSchema} from './railway-worker.mjs';
 import {createOpportunityEngine} from './opportunity-engine.mjs';
 import {createDiscoveryService} from './discovery-service.mjs';
 import {createProfile} from './profile-model.mjs';
+import {buildTypedKnowledgeGraph,findEvidencePaths} from './knowledge-graph-engine.mjs';
 
 const {Pool}=pg;
 const databaseUrl=process.env.DATABASE_URL;
@@ -63,6 +64,10 @@ try{
  assert.equal(graph.entities.length,2);
  assert.ok(graph.entities.every(entity=>entity.evidenceObservationIds.includes(legacy.rows[0].id)));
  assert.equal(graph.relationships.length,1);assert.equal(graph.relationships[0].direction,'undirected');assert.equal(graph.relationships[0].claimStatus,'attributed_claim');assert.deepEqual(graph.relationships[0].sourceDomains,['example.test']);
+ const composedGraph=buildTypedKnowledgeGraph({observations:[observation],entities:graph.entities.map(entity=>({...entity,evidenceObservationIds:entity.knowledgeEvidenceObservationIds})),relationships:graph.relationships,observationEntityLinks:graph.entities.flatMap(entity=>entity.knowledgeEvidenceObservationIds.map(observationId=>({observationId,entityId:entity.id,sourceDomains:['example.test']})))});
+ const graphPaths=findEvidencePaths(composedGraph,{from:{kind:'observation',id:observation.id},to:{kind:'entity',id:lab.id},maxDepth:2});
+ assert.ok(graphPaths.length>0,'Persisted PostgreSQL graph must compose into evidence-backed multi-hop paths');
+ assert.ok(graphPaths[0].edges.every(edge=>edge.evidenceObservationIds.length>0));
  const opportunityRepo=createPostgresRepositories(pool).opportunities;
  const stored=await opportunityRepo.upsert('ci-opportunity-user',{fingerprint:'smoke-opportunity',title:'Smoke opportunity',status:'validated',score:.72,confidence:.8,risk:.2,kind:'market_gap',subtype:'demand_gap',dimensions:{demand:.8},hypothesis:{statement:'Test only'},evidence:[{id:legacy.rows[0].id}],domains:['tourism'],nextActions:['Interview customers']});
  assert.ok(stored.id);
