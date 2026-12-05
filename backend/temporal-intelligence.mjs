@@ -12,13 +12,13 @@ const body=c=>[c.title,c.body,c.summary,c.description,c.content?.title,c.content
 
 export function analyzeTemporalSignals(cluster=[],{now=Date.now(),windowDays=30}={}){
  const rows=cluster.map(c=>({candidate:c,time:date(c),source:source(c),terms:terms(body(c))})).filter(x=>x.time!==null&&x.time<=now+86400000);
- const sources=uniq(rows.map(x=>x.source).filter(x=>x!=='unknown')),days=uniq(rows.map(x=>new Date(x.time).toISOString().slice(0,10)));
+ const sources=uniq(rows.map(x=>x.source).filter(x=>x!=='unknown')),independentRows=[];for(const row of rows){const syndicated=independentRows.some(prior=>prior.source!==row.source&&overlap(prior.terms,row.terms)>=.82);if(!syndicated)independentRows.push(row);}const independentSources=uniq(independentRows.map(x=>x.source).filter(x=>x!=='unknown')),days=uniq(rows.map(x=>new Date(x.time).toISOString().slice(0,10)));
  const recent=rows.filter(x=>x.time>=now-windowDays*86400000),older=rows.filter(x=>x.time<now-windowDays*86400000&&x.time>=now-windowDays*2*86400000);
  const countRecent=recent.length,countOlder=older.length,rateRecent=countRecent/Math.max(1,windowDays),rateOlder=countOlder/Math.max(1,windowDays);
  const growth=countOlder===0?(countRecent>=3?1:0):clamp((rateRecent-rateOlder)/(rateOlder+.05),0,1);
  const freq=new Map();for(const row of recent)for(const term of row.terms){if(term.length<4)continue;const x=freq.get(term)??{count:0,sources:new Set(),dates:new Set()};x.count++;x.sources.add(row.source);x.dates.add(new Date(row.time).toISOString().slice(0,10));freq.set(term,x);}
  const emerging=[...freq.entries()].filter(([,v])=>v.count>=2&&v.sources.size>=2).map(([term,v])=>({term,count:v.count,sourceCount:v.sources.size,activeDays:v.dates.size})).sort((a,b)=>b.sourceCount-a.sourceCount||b.count-a.count).slice(0,8);
- const temporalSpread=clamp(days.length/Math.max(2,Math.min(10,rows.length))),independence=sources.length<=1?0:clamp((sources.length-1)/2);
+ const temporalSpread=clamp(days.length/Math.max(2,Math.min(10,rows.length))),independence=independentSources.length<=1?0:clamp((independentSources.length-1)/2);
  const sameSourceConcentration=rows.length?Math.max(...sources.map(s=>rows.filter(x=>x.source===s).length))/rows.length:1;
  const repetitionPenalty=clamp(Math.max(0,sameSourceConcentration-.5)*1.5);
  const recency=rows.length?clamp(Math.exp(-Math.max(0,now-Math.max(...rows.map(x=>x.time)))/(21*86400000))):0;
@@ -35,7 +35,7 @@ export function analyzeTemporalSignals(cluster=[],{now=Date.now(),windowDays=30}
  if(sources.length<2)flags.push('single_source_only');
  if(noiseRisk>=.65)flags.push('high_false_positive_risk');
  if(countRecent<2)flags.push('no_recent_acceleration');
- return {eventTimeline,observationCount:rows.length,independentSourceCount:sources.length,activeDays:days.length,weakSignalScore:Number(weakSignal.toFixed(4)),trendStrength:Number(trendStrength.toFixed(4)),growth:Number(growth.toFixed(4)),emergingTopics:emerging,corroboration:Number(corroboration.toFixed(4)),noiseRisk:Number(noiseRisk.toFixed(4)),repetitionPenalty:Number(repetitionPenalty.toFixed(4)),forecast:{horizonDays:forecastHorizonDays,impact:Number(forecastImpact.toFixed(4)),confidence:Number(forecastConfidence.toFixed(4)),label:forecastImpact>=.7&&forecastConfidence>=.55?'high_potential':forecastImpact>=.4?'watch':'uncertain'},flags,eligibleForEmergingTrend:rows.length>=3&&sources.length>=2&&days.length>=2&&trendStrength>=.35&&noiseRisk<.7};
+ return {eventTimeline,observationCount:rows.length,independentSourceCount:independentSources.length,observedProviderCount:sources.length,activeDays:days.length,weakSignalScore:Number(weakSignal.toFixed(4)),trendStrength:Number(trendStrength.toFixed(4)),growth:Number(growth.toFixed(4)),emergingTopics:emerging,corroboration:Number(corroboration.toFixed(4)),noiseRisk:Number(noiseRisk.toFixed(4)),repetitionPenalty:Number(repetitionPenalty.toFixed(4)),forecast:{horizonDays:forecastHorizonDays,impact:Number(forecastImpact.toFixed(4)),confidence:Number(forecastConfidence.toFixed(4)),label:forecastImpact>=.7&&forecastConfidence>=.55?'high_potential':forecastImpact>=.4?'watch':'uncertain'},flags,eligibleForEmergingTrend:rows.length>=3&&sources.length>=2&&days.length>=2&&trendStrength>=.35&&noiseRisk<.7};
 }
 
 const FEEDBACK={useful:1,save:1.25,not_relevant:-1,already_seen:-.45,dismiss:-.7,hide_source:-.9};
