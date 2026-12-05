@@ -73,7 +73,7 @@ export function buildOpportunityConcept(candidate={},signals=[],{now=Date.now()}
   {claim:'problem',statement:problemLabel,signalIds:demandIds,confidence:Number(clamp(.35+Math.min(.45,sourceCount*.12)).toFixed(3))},
   {claim:'capability',statement:capability,signalIds:supplyIds,confidence:Number(clamp(.3+Math.min(.5,supplyRows.length*.18)).toFixed(3))},
   {claim:'target_audience',statement:audience.label,signalIds:audience.evidenceSignalIds,confidence:audience.confidence},
-  {claim:'timing',statement:whyNow,signalIds:rows.filter(x=>{const t=dateOf(x);return t!==null&&now-t<=30*86400000;}).map(x=>String(x.id)),confidence:recentCapability||recentDemand?.55:.3}
+  {claim:'timing',statement:whyNow,signalIds:rows.filter(x=>{const t=dateOf(x);return t!==null&&now-t<=30*86400000;}).map(x=>String(x.id)),confidence:(recentCapability||recentDemand)? .55 : .3}
  ];
  return {
   status:'hypothesis_only',productHypothesis,problem:{label:problemLabel,signalIds:demandIds},proposedCapability:{label:capability,deliveryModel:delivery,signalIds:supplyIds},targetAudience:audience,
@@ -84,7 +84,7 @@ export function buildOpportunityConcept(candidate={},signals=[],{now=Date.now()}
   validationPlan:['Confirm the problem with independent buyers, not only public discussion.','Demonstrate that the cited capability works for the target workflow.','Test pricing and willingness to pay before estimating revenue.','Check incumbent products, integration cost, regulation, and distribution access.'],
   risks:['Signals may be related by wording but not by a shared buying process.','The capability may not be mature, accessible, or legally usable.','Publicly expressed need may not translate into paid demand.'],
   evidence:{signalIds:rows.map(x=>String(x.id)),demandSignalIds:demandIds,supplySignalIds:supplyIds,publisherCount:sourceCount},
-  confidence:{problem:Number(clamp(.35+Math.min(.45,sourceCount*.12)).toFixed(3)),capability:Number(clamp(.3+Math.min(.5,supplyRows.length*.18)).toFixed(3)),audience:audience.confidence,commercial:explicitPricing.length?.55:.2},
+  confidence:{problem:Number(clamp(.35+Math.min(.45,sourceCount*.12)).toFixed(3)),capability:Number(clamp(.3+Math.min(.5,supplyRows.length*.18)).toFixed(3)),audience:audience.confidence,commercial:explicitPricing.length ? .55 : .2},
   limitations:['This is a structured hypothesis generated from source metadata and text patterns, not a market study.','No market size, revenue forecast, pricing level, or profitability is asserted.']
  };
 }
