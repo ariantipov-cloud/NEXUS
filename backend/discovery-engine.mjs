@@ -57,7 +57,8 @@ function makeClusters(items,threshold=.34,knowledgeGraph={}){
  const parent=items.map((_,i)=>i),find=x=>parent[x]===x?x:(parent[x]=find(parent[x])),join=(a,b)=>{a=find(a);b=find(b);if(a!==b)parent[b]=a;};
  const entityIds=new Map((knowledgeGraph.entities??[]).map(e=>[norm(e.name),e.id]));
  const relations=(knowledgeGraph.relationships??[]).map(r=>({...r,fromName:(knowledgeGraph.entities??[]).find(e=>e.id===r.fromEntityId)?.name??r.fromEntityId,toName:(knowledgeGraph.entities??[]).find(e=>e.id===r.toEntityId)?.name??r.toEntityId}));
- const features=items.map(c=>({words:wordsIn(c),entities:unique((c.entities??[]).map(x=>norm(typeof x==='string'?x:x?.name??'')).filter(Boolean)),entityIds:unique([...(c.entityIds??[]),...(c.entities??[]).map(x=>typeof x==='string'?entityIds.get(norm(x)):x?.id??entityIds.get(norm(x?.name))).filter(Boolean)]),place:norm(c.location??''),time:dateOf(c)}));
+ const entitiesByObservation=new Map();for(const entity of knowledgeGraph.entities??[])for(const observationId of entity.evidenceObservationIds??[]){const list=entitiesByObservation.get(observationId)??[];list.push(entity.id);entitiesByObservation.set(observationId,list);}
+ const features=items.map(c=>({words:wordsIn(c),entities:unique((c.entities??[]).map(x=>norm(typeof x==='string'?x:x?.name??'')).filter(Boolean)),entityIds:unique([...(c.entityIds??[]),...(c.entities??[]).map(x=>typeof x==='string'?entityIds.get(norm(x)):x?.id??entityIds.get(norm(x?.name))).filter(Boolean),...(entitiesByObservation.get(c.id)??[]),...(c.observationIds??[]).flatMap(id=>entitiesByObservation.get(id)??[])]),place:norm(c.location??''),time:dateOf(c)}));
  const graphEdges=[];
  for(let i=0;i<items.length;i++)for(let j=i+1;j<items.length;j++){
   const a=features[i],b=features[j],lexical=jaccard(a.words,b.words),entity=a.entities.length&&b.entities.length?jaccard(a.entities,b.entities):0;
