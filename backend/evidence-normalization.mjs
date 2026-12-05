@@ -20,16 +20,17 @@ export function canonicalizeEvidenceUrl(value){
 }
 export function publisherIdentity(candidate={}){
  const explicit=first(candidate.publisherDomain,candidate.sourceDomain,candidate.domain,candidate.host,candidate.provenance?.publisherDomain);
- if(explicit){try{return new URL(explicit.includes('://')?explicit:'https://'+explicit).hostname.toLowerCase().replace(/^www\./,'');}catch{}}
+ if(explicit){try{const url=new URL(explicit.includes('://')?explicit:'https://'+explicit);if(['http:','https:'].includes(url.protocol)&&url.hostname)return url.hostname.toLowerCase().replace(/^www\./,'');}catch{}}
  const raw=first(candidate.canonicalUrl,candidate.url,candidate.provenance?.url);
- if(raw){try{return new URL(raw).hostname.toLowerCase().replace(/^www\./,'');}catch{}}
+ if(raw){try{const url=new URL(raw);if(['http:','https:'].includes(url.protocol)&&url.hostname)return url.hostname.toLowerCase().replace(/^www\./,'');}catch{}}
  const provider=clean(first(candidate.publisher,candidate.provider,candidate.sourceName,candidate.source,candidate.sourceType,'unknown'),120).toLowerCase();
  return provider||'unknown';
 }
 export function normalizeObservation(input={},index=0){
  const content=input.content&&typeof input.content==='object'?input.content:{};
  const provenance=input.provenance&&typeof input.provenance==='object'?input.provenance:{};
- const canonicalUrl=canonicalizeEvidenceUrl(first(input.canonicalUrl,input.url,provenance.canonicalUrl,provenance.url));
+ const urlCandidates=[input.canonicalUrl,input.url,provenance.canonicalUrl,provenance.url];
+ const canonicalUrl=urlCandidates.map(canonicalizeEvidenceUrl).find(Boolean)??null;
  const publishedAt=first(input.publishedAt,input.published_at,input.createdAt,input.created_at,input.temporal?.publishedAt,null);
  const parsedDate=publishedAt===null?null:(typeof publishedAt==='number'?(publishedAt<1e12?publishedAt*1000:publishedAt):Date.parse(publishedAt));
  const validDate=Number.isFinite(parsedDate)?new Date(parsedDate).toISOString():null;
@@ -39,7 +40,8 @@ export function normalizeObservation(input={},index=0){
  const publisherDomain=publisherIdentity({...input,canonicalUrl});
  const provider=clean(first(input.provider,input.source,input.sourceType,input.source_type,input.sourceName,publisherDomain),120).toLowerCase();
  const id=clean(first(input.id,input.observationId,input.observation_id,canonicalUrl,provider+':'+title+':'+index),180);
- const sourceUrl=safeEvidenceUrl(first(input.url,provenance.url,canonicalUrl,''));
+ const sourceCandidates=[input.url,provenance.url,input.canonicalUrl,provenance.canonicalUrl];
+ const sourceUrl=sourceCandidates.map(safeEvidenceUrl).find(Boolean)??canonicalUrl;
  const evidence={id,title,url:sourceUrl||null,canonicalUrl,publisherDomain,provider,publishedAt:validDate};
  return {
   ...input,id,title,body,summary,url:sourceUrl||null,canonicalUrl,publisherDomain,provider,
