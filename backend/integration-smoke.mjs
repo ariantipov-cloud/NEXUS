@@ -5,7 +5,7 @@ import {createNexusRuntime} from './server.mjs';
 import {createPostgresKnowledgeRepository} from './postgres-knowledge-repository.mjs';
 import {normalizeObservation,normalizeEntity,normalizeRelationship} from './information-model.mjs';
 import {createPostgresRepositories} from './postgres-repositories.mjs';
-import {saveCoreObservation} from './railway-worker.mjs';
+import {saveCoreObservation,ensureSchema} from './railway-worker.mjs';
 import {createOpportunityEngine} from './opportunity-engine.mjs';
 import {createDiscoveryService} from './discovery-service.mjs';
 import {createProfile} from './profile-model.mjs';
@@ -21,6 +21,10 @@ try{
  await client.query(`CREATE TABLE nexus_demo_users (id UUID PRIMARY KEY, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
  CREATE TABLE nexus_demo_interests (id BIGSERIAL PRIMARY KEY, user_id UUID NOT NULL REFERENCES nexus_demo_users(id) ON DELETE CASCADE, topic TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
  CREATE TABLE nexus_demo_discoveries (id BIGSERIAL PRIMARY KEY, user_id UUID NOT NULL REFERENCES nexus_demo_users(id) ON DELETE CASCADE, interest_id BIGINT REFERENCES nexus_demo_interests(id) ON DELETE SET NULL, url TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', snippet TEXT NOT NULL DEFAULT '', provider TEXT NOT NULL DEFAULT 'web', published_at TIMESTAMPTZ, feedback TEXT, discovered_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), UNIQUE(user_id,url));`);
+ // Prove a fresh legacy worker database can bootstrap the shared evidence store.
+ await ensureSchema(client);
+ const workerSchema=await client.query("SELECT to_regclass('nexus_observations') AS table_name");
+ assert.ok(workerSchema.rows[0]?.table_name,'Worker must create the shared observation table before ingestion');
  const migrations=(await readdir(new URL('./migrations/',import.meta.url))).filter(x=>x.endsWith('.sql')).sort();
  assert.equal(migrations.length,9,'all nine migrations must be present');
  for(const file of migrations)await client.query(await readFile(new URL('./migrations/'+file,import.meta.url),'utf8'));
