@@ -15,6 +15,7 @@ const wordsIn=c=>terms([c.title,c.body,c.summary,c.description,c.category,c.tags
 const canonical=value=>{try{const u=new URL(String(value));if(!['http:','https:'].includes(u.protocol))return null;u.hash='';for(const k of [...u.searchParams.keys()])if(/^(utm_|fbclid$|gclid$|ref$)/i.test(k))u.searchParams.delete(k);u.hostname=u.hostname.toLowerCase();return u.toString().replace(/\/$/,'');}catch{return null;}};
 const sourceOf=c=>text(c.provider??c.source??c.sourceName??'unknown').toLowerCase();
 const sourceList=c=>unique([sourceOf(c),...(c.alternateSources??[])]).filter(x=>x&&x!=='unknown');
+const sourceList=c=>unique([sourceOf(c),...(c.alternateSources??[])]).filter(x=>x&&x!=='unknown');
 const dateOf=c=>{const v=c.publishedAt??c.published_at??c.createdAt;const n=typeof v==='number'?(v<1e12?v*1000:v):Date.parse(v??'');return Number.isFinite(n)?n:null;};
 const titleKey=c=>norm(c.title)+'|'+norm(c.body??c.summary??c.description).slice(0,400);
 const idOf=(c,i)=>text(c.id)||canonical(c.canonicalUrl??c.url)||(sourceOf(c)+':'+titleKey(c)+':'+i);
@@ -87,7 +88,7 @@ function explain(cluster,match,dimensions){
  */
 export function createDiscoveryEngine({enrichers=[],scorers=[],clusterThreshold=.34}={}){
  return {async discover({candidates=[],profile={},intentions=[],feedbackByCandidate={},now=Date.now(),limit=20}={}){
-  const started=Date.now(),signals=profileSignals(profile,intentions),adapterErrors=[];let enriched=candidates.map(c=>({...c}));
+  const started=Date.now(),signals=profileSignals(profile,intentions),adapterErrors=[];let enriched=candidates.map(c=>({...c,title:c.title??c.content?.title,body:c.body??c.content?.body,summary:c.summary??c.content?.summary,url:c.url??c.provenance?.url,canonicalUrl:c.canonicalUrl??c.provenance?.canonicalUrl,publishedAt:c.publishedAt??c.temporal?.publishedAt,location:c.location??c.geo?.label}));
   for(const enrich of enrichers)enriched=await Promise.all(enriched.map(async candidate=>{try{const patch=await enrich({candidate,profile});return patch?{...candidate,...patch}:candidate;}catch(error){adapterErrors.push({adapter:enrich.name??'enricher',candidateId:candidate.id??null,error:String(error?.message??error)});return candidate;}}));
   const dedup=deduplicate(enriched),clusters=makeClusters(dedup.items,clusterThreshold),items=[];
   for(const cluster of clusters){
