@@ -14,12 +14,16 @@ thesis, an evidence assessment, a ranking breakdown, and explanation records. Th
 benchmark fails on false-positive or missed validated scenarios and on excessive
 runtime. These fixtures are regression tests, not live-market accuracy claims.
 
-### Read-only evaluation of exported observations
+### Read-only export and evaluation of real observations
 
-A real observation export can be evaluated without writing to production:
+The repository includes a tenant-scoped PostgreSQL exporter. It requires an explicit
+authenticated tenant ID, opens a `READ ONLY` transaction, applies a statement timeout,
+and exports at most 1,000 observations plus that tenant's entities, relationships,
+and evidence links. It does not include the tenant ID in the resulting file.
 
 ```bash
-NEXUS_EVAL_DATASET=/path/to/observations.json npm run evaluate:opportunities:dataset
+DATABASE_URL="$DATABASE_URL" NEXUS_EVAL_USER_ID="<authenticated-tenant-id>" NEXUS_EVAL_OUTPUT=/tmp/nexus-observations.json npm run export:opportunities:dataset
+NEXUS_EVAL_DATASET=/tmp/nexus-observations.json npm run evaluate:opportunities:dataset
 ```
 
 Expected JSON shape:
@@ -57,4 +61,4 @@ retains evidence, thesis, contradiction and rank explanations for human review.
 The current CI suite uses deterministic fixtures and PostgreSQL integration smoke
 data. No production observation export has been loaded into this branch yet, so
 real-world precision/recall remains unmeasured until an actual exported dataset is
-provided and labeled.
+provided and labeled. The exporter and evaluator are ready for that isolated run.
