@@ -28,10 +28,10 @@ export function buildTypedKnowledgeGraph(input={}){
   const confidence=clamp(raw.confidence??defaults.confidence??.5);
   const identity=[fromKind,fromId,type,toKind,toId].join('|'),id='edge_'+digest(identity).slice(0,40),prior=edges.get(id);
   const sources=uniq(raw.sourceDomains??defaults.sourceDomains);
-  const edge={id,from:{kind:fromKind,id:fromId},to:{kind:toKind,id:toId},type,confidence:Math.max(confidence,prior?.confidence??0),evidenceObservationIds:uniq([...(prior?.evidenceObservationIds??[]),...evidenceObservationIds]),sourceDomains:uniq([...(prior?.sourceDomains??[]),...sources]),temporal:{start:validTime(raw.validFrom??defaults.validFrom),end:validTime(raw.validTo??defaults.validTo)},direction:raw.direction==='undirected'?'undirected':'directed',claimStatus:type==='caused_by_claim'?'attributed_claim':'association'};
+  const edge={id,from:{kind:fromKind,id:fromId},to:{kind:toKind,id:toId},type,confidence:Math.max(confidence,prior?.confidence??0),evidenceObservationIds:uniq([...(prior?.evidenceObservationIds??[]),...evidenceObservationIds]),sourceDomains:uniq([...(prior?.sourceDomains??[]),...sources]),temporal:{start:validTime(raw.validFrom??defaults.validFrom),end:validTime(raw.validTo??defaults.validTo)},direction:raw.direction==='undirected'?'undirected':'directed',claimStatus:['association','attributed_claim','hypothesis'].includes(raw.claimStatus)?raw.claimStatus:(type==='caused_by_claim'?'attributed_claim':'association')};
   edges.set(id,edge);acceptedEdgeCount++;return true;
  };
- for(const row of input.relationships??[])addEdge({fromKind:'entity',toKind:'entity',fromId:row.fromEntityId,toId:row.toEntityId,type:row.type,confidence:row.confidence,evidenceObservationIds:row.evidenceObservationIds,sourceDomains:row.sourceDomains});
+ for(const row of input.relationships??[])addEdge({fromKind:'entity',toKind:'entity',fromId:row.fromEntityId,toId:row.toEntityId,type:row.type,confidence:row.confidence,direction:row.direction,validFrom:row.validFrom,validTo:row.validTo,claimStatus:row.claimStatus,evidenceObservationIds:row.evidenceObservationIds,sourceDomains:row.sourceDomains});
  for(const row of input.observationEntityLinks??[])addEdge({fromKind:'observation',toKind:'entity',fromId:row.observationId,toId:row.entityId,type:row.type??'mentions',confidence:row.confidence,direction:'undirected',evidenceObservationIds:row.evidenceObservationIds??[row.observationId],sourceDomains:row.sourceDomains});
  for(const row of input.eventLinks??[])addEdge(row);
  for(const row of input.needCapabilityLinks??[])addEdge(row);
