@@ -1,0 +1,57 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createPostgresRepositories} from './postgres-repositories.mjs';
+
+const opportunityRow={
+ id:'11111111-1111-4111-8111-111111111111',user_id:'tenant-a',fingerprint:'fp-1',
+ title:'Opportunity',status:'emerging',score:'0.7',confidence:'0.8',risk:'0.2',
+ kind:'market_gap',subtype:'demand_gap',dimensions:{},hypothesis:{},
+ evidence:[],domains:['tourism'],next_actions:[],first_seen:new Date(),last_seen:new Date(),expires_at:null
+};
+
+test('opportunity upsert creates tenant-scoped normalized links only for canonical observation UUIDs',async()=>{
+ const calls=[];
+ const db={async query(sql,params=[]){
+  calls.push({sql,params});
+  if(sql.includes('INSERT INTO nexus_opportunities'))return{rows:[{...opportunityRow,evidence:JSON.parse(params[11])}],rowCount:1};
+  if(sql.includes('INSERT INTO nexus_opportunity_evidence'))return{rows:[{observation_id:params[2][0]},{observation_id:params[2][1]}],rowCount:2};
+  return{rows:[],rowCount:0};
+ }};
+ const repo=createPostgresRepositories(db);
+ const result=await repo.opportunities.upsert('tenant-a',{
+  fingerprint:'fp-1',title:'Opportunity',status:'emerging',score:.7,confidence:.8,risk:.2,
+  kind:'market_gap',subtype:'demand_gap',dimensions:{},hypothesis:{},
+  evidence:[
+   {id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'},
+   {id:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'},
+   {id:'not-a-database-id'}
+  ],domains:['tourism'],nextActions:[]
+ });
+ const link=calls.find(x=>x.sql.includes('INSERT INTO nexus_opportunity_evidence'));
+ assert.ok(link);
+ assert.equal(link.params[0],'tenant-a');
+ assert.equal(link.params[1],opportunityRow.id);
+ assert.deepEqual(link.params[2],[
+  'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+  'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+ ]);
+ assert.equal(result.evidenceLinkCount,2);
+ assert.match(link.sql,/FROM nexus_observations obs WHERE obs.id=ANY\(\$3::uuid\[\]\)/);
+});
+
+test('opportunity upsert skips normalized evidence query when no canonical IDs exist',async()=>{
+ const calls=[];
+ const db={async query(sql,params=[]){
+  calls.push({sql,params});
+  if(sql.includes('INSERT INTO nexus_opportunities'))return{rows:[opportunityRow],rowCount:1};
+  return{rows:[],rowCount:0};
+ }};
+ const repo=createPostgresRepositories(db);
+ const result=await repo.opportunities.upsert('tenant-a',{
+  fingerprint:'fp-1',title:'Opportunity',status:'emerging',score:.7,confidence:.8,risk:.2,
+  kind:'market_gap',subtype:'demand_gap',dimensions:{},hypothesis:{},
+  evidence:[{id:'synthetic-test-id'}],domains:[],nextActions:[]
+ });
+ assert.equal(calls.filter(x=>x.sql.includes('INSERT INTO nexus_opportunity_evidence')).length,0);
+ assert.equal(result.evidenceLinkCount,0);
+});
