@@ -23,7 +23,7 @@ export function evaluateSearchRun(corpus,{now=Date.now()}={}){
  const recallValues=recall.filter(Number.isFinite);
  return {queriesEvaluated:queries.length,metrics:{precisionAt5:precision.length?precision.reduce((a,b)=>a+b,0)/precision.length:null,recallAtK:recallValues.length?recallValues.reduce((a,b)=>a+b,0)/recallValues.length:null,duplicateRate:total?duplicates/total:0,freshnessCoverage:dated?fresh/dated:null,locationCorrectness:locationChecked?locationCorrect/locationChecked:null,sourceAttributionCoverage:total?attributed/total:0,p50LatencyMs:percentile(latencies,.5),p95LatencyMs:percentile(latencies,.95),errorRate:queries.length?errors.size/queries.length:0},providerUniqueRelevant:Object.fromEntries(Object.entries(providerRelevant).map(([name,urls])=>[name,urls.size])),counts:{results:total,duplicates,datedResults:dated,freshResults:fresh,locationChecked,locationCorrect,errors:errors.size}};
 }
-if(import.meta.url===\`file://\${process.argv[1]}\`){
+if(process.argv[1] && new URL(import.meta.url).pathname===process.argv[1]){
  const path=process.argv[2];if(!path){console.error('Usage: npm run evaluate:search -- ./evaluation-corpus.json');process.exit(2);}
  try{const corpus=JSON.parse(await readFile(path,'utf8'));console.log(JSON.stringify(evaluateSearchRun(corpus),null,2));}
  catch(error){console.error('Evaluation failed:',error.message);process.exit(1);}
