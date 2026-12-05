@@ -4,6 +4,7 @@
  */
 const clean=(value,max=12000)=>String(value??'').normalize('NFKC').replace(/\s+/g,' ').trim().slice(0,max);
 const first=(...values)=>values.find(value=>value!==undefined&&value!==null&&String(value).trim()!=='');
+export function safeEvidenceUrl(value){try{const url=new URL(String(value));return ['http:','https:'].includes(url.protocol)?url.toString():null;}catch{return null;}}
 export function canonicalizeEvidenceUrl(value){
  try{
   const url=new URL(String(value));
@@ -38,7 +39,7 @@ export function normalizeObservation(input={},index=0){
  const publisherDomain=publisherIdentity({...input,canonicalUrl});
  const provider=clean(first(input.provider,input.source,input.sourceType,input.source_type,input.sourceName,publisherDomain),120).toLowerCase();
  const id=clean(first(input.id,input.observationId,input.observation_id,canonicalUrl,provider+':'+title+':'+index),180);
- const sourceUrl=clean(first(input.url,provenance.url,canonicalUrl,''),2000);
+ const sourceUrl=safeEvidenceUrl(first(input.url,provenance.url,canonicalUrl,''));
  const evidence={id,title,url:sourceUrl||null,canonicalUrl,publisherDomain,provider,publishedAt:validDate};
  return {
   ...input,id,title,body,summary,url:sourceUrl||null,canonicalUrl,publisherDomain,provider,
