@@ -58,16 +58,18 @@ function makeClusters(items,threshold=.34,knowledgeGraph={}){
  const relations=(knowledgeGraph.relationships??[]).map(r=>({...r,fromName:(knowledgeGraph.entities??[]).find(e=>e.id===r.fromEntityId)?.name??r.fromEntityId,toName:(knowledgeGraph.entities??[]).find(e=>e.id===r.toEntityId)?.name??r.toEntityId}));
  const entitiesByObservation=new Map();for(const entity of knowledgeGraph.entities??[])for(const observationId of entity.evidenceObservationIds??[]){const list=entitiesByObservation.get(observationId)??[];list.push(entity.id);entitiesByObservation.set(observationId,list);}
  const features=items.map(c=>({words:wordsIn(c),entities:unique((c.entities??[]).map(x=>norm(typeof x==='string'?x:x?.name??'')).filter(Boolean)),entityIds:unique([...(c.entityIds??[]),...(c.entities??[]).map(x=>typeof x==='string'?entityIds.get(norm(x)):x?.id??entityIds.get(norm(x?.name))).filter(Boolean),...(entitiesByObservation.get(c.id)??[]),...(c.observationIds??[]).flatMap(id=>entitiesByObservation.get(id)??[])]),place:norm(c.location??''),time:dateOf(c)}));
- const graphEdges=[];
+ const graphEdges=[],relationsByEntity=new Map();
+ for(const relation of relations){for(const [entityId,otherEntityId] of [[relation.fromEntityId,relation.toEntityId],[relation.toEntityId,relation.fromEntityId]]){const list=relationsByEntity.get(entityId)??[];list.push({relation,otherEntityId});relationsByEntity.set(entityId,list);}}
+ const itemIndex=new Map(items.map((item,index)=>[item,index]));
  for(let i=0;i<items.length;i++)for(let j=i+1;j<items.length;j++){
   const a=features[i],b=features[j],lexical=jaccard(a.words,b.words),entity=a.entities.length&&b.entities.length?jaccard(a.entities,b.entities):0;
   const samePlace=a.place&&b.place&&a.place===b.place ? .12 : 0,closeTime=a.time&&b.time&&Math.abs(a.time-b.time)<7*86400000 ? .08 : 0;
-  const graphLinks=relations.filter(r=>(a.entityIds.includes(r.fromEntityId)&&b.entityIds.includes(r.toEntityId))||(a.entityIds.includes(r.toEntityId)&&b.entityIds.includes(r.fromEntityId)));
+  const bEntityIds=new Set(b.entityIds),graphLinks=[];for(const entityId of a.entityIds)for(const link of relationsByEntity.get(entityId)??[])if(bEntityIds.has(link.otherEntityId))graphLinks.push(link.relation);
   const graphSignal=graphLinks.reduce((m,r)=>Math.max(m,clamp(Number(r.confidence))*.38),0);
   const relation=clamp(lexical*.72+entity*.22+samePlace+closeTime+graphSignal);
   if(relation>=threshold){join(i,j);for(const edge of graphLinks)graphEdges.push({left:i,right:j,relationshipId:edge.id,type:edge.type,fromEntityId:edge.fromEntityId,toEntityId:edge.toEntityId,fromName:edge.fromName,toName:edge.toName,confidence:edge.confidence,evidenceObservationIds:edge.evidenceObservationIds??[]});}
  }
- const groups=new Map();items.forEach((c,i)=>{const root=find(i);if(!groups.has(root))groups.set(root,[]);groups.get(root).push(c);});return [...groups.entries()].map(([root,group])=>{const indices=group.map(c=>items.indexOf(c));group.graphConnections=graphEdges.filter(e=>indices.includes(e.left)&&indices.includes(e.right));return group;});
+ const groups=new Map();items.forEach((c,i)=>{const root=find(i);if(!groups.has(root))groups.set(root,[]);groups.get(root).push(c);});return [...groups.entries()].map(([root,group])=>{const indices=group.map(c=>itemIndex.get(c));group.graphConnections=graphEdges.filter(e=>indices.includes(e.left)&&indices.includes(e.right));return group;});
 }
 function scoreDimensions(cluster,match,feedback,now){
  const sources=unique(cluster.flatMap(sourceList));
