@@ -16,3 +16,16 @@ export function interestCoverage(interest,text){
  const matchedTerms=terms.filter(term=>found.has(term));
  return {matchedTerms,coverage:matchedTerms.length/terms.length};
 }
+
+/**
+ * Requires both interests to be evidenced in the same sentence/statement.
+ * This blocks false synergy assembled from unrelated sections of one page.
+ */
+export function interestBridgeEvidence(left,right,text){
+ const statements=String(text??'').normalize('NFKC').split(/[.!?;\n\r。！？]+/u).map(x=>x.trim()).filter(Boolean);
+ for(const statement of statements){
+  const a=interestCoverage(left,statement),b=interestCoverage(right,statement);
+  if(a.coverage===1&&b.coverage===1)return{matched:true,statement,leftTerms:a.matchedTerms,rightTerms:b.matchedTerms};
+ }
+ return{matched:false,statement:null,leftTerms:[],rightTerms:[]};
+}
