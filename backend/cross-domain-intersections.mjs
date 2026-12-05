@@ -16,7 +16,7 @@ function relationScore(a,b,entityIdsA,entityIdsB,relationIndex){
  const sharedEntities=a.entities.filter(x=>b.entities.includes(x));
  const lexical=jaccard(a.tokens,b.tokens);
  let graphConfidence=0,graphEdges=[];
- for(const left of entityIdsA)for(const right of entityIdsB){const direct=relationIndex.get(left+'>'+right)??relationIndex.get(right+'>'+left);if(direct){graphConfidence=Math.max(graphConfidence,...direct.map(x=>clamp(x.confidence)));graphEdges.push(...direct);}}
+ for(const left of entityIdsA)for(const right of entityIdsB){const direct=relationIndex.get(left+'>'+right)??[],reverse=(relationIndex.get(right+'>'+left)??[]).filter(x=>x.direction==='undirected'),linked=[...direct,...reverse];if(linked.length){graphConfidence=Math.max(graphConfidence,...linked.map(x=>clamp(x.confidence)));graphEdges.push(...linked);}}
  const complementary=(a.extracted.demand.length&&b.extracted.supply.length)||(b.extracted.demand.length&&a.extracted.supply.length);
  const semantic=sharedEntities.length>0||graphConfidence>0||lexical>=.12;
  if(!semantic)return null;
@@ -25,7 +25,7 @@ function relationScore(a,b,entityIdsA,entityIdsB,relationIndex){
  const temporal=gap===null?.45:Math.exp(-gap/30);
  const score=clamp(.34*(sharedEntities.length?1:0)+.28*graphConfidence+.24*lexical+.14*(complementary?1:0));
  if(score<.18)return null;
- return {left:a.id,right:b.id,score:Number((score*(.8+.2*temporal)).toFixed(4)),sharedEntities,sharedTerms:[...a.tokens].filter(x=>b.tokens.has(x)).slice(0,8),graphConfidence:Number(graphConfidence.toFixed(4)),graphRelationshipIds:uniq(graphEdges.map(x=>x.id)),complementary:!!complementary,temporalGapDays:gap===null?null:Number(gap.toFixed(2))};
+ return {left:a.id,right:b.id,score:Number((score*(.8+.2*temporal)).toFixed(4)),sharedEntities,sharedTerms:[...a.tokens].filter(x=>b.tokens.has(x)).slice(0,8),graphConfidence:Number(graphConfidence.toFixed(4)),graphRelationshipIds:uniq(graphEdges.map(x=>x.id)),graphEvidenceObservationIds:uniq(graphEdges.flatMap(x=>x.evidenceObservationIds??[])),complementary:!!complementary,temporalGapDays:gap===null?null:Number(gap.toFixed(2))};
 }
 
 /**
