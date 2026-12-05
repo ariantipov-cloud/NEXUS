@@ -1,4 +1,5 @@
 import {detectOpportunityGaps,extractOpportunitySignals} from './opportunity-gap-detector.mjs';
+import {linkObservationEvidence} from './evidence-links.mjs';
 import {discoverCrossDomainBridges} from './cross-domain-discovery.mjs';
 import {detectSignalConstellations} from './signal-constellations.mjs';
 const unique=v=>[...new Set(v.filter(Boolean))];
@@ -6,7 +7,7 @@ const byId=(signals)=>new Map(signals.map(x=>[String(x.id),x]));
 function evidenceFor(rows){return rows.map(x=>({id:x.id,source:x.source??x.provider??x.sourceType??'unknown',url:x.url??null,title:x.title??null,publishedAt:x.publishedAt??x.published_at??null}));}
 export function generateOpportunityCandidates({signals=[],knowledgeGraph={}}={}){
  const raw=signals.map(x=>({...x,id:String(x.id??'')})).filter(x=>x.id),signalIndex=byId(raw),normalized=raw.map(extractOpportunitySignals);
- const gaps=detectOpportunityGaps(raw),bridges=discoverCrossDomainBridges(raw,knowledgeGraph),out=[];
+ const gaps=detectOpportunityGaps(raw,knowledgeGraph),bridges=discoverCrossDomainBridges(raw,knowledgeGraph),out=[];
  for(const gap of gaps){
   const ids=unique([...gap.demandSignalIds,...gap.supplySignalIds]),rows=ids.map(id=>signalIndex.get(id)).filter(Boolean);
   if(rows.length<2&&!gap.structured)continue;
@@ -24,13 +25,10 @@ export function generateOpportunityCandidates({signals=[],knowledgeGraph={}}={})
  const demands=normalized.filter(x=>x.demand.length),supplies=normalized.filter(x=>x.supply.length);
  for(const demand of demands)for(const supply of supplies){
   if(demand.id===supply.id)continue;
-  const sameDomain=demand.domains.some(x=>supply.domains.includes(x));
-  const sharedTerms=new Set(demand.text.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu)??[]);
-  const supplyTerms=supply.text.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu)??[];
-  const lexicalOverlap=supplyTerms.filter(x=>sharedTerms.has(x)).length;
-  const compatible=demand.demand.some(x=>x.type==='unmet_need'||x.type==='access_barrier'||x.type==='cost_pressure'||x.type==='manual_work');
-  if(!compatible||(!sameDomain&&!demand.domains.length&&!supply.domains.length))continue;
-  out.push({kind:'supply_demand_match',subtype:'demand_to_capability',signalIds:[demand.id,supply.id],domains:unique([...demand.domains,...supply.domains]),evidence:evidenceFor([demand.raw,supply.raw]),compatibility:Math.min(.9,.48+lexicalOverlap*.05+(sameDomain ? .12 : 0)),demandTypes:demand.demand.map(x=>x.type),supplyTypes:supply.supply.map(x=>x.type),structured:demand.explicitDemand||supply.explicitSupply,entities:unique([...(demand.entities??[]),...(supply.entities??[])]),targetAudience:demand.raw.targetAudience??demand.raw.audience??demand.raw.customerSegments??null,competitiveEvidence:[...(demand.raw.competitors??[]),...(demand.raw.existingSolutions??[]),...(demand.raw.alternatives??[])]});
+  const compatible=demand.demand.some(x=>['unmet_need','access_barrier','cost_pressure','manual_work'].includes(x.type));
+  const link=linkObservationEvidence(demand.raw,supply.raw,knowledgeGraph);
+  if(!compatible||!link.linked)continue;
+  out.push({kind:'supply_demand_match',subtype:'demand_to_capability',signalIds:[demand.id,supply.id],domains:unique([...demand.domains,...supply.domains]),evidence:evidenceFor([demand.raw,supply.raw]),compatibility:Math.min(.95,.38+link.score*.55),demandTypes:demand.demand.map(x=>x.type),supplyTypes:supply.supply.map(x=>x.type),structured:demand.explicitDemand&&supply.explicitSupply,graphConnections:link.graphConnections??[],evidenceLinks:[{leftId:demand.id,rightId:supply.id,kind:link.kind,sharedTerms:link.sharedTerms,sharedEntities:link.sharedEntities,score:link.score}],entities:unique([...(demand.entities??[]),...(supply.entities??[])]),targetAudience:demand.raw.targetAudience??demand.raw.audience??demand.raw.customerSegments??null,competitiveEvidence:[...(demand.raw.competitors??[]),...(demand.raw.existingSolutions??[]),...(demand.raw.alternatives??[])]});
  }
  const constellations=detectSignalConstellations(raw);
  for(const constellation of constellations){
