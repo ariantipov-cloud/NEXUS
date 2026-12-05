@@ -14,7 +14,7 @@ test('formulates buyer, problem, solution, timing, commercial evidence and valid
  assert.equal(thesis.buyer.basis,'explicit_source_field');
  assert.equal(thesis.problem.basis,'explicit_or_extracted_signal');
  assert.equal(thesis.solution.basis,'explicit_or_extracted_signal');
- assert.equal(thesis.whyNow.basis,'timestamps_and_temporal_forecast'===thesis.whyNow.basis?'timestamps_and_temporal_forecast':'observation_recency');
+ assert.equal(thesis.whyNow.basis,'observation_recency');
  assert.deepEqual(thesis.commercialModel.competitors,['Legacy translation vendor']);
  assert.deepEqual(thesis.commercialModel.pricingEvidence,['$49 per month']);
  assert.equal(thesis.validationExperiments.length,3);
