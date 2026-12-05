@@ -73,3 +73,13 @@ The benchmark is synthetic regression coverage only. It is not evidence of live-
 - Per-user opportunity preferences learn from explicit feedback only when privacy.allowProfileLearning is enabled. Learning is bounded to the latest 500 events and is not global model training.
 - CI includes opportunity unit fixtures, a synthetic precision/recall regression benchmark and PostgreSQL persistence smoke. The latest completed full CI run at commit 9639db60 passed 180 tests, syntax checks, all three deterministic benchmarks and PostgreSQL integration smoke.
 - Migration 009 is additive and has not been applied to production. The production Search API and Worker deployment have not been replaced by this development branch.
+
+
+## Stage A — unified intelligence core (implementation update)
+- Added `backend/evidence-normalization.mjs` as a shared discovery-side contract: canonical HTTP(S) URLs, tracking-query cleanup, publisher-domain identity, normalized timestamps, bounded text, stable fallback IDs, and explicit provenance/evidence envelopes. Empty/non-object inputs are reportable rather than silently converted into evidence.
+- Routed the discovery engine through this contract before enrichment and again after enrichers so provider output and enrichment patches share one normalized shape.
+- Temporal corroboration now identifies publishers by explicit publisher/source domain or URL host before falling back to provider labels. Multiple aggregators pointing to one publisher no longer automatically count as independent publishers.
+- The canonical information model now records `publisherDomain` on normalized observations, allowing identity to survive persistence and later discovery runs.
+- Added regression tests for URL canonicalization, unsafe schemes, provenance preservation, invalid/empty rows, same-publisher syndication, and discovery evidence output.
+- These changes are on the development integration branch. The new tests have been committed but have not yet been executed in this environment; a successful CI run is required before claiming Stage A verified.
+- No production Search API replacement, production migration, paid provider activation, or Android rollout was performed.
