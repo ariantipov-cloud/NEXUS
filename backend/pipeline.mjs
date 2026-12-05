@@ -1,4 +1,4 @@
-import {buildQueryPlan,rankCandidates} from './query-planner.mjs';
+import {buildQueryPlan,rankCandidates,evaluateCandidateConstraints} from './query-planner.mjs';
 import {searchProviders} from './providers.mjs';
 import {matchCandidate} from './matching.mjs';
 import {normalizeObservation} from './information-model.mjs';
@@ -18,6 +18,7 @@ export async function runNexusSearch({query,profile={},activeIntent=null,intelli
  }).filter(Boolean);
  const plan=buildQueryPlan(query,{intent,requiredLocation:intent.location??null,semanticVariants});
  const retrieval=await searchProviders({plan,providers,limitPerVariant:10});
+ const rejectedByIntent=retrieval.results.filter(candidate=>!evaluateCandidateConstraints(plan,candidate,clock()).accepted).length;
  const queryEligible=rankCandidates(plan,retrieval.results,{limit:40});
  const intentions=[...(Array.isArray(profile.intentions)?profile.intentions:[]),...(activeIntent?[activeIntent]:[])];
  const hasPersonalContext=(profile.interests?.length??0)>0||intentions.some(x=>(x?.status??'active')==='active');
@@ -38,5 +39,5 @@ export async function runNexusSearch({query,profile={},activeIntent=null,intelli
  const observedAt=new Date(clock()).toISOString();
  const observations=selected.map(c=>normalizeObservation({provider:c.provider??c.source??'unknown',sourceId:c.url?null:`${c.provider??c.source??'unknown'}:${c.title??'untitled'}`,url:c.url,canonicalUrl:c.canonicalUrl,title:c.title,body:c.body,publishedAt:c.publishedAt,language:intent.language??null,contentType:c.category??'document'},{observedAt}));
  const results=selected.map((c,i)=>({...c,observationId:observations[i].id}));
- return {query,intent,discoveryAngles:intent.discoveryAngles??[],results,observations,diagnostics:{providerRuns:retrieval.providerRuns,retrieved:retrieval.results.length,deterministicEligible:deterministic.length,finalCount:results.length,personalContextApplied:hasPersonalContext,aiModel:intelligence.model,rankingMode:aiResults.length?'ai':'deterministic_fallback',rerankError:judged.error??null,usage:{understanding:understanding.usage,reranking:judged.usage}}};
+ return {query,intent,discoveryAngles:intent.discoveryAngles??[],results,observations,diagnostics:{providerRuns:retrieval.providerRuns,retrieved:retrieval.results.length,rejectedByIntent,deterministicEligible:deterministic.length,finalCount:results.length,personalContextApplied:hasPersonalContext,aiModel:intelligence.model,rankingMode:aiResults.length?'ai':'deterministic_fallback',rerankError:judged.error??null,usage:{understanding:understanding.usage,reranking:judged.usage}}};
 }
