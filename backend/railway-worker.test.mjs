@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,saveCoreObservation} from './railway-worker.mjs';
+import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildBridgeExpansionQuery,hasCrossInterestEvidence,saveCoreObservation} from './railway-worker.mjs';
 
 test('overlap requires evidence from the actual interest terms',()=>{
  assert.equal(overlap('photography','Photography workshop for beginners').coverage,1);
@@ -72,4 +72,23 @@ test('core observation ingest stores normalized public evidence and inferred dom
  assert.ok(metadata.domains.includes('software'));
  assert.equal(metadata.publisherDomain,'example.test');
  assert.equal(captured.params[5],'2026-12-05T12:00:00.000Z');
+});
+
+test('deterministic bridge expansion adds domain-specific intent terms without dropping the original pair',()=>{
+ const query=buildBridgeExpansionQuery('Велосипеды','Горы Нячанг');
+ assert.ok(query.startsWith('Велосипеды Горы Нячанг'));
+ assert.match(query,/веломаршрут/);
+ assert.match(query,/поход/);
+ assert.match(query,/сообщество/);
+});
+test('expanded cross-interest retrieval is skipped only when one result directly covers both interests',()=>{
+ assert.equal(hasCrossInterestEvidence('Велосипеды','Горы Нячанг',[
+  {title:'Велосипедный маршрут в горах Нячанга'}
+ ]),true);
+ assert.equal(hasCrossInterestEvidence('Велосипеды','Горы Нячанг',[
+  {title:'Велосипедный клуб для начинающих'}
+ ]),false);
+ assert.equal(hasCrossInterestEvidence('Велосипеды','Горы Нячанг',[
+  {title:'Походы в горах Нячанга'}
+ ]),false);
 });

@@ -24,6 +24,22 @@ export function buildSynergyQuery(left,right){
  if(!a||!b||a.toLocaleLowerCase()===b.toLocaleLowerCase())return '';
  return (a+' '+b).slice(0,180);
 }
+const BRIDGE_QUERY_RULES=[
+ {pattern:/(велосипед|велотур|cycling|bicycle|bike)/i,ru:['веломаршрут','велотур','велоклуб','прокат'],en:['cycling route','bike tour','cycling club','rental']},
+ {pattern:/(гор|mountain|hiking|trek)/i,ru:['поход','треккинг','горный маршрут'],en:['hiking','trekking','mountain trail']},
+ {pattern:/(экскурс|туризм|тур\\b|travel|tour)/i,ru:['гид','экскурсия','маршрут'],en:['guide','tour','itinerary']},
+ {pattern:/(рассвет|sunrise|dawn)/i,ru:['фотосъёмка','наблюдение','утренний тур'],en:['sunrise photography','viewing','morning tour']},
+ {pattern:/(фото|photograph|camera|видео|video|монтаж|edit)/i,ru:['съёмка','контент','заказ'],en:['video creator','content','client work']},
+ {pattern:/(заработ|бизнес|business|earn|money|job|работ)/i,ru:['заказы','услуги','спрос'],en:['clients','services','demand']}
+];
+export function buildBridgeExpansionQuery(left,right){
+ const core=buildSynergyQuery(left,right);if(!core)return '';
+ const pair=String(left+' '+right),russian=/[А-Яа-яЁё]/.test(pair),terms=[];
+ for(const rule of BRIDGE_QUERY_RULES)if(rule.pattern.test(pair))terms.push(...(russian?rule.ru:rule.en));
+ terms.push(...(russian?['сообщество','мероприятие','проект']:['community','event','project']));
+ const expanded=[...new Set(terms)].slice(0,9);
+ return (core+' '+expanded.join(' ')).slice(0,180);
+}
 export function selectPairCandidates(leftRows=[],rightRows=[],perSide=2,synergyRows=[]){
  const select=rows=>{const seen=new Set();return [...rows].sort((a,b)=>Number(b.relevance??0)-Number(a.relevance??0)).filter(row=>{const url=canonicalUrl(row.url??row.canonicalUrl);if(!url||seen.has(url))return false;seen.add(url);return true;}).slice(0,Math.max(1,perSide));};
  const merged=new Map();
@@ -34,6 +50,12 @@ function overlap(topic,text){
  const terms=unique(tokens(topic)),haystack=new Set(tokens(text));
  const matched=terms.filter(term=>haystack.has(term));
  return {matched,coverage:terms.length?matched.length/terms.length:0};
+}
+export function hasCrossInterestEvidence(left,right,rows=[]){
+ return rows.some(row=>{
+  const text=[row.title,row.snippet,row.body].filter(Boolean).join(' ');
+  return overlap(left,text).coverage>=0.5&&overlap(right,text).coverage>=0.5;
+ });
 }
 export async function saveCoreObservation(client,{url,title='',snippet='',provider='web',publishedAt=null}={}){
  const canonical=canonicalUrl(url);if(!canonical)return null;
@@ -116,11 +138,30 @@ async function run(){
     const [left,right]=selectedPairs[index],plan=plans[index];
     const leftRows=interestResults.get(left.id)??[],rightRows=interestResults.get(right.id)??[];
     const synergyQuery=buildSynergyQuery(left.topic,right.topic);
-    let synergyRows=[];
-    if(synergyQuery){synergyQueries++;try{synergyRows=await search(synergyQuery);synergyResults+=synergyRows.length;}catch(error){errors.push({userId:user.id,synergy:[left.topic,right.topic],error:String(error).slice(0,180)});}}
+    const expandedQuery=buildBridgeExpansionQuery(left.topic,right.topic);
+    let synergyRows=[],expandedResults=0;
+    if(synergyQuery){
+     synergyQueries++;
+     try{synergyRows=await search(synergyQuery);synergyResults+=synergyRows.length;}
+     catch(error){errors.push({userId:user.id,synergy:[left.topic,right.topic],query:synergyQuery,error:String(error).slice(0,180)});}
+     // Only spend a second retrieval when the direct pair query has no evidence for both sides.
+     if(!hasCrossInterestEvidence(left.topic,right.topic,synergyRows)&&expandedQuery&&expandedQuery!==synergyQuery){
+      synergyQueries++;
+      try{
+       const expandedRows=await search(expandedQuery);expandedResults=expandedRows.length;synergyResults+=expandedResults;
+       const merged=new Map();
+       for(const row of [...synergyRows,...expandedRows]){
+        const url=canonicalUrl(row.url??row.canonicalUrl);if(!url)continue;
+        const prior=merged.get(url);
+        if(!prior||Number(row.relevance??0)>Number(prior.relevance??0))merged.set(url,{...row,url});
+       }
+       synergyRows=[...merged.values()];
+      }catch(error){errors.push({userId:user.id,synergy:[left.topic,right.topic],query:expandedQuery,error:String(error).slice(0,180)});}
+     }
+    }
     const candidates=selectPairCandidates(leftRows,rightRows,2,synergyRows);
     bridgeJudged+=candidates.length;
-    pairDiagnostics.push({pair:[left.topic,right.topic],mode:'dedicated_cross_interest_query',query:synergyQuery,candidateSources:{left:leftRows.length,right:rightRows.length,synergy:synergyRows.length},uniqueCandidates:candidates.length,judged:candidates.length});
+    pairDiagnostics.push({pair:[left.topic,right.topic],mode:'dedicated_cross_interest_query',query:synergyQuery,expandedQuery:expandedResults?expandedQuery:null,candidateSources:{left:leftRows.length,right:rightRows.length,synergy:synergyRows.length,expanded:expandedResults},uniqueCandidates:candidates.length,judged:candidates.length});
     groups.push({id:String(index),interestA:left.topic,interestB:right.topic,bridge:plan?.bridge??'Interest intersection',candidates});
    }
    const verified=await bridgeDiscovery.judgeBatch(groups);
