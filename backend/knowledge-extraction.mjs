@@ -15,7 +15,8 @@ export function validateKnowledgeExtraction(observations,candidate){
 export async function extractVerifiedKnowledge({extractor,observations}){
  if(!extractor||typeof extractor.extract!=='function')throw TypeError('A knowledge extractor adapter is required');if(!Array.isArray(observations)||observations.length>40)throw RangeError('Knowledge extraction batch must contain at most 40 observations');
  const compact=observations.map(o=>({id:o.id,title:o.content?.title??'',body:String(o.content?.body??'').slice(0,6000),canonicalUrl:o.provenance?.canonicalUrl??null,provider:o.provider}));
- return validateKnowledgeExtraction(observations,await extractor.extract({observations:compact}));
+ const raw=await extractor.extract({observations:compact});
+ return {...validateKnowledgeExtraction(observations,raw),usage:raw?.__usage??null,responseId:raw?.__responseId??null};
 }
 
 /** OpenAI-compatible structured-output adapter. Cost is unknown unless explicitly declared free. */
@@ -33,7 +34,7 @@ export function createOpenAICompatibleKnowledgeExtractor({baseUrl='https://api.o
    if(typeof content!=='string')throw Error('Knowledge extraction response content is missing');
    const parsed=JSON.parse(content.trim().replace(/^\u0060\u0060\u0060(?:json)?\s*/i,'').replace(/\s*\u0060\u0060\u0060$/,''));
    if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw Error('Knowledge extraction response must be a JSON object');
-   return parsed;
+   return {...parsed,__usage:payload.usage??null,__responseId:payload.id??null};
   }finally{clearTimeout(timer);}
  }};
 }
