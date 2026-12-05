@@ -167,3 +167,14 @@ test('discovery service carries prior lifecycle snapshots and prior opportunitie
  assert.equal(previous['stable-opportunity'],'dormant');
  assert.equal(prior[0].fingerprint,'stable-opportunity');
 });
+
+test('discovery service retrieves one opportunity within the authenticated tenant',async()=>{
+ let scope=null;
+ const item={id:'opp_123456',rankScore:.81,thesis:{oneLine:'Test thesis'}};
+ const service=createDiscoveryService({profiles:{},intentions:{},observations:{},matches:{},feedback:{},opportunities:{getForUser:async(userId,id)=>{scope={userId,id};return item;}}});
+ const result=await service.getOpportunity('tenant-a','opp_123456');
+ assert.equal(scope.userId,'tenant-a');
+ assert.equal(scope.id,'opp_123456');
+ assert.equal(result.rankScore,.81);
+ await assert.rejects(()=>service.getOpportunity('','opp_123456'),/Authenticated userId/);
+});
