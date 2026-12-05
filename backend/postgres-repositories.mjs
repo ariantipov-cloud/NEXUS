@@ -29,7 +29,20 @@ export function createPostgresRepositories(db){
   async upsert(userId,o){const r=one(await db.query(`INSERT INTO nexus_opportunities(user_id,fingerprint,title,status,score,confidence,risk,kind,subtype,dimensions,hypothesis,evidence,domains,next_actions,last_seen)
    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11::jsonb,$12::jsonb,$13::jsonb,$14::jsonb,now())
    ON CONFLICT(user_id,fingerprint) DO UPDATE SET title=EXCLUDED.title,status=EXCLUDED.status,score=EXCLUDED.score,confidence=EXCLUDED.confidence,risk=EXCLUDED.risk,kind=EXCLUDED.kind,subtype=EXCLUDED.subtype,dimensions=jsonb_set(EXCLUDED.dimensions,'{lifecycle,previousState}',COALESCE(nexus_opportunities.dimensions #> '{lifecycle,state}','null'::jsonb),true),hypothesis=EXCLUDED.hypothesis,evidence=EXCLUDED.evidence,domains=EXCLUDED.domains,next_actions=EXCLUDED.next_actions,last_seen=now()
-   RETURNING *`,[userId,o.fingerprint,o.title,o.status,o.score,o.confidence,o.risk,o.kind,o.subtype,JSON.stringify(o.dimensions),JSON.stringify(o.hypothesis),JSON.stringify(o.evidence),JSON.stringify(o.domains),JSON.stringify(o.nextActions)]));return opportunityFrom(r);},
+   RETURNING *`,[userId,o.fingerprint,o.title,o.status,o.score,o.confidence,o.risk,o.kind,o.subtype,JSON.stringify(o.dimensions),JSON.stringify(o.hypothesis),JSON.stringify(o.evidence),JSON.stringify(o.domains),JSON.stringify(o.nextActions)]));
+   const saved=opportunityFrom(r);
+   // Keep the JSON snapshot for backwards compatibility, but also create durable,
+   // FK-validated evidence links. Only canonical UUID observation IDs can link here.
+   const evidenceIds=[...new Set((o.evidence??[]).map(x=>String(x?.id??'')).filter(x=>/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(x)))];
+   let linkedEvidence=0;
+   if(evidenceIds.length){
+    const links=await db.query(`INSERT INTO nexus_opportunity_evidence(user_id,opportunity_id,observation_id,evidence_role,confidence)
+     SELECT $1,$2,obs.id,'supporting',NULL FROM nexus_observations obs WHERE obs.id=ANY($3::uuid[])
+     ON CONFLICT(user_id,opportunity_id,observation_id) DO NOTHING RETURNING observation_id`,[userId,saved.id,evidenceIds]);
+    linkedEvidence=links.rowCount??links.rows.length;
+   }
+   return {...saved,evidenceLinkCount:linkedEvidence};
+  },
   async getForUser(userId,id){return opportunityFrom(one(await db.query('SELECT * FROM nexus_opportunities WHERE user_id=$1 AND id=$2',[userId,id])));},
   async listForUser(userId,{limit=20,status=null}={}){const r=await db.query('SELECT * FROM nexus_opportunities WHERE user_id=$1 AND ($2::text IS NULL OR status=$2) ORDER BY score DESC,last_seen DESC LIMIT $3',[userId,status,Math.max(1,Math.min(100,limit))]);return r.rows.map(opportunityFrom);},
   async recordFeedback(userId,opportunityId,event){return one(await db.query(`INSERT INTO nexus_opportunity_feedback(user_id,opportunity_id,feedback_type,features,note)
