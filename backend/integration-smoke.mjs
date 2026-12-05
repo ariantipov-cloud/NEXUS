@@ -26,7 +26,8 @@ const env={
  NEXUS_AUTH_MODE:'hs256',
  NEXUS_AUTH_SECRET:'ci-only-secret-that-is-long-enough-for-hmac-sha256-0123456789',
  NEXUS_AUTH_ISSUER:'https://nexus-ci.invalid',
- NEXUS_AUTH_AUDIENCE:'nexus-ci'
+ NEXUS_AUTH_AUDIENCE:'nexus-ci',
+ NEXUS_ADMIN_USER_IDS:'ci-admin-user'
 };
 const fetchImpl=async(url,options={})=>{
  const target=new URL(String(url));
