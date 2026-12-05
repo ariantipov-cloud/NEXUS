@@ -8,7 +8,9 @@
     "test": "node --test *.test.mjs",
     "test:worker": "node --test railway-worker.test.mjs discovery-batch-handler.test.mjs discovery-batch-repository.test.mjs",
     "check": "node --check *.mjs",
-    "benchmark": "node core-benchmark.mjs"
+    "benchmark": "node core-benchmark.mjs",
+    "start:worker": "node railway-worker.mjs",
+    "check:worker": "node --check railway-worker.mjs"
   },
   "engines": {
     "node": ">=20"
