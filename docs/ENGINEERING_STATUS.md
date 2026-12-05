@@ -81,5 +81,6 @@ The benchmark is synthetic regression coverage only. It is not evidence of live-
 - Temporal corroboration now identifies publishers by explicit publisher/source domain or URL host before falling back to provider labels. Multiple aggregators pointing to one publisher no longer automatically count as independent publishers.
 - The canonical information model now records `publisherDomain` on normalized observations, allowing identity to survive persistence and later discovery runs.
 - Added regression tests for URL canonicalization, unsafe schemes, provenance preservation, invalid/empty rows, same-publisher syndication, and discovery evidence output.
+- Added `.github/workflows/backend-ci.yml` to run the full Node test suite, syntax checks, deterministic benchmarks, and PostgreSQL/API integration smoke on pushes to the integration branch and pull requests.
 - These changes are on the development integration branch. The new tests have been committed but have not yet been executed in this environment; a successful CI run is required before claiming Stage A verified.
 - No production Search API replacement, production migration, paid provider activation, or Android rollout was performed.
