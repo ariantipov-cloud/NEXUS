@@ -8,7 +8,7 @@ function evidenceFor(rows){return rows.map(x=>({id:x.id,source:x.source??x.provi
 const NEGATIVE_EVIDENCE=/(failed|shut down|closed|cancelled|no demand|unprofitable|discontinued|rejected|low adoption|опроверг|закрыл|закрыт|отмен|не востреб|убыт|провал|нет спроса|низк.*спрос)/iu;
 function relatedContradictions(baseIds,normalized,signalIndex){
  const base=baseIds.map(id=>normalized.find(x=>x.id===String(id))).filter(Boolean),entities=new Set(base.flatMap(x=>x.entities.map(v=>String(v).toLowerCase()))),domains=new Set(base.flatMap(x=>x.domains));
- const tokens=new Set(base.flatMap(x=>(x.text.toLowerCase().match(/[\\p{L}\\p{N}]{4,}/gu)??[])).filter(x=>!['that','this','with','from','their','have','been','need','needs','service','product','guest','support'].includes(x)));
+ const tokens=new Set(base.flatMap(x=>(x.text.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu)??[])).filter(x=>!['that','this','with','from','their','have','been','need','needs','service','product','guest','support'].includes(x)));
  return normalized.filter(row=>{
   if(baseIds.includes(row.id))return false;
   const raw=row.raw??signalIndex.get(row.id)??{},polarity=String(raw.evidencePolarity??raw.polarity??raw.stance??raw.evidenceRole??'').toLowerCase();
@@ -16,7 +16,7 @@ function relatedContradictions(baseIds,normalized,signalIndex){
   if(!negative)return false;
   const sharedEntity=row.entities.some(x=>entities.has(String(x).toLowerCase()));
   const sameDomain=row.domains.some(x=>domains.has(x));
-  const rowTokens=new Set((row.text.toLowerCase().match(/[\\p{L}\\p{N}]{4,}/gu)??[]).filter(x=>!['that','this','with','from','their','have','been','need','needs','service','product','guest','support'].includes(x)));
+  const rowTokens=new Set((row.text.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu)??[]).filter(x=>!['that','this','with','from','their','have','been','need','needs','service','product','guest','support'].includes(x)));
   let overlap=0;for(const token of rowTokens)if(tokens.has(token))overlap++;
   const lexical=overlap/Math.max(1,rowTokens.size+tokens.size-overlap);
   return sharedEntity||(sameDomain&&lexical>=.12);
