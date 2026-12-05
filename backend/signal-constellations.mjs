@@ -22,12 +22,13 @@ function components(rows,threshold){
  const join=(a,b)=>{a=find(a);b=find(b);if(a!==b)parent[b]=a;};
  const edges=[];
  for(let i=0;i<rows.length;i++)for(let j=i+1;j<rows.length;j++){
+  const commonTerms=rows[i].terms.filter(term=>rows[j].terms.includes(term)).length;
   const lexical=overlap(rows[i].terms,rows[j].terms);
   const sharedEntity=rows[i].entities.some(e=>rows[j].entities.includes(e));
   const sharedDomain=rows[i].domains.some(d=>rows[j].domains.includes(d));
   const temporal=Math.abs(rows[i].time-rows[j].time)<=21*86400000;
   const score=clamp(lexical*.78+(sharedEntity?.3:0)+(sharedDomain?.04:0)+(temporal?.04:0));
-  if((lexical>=.16||sharedEntity)&&score>=threshold){join(i,j);edges.push({a:i,b:j,score});}
+  if((commonTerms>=2||sharedEntity)&&score>=threshold){join(i,j);edges.push({a:i,b:j,score});}
  }
  const groups=new Map();rows.forEach((r,i)=>{const root=find(i);if(!groups.has(root))groups.set(root,[]);groups.get(root).push(r);});
  return [...groups.values()].filter(g=>g.length>=3);
