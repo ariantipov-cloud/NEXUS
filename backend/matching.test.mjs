@@ -6,3 +6,24 @@ test('requires a personal signal before creating a match',()=>{const r=matchCand
 test('active intention creates an explainable match',()=>{const r=matchCandidate({title:'Beginner cycling club',body:'Weekly group rides'}, {},[{title:'Find a cycling club',keywords:['cycling','club'],status:'active',priority:5}]);assert.equal(r.accepted,true);assert.equal(r.reason,'profile_match');assert.equal(r.matchedIntentions.length,1);});
 test('paused intention is ignored',()=>{const r=matchCandidate({title:'Cycling club'}, {},[{title:'Find cycling club',status:'paused'}]);assert.equal(r.accepted,false);});
 test('ranking sorts by match score',()=>{const rows=rankForProfile([{id:'a',title:'Cycling club',body:'Group rides'},{id:'b',title:'Cycling',body:'Rides'}],{interests:['cycling','club']},[{title:'Find a cycling club',keywords:['cycling','club'],status:'active',priority:5}]);assert.ok(rows.length>0);assert.ok(rows[0].match.score>=rows.at(-1).match.score);});
+
+
+test('detects and explains a real intersection of two distinct interests',()=>{
+ const r=matchCandidate({title:'Photography workshop for cycling events',body:'Learn to shoot local bike races'}, {interests:['photography','cycling']},[]);
+ assert.equal(r.accepted,true);
+ assert.equal(r.synergy.detected,true);
+ assert.equal(r.synergy.interestCount,2);
+ assert.match(r.explanations.join(' '),/Пересечение интересов/);
+});
+test('does not label a one-interest match as a synergy',()=>{
+ const r=matchCandidate({title:'Photography exhibition'}, {interests:['photography','cycling']},[]);
+ assert.equal(r.accepted,true);
+ assert.equal(r.synergy.detected,false);
+});
+test('synergy discoveries rank ahead of single-interest matches',()=>{
+ const rows=rankForProfile([
+  {id:'single',title:'Photography exhibition'},
+  {id:'cross',title:'Photography workshop for cycling events'}
+ ],{interests:['photography','cycling']},[]);
+ assert.equal(rows[0].candidate.id,'cross');
+});
