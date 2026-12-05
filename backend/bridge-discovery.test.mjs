@@ -137,3 +137,11 @@ test('lexical fallback rejects a location-only partial match for a compound inte
  const rows=[{title:'Рассветы над Нячангом',snippet:'Красивое утро у моря',url:'https://example.test/sunrise'}];
  assert.equal(lexicalFallback('Горы Нячанг','Рассветы',rows).length,0);
 });
+
+test('lexical fallback rejects interests mentioned in separate source statements',async()=>{
+ const engine=createBridgeDiscovery({apiKey:''});
+ const rows=await engine.judgeBatch([{id:'p',interestA:'photography',interestB:'cycling',candidates:[
+  {title:'Photography exhibition. Cycling event schedule.',snippet:'Two separate announcements.',url:'https://example.test/split'}
+ ]}]);
+ assert.equal(rows.length,0);
+});
