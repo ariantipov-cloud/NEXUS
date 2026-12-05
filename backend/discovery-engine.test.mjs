@@ -61,3 +61,18 @@ test('feed is prioritized by composite score and bounded by limit',async()=>{
  assert.equal(out.items.length,3);
  assert.ok(out.items[0].score>=out.items[1].score);
 });
+
+test('verified knowledge-graph edges connect otherwise unrelated source observations',async()=>{
+ const engine=createDiscoveryEngine();
+ const graph={entities:[{id:'entity-acme',name:'Acme Corporation'},{id:'entity-lab',name:'Quantum Research Lab'}],relationships:[{id:'rel-1',fromEntityId:'entity-acme',toEntityId:'entity-lab',type:'funded',confidence:.9,evidenceObservationIds:['obs-proof']}]};
+ const out=await engine.discover({profile:{interests:['Acme Corporation']},knowledgeGraph:graph,candidates:[
+  {id:'a',provider:'web',title:'Acme Corporation announces strategic investment',body:'Corporate investment details',entities:['Acme Corporation'],url:'https://a.test/investment'},
+  {id:'b',provider:'news',title:'Quantum Research Lab opens new materials facility',body:'New materials research program',entities:['Quantum Research Lab'],url:'https://b.test/lab'}
+ ]});
+ assert.equal(out.items.length,1);
+ assert.equal(out.items[0].clusterSize,2);
+ assert.equal(out.items[0].graphConnections.length,1);
+ assert.equal(out.items[0].graphConnections[0].type,'funded');
+ assert.ok(out.items[0].dimensions.graphConnectivity>=.9);
+ assert.ok(out.items[0].match.explanations.some(x=>x.code==='knowledge_graph_link'));
+});
