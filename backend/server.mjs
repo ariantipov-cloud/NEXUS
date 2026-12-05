@@ -57,13 +57,13 @@ export function createNexusHttpServer({api,providerRuntime,internalToken,logger=
  });
  return server;
 }
-export async function createNexusRuntime({env=process.env,logger=console}={}){
+export async function createNexusRuntime({env=process.env,logger=console,fetchImpl=fetch}={}){
  if(!env.DATABASE_URL)throw new Error('DATABASE_URL is required');
  if(!env.NEXUS_INTERNAL_TOKEN)throw new Error('NEXUS_INTERNAL_TOKEN is required');
  if(!env.NEXUS_AUTH_SECRET&&env.NEXUS_AUTH_MODE!=='jwks')throw new Error('NEXUS_AUTH_SECRET is required for HS256 auth');
  const db=new Pool({connectionString:env.DATABASE_URL,ssl:env.PGSSLMODE==='disable'?false:{rejectUnauthorized:false},max:10,connectionTimeoutMillis:10000,idleTimeoutMillis:30000});
  try{
-  const stack=createNexusProviderStack({db,env,logger});
+  const stack=createNexusProviderStack({db,env,fetchImpl,logger});
   const sources={async listPublicStatus(){const state=await stack.providerControlPlane.list();return state.providers.map(({id,capability,costClass,configured,implemented,enabled,lastTestStatus})=>({id,capability,costClass,configured,implemented,enabled,lastTestStatus}));}};
   const api=await createNexusProductionServer({db,env,sources,providerControlPlane:stack.providerControlPlane,providerRuntime:stack.providerRuntime,logger});
   const server=createNexusHttpServer({api,providerRuntime:stack.providerRuntime,internalToken:env.NEXUS_INTERNAL_TOKEN,logger});
