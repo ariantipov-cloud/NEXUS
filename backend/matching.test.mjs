@@ -39,3 +39,15 @@ test('multi-word interest requires at least half its terms',()=>{
  assert.equal(r.accepted,true);
  assert.equal(r.synergy.detected,false);
 });
+
+test('Russian inflections match profile interests and preserve cross-interest synergy',()=>{
+ const r=matchCandidate({title:'Велосипедный маршрут в горах Нячанга',body:'Утренний велотур по Нячангу'}, {interests:['велосипеды','горы Нячанг']},[]);
+ assert.equal(r.accepted,true);
+ assert.equal(r.synergy.detected,true);
+ assert.equal(r.synergy.interestCount,2);
+});
+test('short technical interests such as AI are not lost by morphology normalization',()=>{
+ const r=matchCandidate({title:'AI research tools for teams'}, {interests:['AI']},[]);
+ assert.equal(r.accepted,true);
+ assert.deepEqual(r.matchedInterests,['ai']);
+});
