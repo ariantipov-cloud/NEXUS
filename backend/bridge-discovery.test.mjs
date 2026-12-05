@@ -33,3 +33,28 @@ test('records Groq judge failures instead of hiding fallback mode',async()=>{
  assert.equal(rows[0].bridgeMode,'lexical_fallback');
  assert.match(planner.getStats().judgeFallbackReasons[0],/groq_timeout/);
 });
+
+test('batch bridge planning uses one Groq request for multiple pairs',async()=>{
+ let calls=0;
+ const planner=createBridgeDiscovery({apiKey:'test',fetchImpl:async(_url,init)=>{calls++;const body=JSON.parse(init.body);assert.equal(body.messages[1].content.includes('photography'),true);return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({plans:[
+  {id:'0',bridge:'Photographers cover cycling events',queries:['photographers at cycling races']},
+  {id:'1',bridge:'Boxing media projects',queries:['boxing gym video production']}
+ ]})}}]}),{status:200});}});
+ const plans=await planner.generatePlans([{id:'0',interestA:'photography',interestB:'cycling'},{id:'1',interestA:'boxing',interestB:'video editing'}]);
+ assert.equal(calls,1);
+ assert.equal(plans[0].mode,'groq');
+ assert.equal(plans[1].queries[0],'boxing gym video production');
+ assert.equal(planner.getStats().queryGroqSuccess,1);
+});
+test('batch bridge judging uses one Groq request and preserves pair labels',async()=>{
+ let calls=0;
+ const planner=createBridgeDiscovery({apiKey:'test',fetchImpl:async()=>{calls++;return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({results:[
+  {id:'0',relevant:true,score:0.94,reason:'The source covers photographers at cycling races.'}
+ ]})}}]}),{status:200});}});
+ const rows=await planner.judgeBatch([{id:'2',interestA:'photography',interestB:'cycling',bridge:'Photography at cycling events',candidates:[{title:'Photography at cycling races',snippet:'Event coverage',url:'https://example.test/race'}]}]);
+ assert.equal(calls,1);
+ assert.equal(rows[0].pairId,'2');
+ assert.equal(rows[0].bridge,'Photography at cycling events');
+ assert.equal(rows[0].bridgeMode,'groq');
+ assert.equal(planner.getStats().judgeGroqSuccess,1);
+});
