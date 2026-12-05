@@ -13,11 +13,11 @@ const body=c=>[c.title,c.body,c.summary,c.description,c.content?.title,c.content
 
 export function analyzeTemporalSignals(cluster=[],{now=Date.now(),windowDays=30}={}){
  const rows=cluster.map(c=>({candidate:c,time:date(c),source:source(c),terms:terms(body(c))})).filter(x=>x.time!==null&&x.time<=now+86400000);
- const sources=uniq(rows.map(x=>x.source).filter(x=>x!=='unknown')),independentRows=[];for(const row of rows){const syndicated=independentRows.some(prior=>prior.source!==row.source&&overlap(prior.terms,row.terms)>=.82);if(!syndicated)independentRows.push(row);}const independentSources=uniq(independentRows.map(x=>x.source).filter(x=>x!=='unknown')),days=uniq(rows.map(x=>new Date(x.time).toISOString().slice(0,10)));
+ const sources=uniq(rows.map(x=>x.source).filter(x=>x!=='unknown')),independentRows=[];for(const row of rows){const syndicated=independentRows.some(prior=>prior.source!==row.source&&overlap(prior.terms,row.terms)>=.82);row.independent=!syndicated;if(!syndicated)independentRows.push(row);}const independentSources=uniq(independentRows.map(x=>x.source).filter(x=>x!=='unknown')),days=uniq(rows.map(x=>new Date(x.time).toISOString().slice(0,10)));
  const recent=rows.filter(x=>x.time>=now-windowDays*86400000),older=rows.filter(x=>x.time<now-windowDays*86400000&&x.time>=now-windowDays*2*86400000);
  const countRecent=recent.length,countOlder=older.length,rateRecent=countRecent/Math.max(1,windowDays),rateOlder=countOlder/Math.max(1,windowDays);
  const growth=countOlder===0?(countRecent>=3?1:0):clamp((rateRecent-rateOlder)/(rateOlder+.05),0,1);
- const freq=new Map();for(const row of recent)for(const term of row.terms){if(term.length<4)continue;const x=freq.get(term)??{count:0,sources:new Set(),dates:new Set()};x.count++;x.sources.add(row.source);x.dates.add(new Date(row.time).toISOString().slice(0,10));freq.set(term,x);}
+ const freq=new Map();for(const row of recent)for(const term of row.terms){if(term.length<4)continue;const x=freq.get(term)??{count:0,sources:new Set(),dates:new Set()};x.count++;if(row.independent)x.sources.add(row.source);x.dates.add(new Date(row.time).toISOString().slice(0,10));freq.set(term,x);}
  const emerging=[...freq.entries()].filter(([,v])=>v.count>=2&&v.sources.size>=2).map(([term,v])=>({term,count:v.count,sourceCount:v.sources.size,activeDays:v.dates.size})).sort((a,b)=>b.sourceCount-a.sourceCount||b.count-a.count).slice(0,8);
  const temporalSpread=clamp(days.length/Math.max(2,Math.min(10,rows.length))),independence=independentSources.length<=1?0:clamp((independentSources.length-1)/2);
  const sameSourceConcentration=rows.length?Math.max(...sources.map(s=>rows.filter(x=>x.source===s).length))/rows.length:1;
