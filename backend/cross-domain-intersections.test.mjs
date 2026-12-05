@@ -57,3 +57,16 @@ test('uses tenant knowledge graph evidence to connect signals with low lexical o
  assert.ok(result.length);
  assert.ok(result[0].pairLinks.some(x=>x.graphRelationshipIds.length>0));
 });
+
+test('directed knowledge graph edges are not traversed backwards',()=>{
+ const signals=[
+  row('a','orchid.example',3,'Orchid greenhouse climate sensors report failures',['agriculture']),
+  row('b','satellite.example',2,'Orbital satellite telemetry platform launches',['software']),
+  row('c','hospital.example',1,'Hospitals adopt robotic medication dispenser systems',['healthcare'])
+ ];
+ const graph={entities:[{id:'e1',evidenceObservationIds:['a']},{id:'e2',evidenceObservationIds:['b']},{id:'e3',evidenceObservationIds:['c']}],relationships:[
+  {id:'reverse-only',fromEntityId:'e2',toEntityId:'e1',type:'related_to',confidence:.9,direction:'directed'},
+  {id:'forward',fromEntityId:'e2',toEntityId:'e3',type:'related_to',confidence:.9,direction:'directed'}
+ ]};
+ assert.equal(discoverCrossDomainIntersections(signals,graph,{now}).length,0);
+});
