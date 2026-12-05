@@ -36,7 +36,7 @@ test('records Groq judge failures instead of hiding fallback mode',async()=>{
 
 test('batch bridge planning uses one Groq request for multiple pairs',async()=>{
  let calls=0;
- const planner=createBridgeDiscovery({apiKey:'test',fetchImpl:async(_url,init)=>{calls++;const body=JSON.parse(init.body);assert.equal(body.max_tokens,600);assert.equal(body.messages[1].content.includes('photography'),true);return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({plans:[
+ const planner=createBridgeDiscovery({apiKey:'test',fetchImpl:async(_url,init)=>{calls++;const body=JSON.parse(init.body);assert.equal(body.max_tokens,300);assert.equal(body.messages[1].content.includes('photography'),true);return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({plans:[
   {id:'0',bridge:'Photographers cover cycling events',queries:['photographers at cycling races']},
   {id:'1',bridge:'Boxing media projects',queries:['boxing gym video production']}
  ]})}}]}),{status:200});}});
