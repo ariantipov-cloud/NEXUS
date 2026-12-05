@@ -1,0 +1,79 @@
+import {createServer} from 'node:http';
+import {timingSafeEqual} from 'node:crypto';
+import pg from 'pg';
+import {createNexusProviderStack} from './provider-stack.mjs';
+import {createNexusProductionServer} from './server-app.mjs';
+
+const {Pool}=pg;
+const json=(status,body)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store'}});
+function tokenMatches(expected,provided){
+ if(!expected||!provided)return false;
+ const a=Buffer.from(String(expected)),b=Buffer.from(String(provided));
+ return a.length===b.length&&timingSafeEqual(a,b);
+}
+export function mapLegacySearchResults(result){
+ const rows=Array.isArray(result?.results)?result.results:[];
+ return rows.map(row=>({
+  url:row.url??row.canonicalUrl??null,
+  title:String(row.title??''),
+  snippet:String(row.body??row.summary??row.snippet??''),
+  provider:String(row.provider??row.source??'unknown'),
+  publishedAt:row.publishedAt??null,
+  relevance:Number(row.discoveryScore??row.match?.score??row.score??0)
+ })).filter(row=>typeof row.url==='string'&&/^https?:\/\//i.test(row.url));
+}
+export function createNexusHttpServer({api,providerRuntime,internalToken,logger=console}){
+ if(!api?.handle||typeof providerRuntime?.discover!=='function')throw new TypeError('API handler and provider runtime are required');
+ const server=createServer(async(req,res)=>{
+  try{
+   const host=req.headers.host??'localhost',url=new URL(req.url??'/',`http://${host}`);
+   if(req.method==='GET'&&url.pathname==='/health'){
+    res.writeHead(200,{'content-type':'application/json; charset=utf-8','cache-control':'no-store'});
+    res.end(JSON.stringify({ok:true,service:'NEXUS Search API v2'}));return;
+   }
+   if(req.method==='GET'&&url.pathname==='/api/search'){
+    if(!tokenMatches(internalToken,req.headers['x-nexus-internal-token'])){res.writeHead(401,{'content-type':'application/json'});res.end(JSON.stringify({error:'unauthorized'}));return;}
+    const query=(url.searchParams.get('q')??'').trim();
+    if(query.length<3||query.length>500){res.writeHead(400,{'content-type':'application/json'});res.end(JSON.stringify({error:'invalid_query'}));return;}
+    const result=await providerRuntime.discover({query,profile:{},limit:20});
+    const body={query,results:mapLegacySearchResults(result),diagnostics:result.diagnostics??{}};
+    res.writeHead(200,{'content-type':'application/json; charset=utf-8','cache-control':'no-store'});res.end(JSON.stringify(body));return;
+   }
+   const chunks=[];let size=0;
+   for await(const chunk of req){size+=chunk.length;if(size>1024*1024){res.writeHead(413,{'content-type':'application/json'});res.end(JSON.stringify({error:'request_too_large'}));return;}chunks.push(chunk);}
+   const body=Buffer.concat(chunks);
+   const headers=new Headers();
+   for(const [key,value] of Object.entries(req.headers)){if(Array.isArray(value))for(const item of value)headers.append(key,item);else if(value!==undefined)headers.set(key,String(value));}
+   const request=new Request(url,{method:req.method,headers,...(body.length?{body}: {})});
+   const response=await api.handle(request);
+   const responseHeaders=Object.fromEntries(response.headers.entries());
+   res.writeHead(response.status,responseHeaders);
+   res.end(Buffer.from(await response.arrayBuffer()));
+  }catch(error){
+   logger?.error?.('NEXUS HTTP request failed',{name:error?.name??'Error'});
+   if(!res.headersSent){res.writeHead(500,{'content-type':'application/json'});res.end(JSON.stringify({error:'internal_error'}));}
+   else res.destroy();
+  }
+ });
+ return server;
+}
+export async function createNexusRuntime({env=process.env,logger=console}={}){
+ if(!env.DATABASE_URL)throw new Error('DATABASE_URL is required');
+ if(!env.NEXUS_INTERNAL_TOKEN)throw new Error('NEXUS_INTERNAL_TOKEN is required');
+ if(!env.NEXUS_AUTH_SECRET&&env.NEXUS_AUTH_MODE!=='jwks')throw new Error('NEXUS_AUTH_SECRET is required for HS256 auth');
+ const db=new Pool({connectionString:env.DATABASE_URL,ssl:env.PGSSLMODE==='disable'?false:{rejectUnauthorized:false},max:10,connectionTimeoutMillis:10000,idleTimeoutMillis:30000});
+ try{
+  const stack=createNexusProviderStack({db,env,logger});
+  const sources={async listPublicStatus(){const state=await stack.providerControlPlane.list();return state.providers.map(({id,capability,costClass,configured,implemented,enabled,lastTestStatus})=>({id,capability,costClass,configured,implemented,enabled,lastTestStatus}));}};
+  const api=await createNexusProductionServer({db,env,sources,providerControlPlane:stack.providerControlPlane,providerRuntime:stack.providerRuntime,logger});
+  const server=createNexusHttpServer({api,providerRuntime:stack.providerRuntime,internalToken:env.NEXUS_INTERNAL_TOKEN,logger});
+  return{db,server,stack};
+ }catch(error){await db.end().catch(()=>{});throw error;}
+}
+if(import.meta.url===`file://${process.argv[1]}`){
+ const {server,db}=await createNexusRuntime();
+ const port=Number(process.env.PORT??3000);
+ server.listen(port,'0.0.0.0',()=>console.log('NEXUS Search API v2 listening on '+port));
+ const shutdown=async()=>{server.close();await db.end();};
+ process.on('SIGTERM',shutdown);process.on('SIGINT',shutdown);
+}
