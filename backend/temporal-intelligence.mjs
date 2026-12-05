@@ -8,7 +8,7 @@ const STOP=new Set(['который','которые','этого','этот','�
 const terms=v=>uniq((String(v??'').toLocaleLowerCase().normalize('NFKC').match(/[\p{L}\p{N}]{3,}/gu)??[]).filter(x=>!STOP.has(x)));
 const overlap=(a,b)=>{const A=new Set(a),B=new Set(b);if(!A.size||!B.size)return 0;let n=0;for(const x of A)if(B.has(x))n++;return n/(A.size+B.size-n);};
 const date=c=>{const v=c.publishedAt??c.published_at??c.temporal?.publishedAt??c.observedAt??c.temporal?.observedAt;const n=typeof v==='number'?(v<1e12?v*1000:v):Date.parse(v??'');return Number.isFinite(n)?n:null;};
-const source=c=>String(c.provider??c.source??c.sourceType??c.sourceName??'unknown').toLowerCase();
+const source=c=>{const explicit=c.publisherDomain??c.sourceDomain??c.domain;if(explicit)return String(explicit).toLowerCase().replace(/^www\\./,'');const raw=c.canonicalUrl??c.url??c.provenance?.url;if(raw){try{return new URL(raw).hostname.toLowerCase().replace(/^www\\./,'');}catch{}}return String(c.provider??c.source??c.sourceType??c.sourceName??'unknown').toLowerCase();};
 const body=c=>[c.title,c.body,c.summary,c.description,c.content?.title,c.content?.body,c.content?.summary].filter(Boolean).join(' ');
 
 export function analyzeTemporalSignals(cluster=[],{now=Date.now(),windowDays=30}={}){
