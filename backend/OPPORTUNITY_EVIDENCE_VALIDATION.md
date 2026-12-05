@@ -9,7 +9,11 @@ contracts, waitlists, revenue, customer interviews, working prototypes, deployme
 and repeat usage) is distinguished from generic positive wording.
 
 The assessment retains signal ID, publisher identity, polarity, strength, proof type,
-URL, timestamp, and detected barriers. It separately counts demand proof,
+URL, timestamp, and detected barriers. Candidate generation also carries semantically
+related contradictory observations into the evidence set, so a negative report cannot
+be dropped merely because it is not itself a demand or capability signal. Explicitly
+negative reports are excluded from demand/supply extraction while remaining attached
+as counter-evidence. It separately counts demand proof,
 feasibility proof, independent supporting publishers, and independent contradicting
 publishers. Reposted articles from the same publisher host do not create independent
 corroboration.
