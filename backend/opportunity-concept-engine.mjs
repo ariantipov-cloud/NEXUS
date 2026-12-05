@@ -18,7 +18,7 @@ const AUDIENCE={
  software:'software teams and digital service operators'
 };
 const PROBLEM_LABELS={unmet_need:'an unmet customer need',cost_pressure:'high operating costs',access_barrier:'limited access to a needed service',manual_work:'manual and repetitive work'};
-function publisher(row){const raw=row.publisherDomain??row.sourceDomain??row.url??row.provenance?.url;try{return new URL(String(raw).includes('://')?String(raw):'https://'+raw).hostname.toLowerCase().replace(/^www\./,'');}catch{return String(row.provider??row.source??'unknown').toLowerCase();}}
+function publisher(row){const raw=row.publisherDomain??row.sourceDomain??row.url??row.provenance?.url;if(raw){try{return new URL(String(raw).includes('://')?String(raw):'https://'+raw).hostname.toLowerCase().replace(/^www\./,'');}catch{}}return String(row.provider??row.source??'unknown').toLowerCase();}
 function deliveryModel(rows){
  const text=rows.map(x=>[x.title,x.summary,x.description,x.body].join(' ')).join(' ').toLowerCase();
  if(/\bapi\b|sdk|endpoint/.test(text))return {type:'api_or_usage_based_software',label:'API or usage-based software',basis:'A software interface or API appears in the capability evidence'};
