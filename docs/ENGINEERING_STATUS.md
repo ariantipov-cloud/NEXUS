@@ -9,7 +9,7 @@
 
 ## Automated verification
 Latest completed GitHub Actions run:
-- `npm test`: 123 passed, 0 failed.
+- `npm test`: 154 passed, 0 failed (latest completed run before the final clustering optimization).
 - `npm run check`: passed for all backend .mjs files.
 - `npm run benchmark`: passed.
 - `npm run integration:smoke`: passed against an ephemeral PostgreSQL 16 service.
@@ -37,7 +37,7 @@ The benchmark is synthetic regression coverage only. It is not evidence of live-
 - The new API still needs a reviewed environment configuration and live provider relevance evaluation before rollout.
 
 ## Database and rollout safety
-- Seven additive SQL migrations are imported and validated against an ephemeral PostgreSQL database, but have **not** been applied to production.
+- Eight additive SQL migrations are imported and validated against an ephemeral PostgreSQL database, but have **not** been applied to production.
 - Production database backups/PITR are not configured. Do not apply migrations until a recovery plan and an isolated staging database are available.
 - No paid provider is enabled by default. Provider cost classifications and commercial-use terms must be verified before activation.
 - Android Gradle build remains unverified.
@@ -59,4 +59,6 @@ The benchmark is synthetic regression coverage only. It is not evidence of live-
 - CI is being used as the authoritative runtime check. Do not treat the engine as production-ready until the complete branch test suite passes and labelled live relevance evaluation is completed.
 - This is development-branch code only. No Railway production API or database migrations were changed.
 
-- Follow-on graph integration: extracted entities now retain the observation IDs that substantiate them; migration 008 adds tenant-scoped entity-evidence links; the PostgreSQL knowledge repository exposes bounded graph snapshots; discovery can connect otherwise unrelated observations through validated relationship edges and explain the edge plus its supporting evidence. Integration smoke now expects all eight migrations. Migration is not applied to production.
+- Follow-on graph integration: extracted entities now retain the observation IDs that substantiate them; migration 008 adds tenant-scoped entity-evidence links; the PostgreSQL knowledge repository exposes bounded graph snapshots; discovery can connect otherwise unrelated observations through validated relationship edges and explain the edge plus its supporting evidence. Integration smoke now applies all eight migrations, persists an evidence-backed graph, verifies the legacy discovery-feed bridge and checks the tenant-scoped graph read. Migration 008 is not applied to production.
+
+- Railway deployment observation: the connected `nexus-worker` service auto-deployed the branch's clustering-optimization commit `9da979c` successfully. This is the Worker service only; the production Search API was not replaced, and no production SQL migration was applied. The latest full CI run for this exact optimization commit is still in progress.
