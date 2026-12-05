@@ -1,0 +1,40 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {rankOpportunity,rankOpportunities} from './opportunity-ranking.mjs';
+
+const base={
+ id:'opp-a',kind:'cross_domain',subtype:'multi_source_intersection',risk:.2,confidence:.8,
+ dimensions:{evidence:.8,evidenceQuality:.8,supportingSourceCount:3,demand:.8,demandProofCount:2,feasibility:.75,feasibilityProofCount:2,crossDomain:.8,signalNovelty:.7,timing:.8,signalAcceleration:.6,contradiction:0,barrierCount:0},
+ evidenceAssessment:{quality:.8,supportingSourceCount:3,demand:{proofCount:2},feasibility:{proofCount:2},contradictionScore:0,barriers:[]},
+ thesis:{buyer:{basis:'explicit_source_field'}},signalIds:['a','b','c']
+};
+const signals=[
+ {id:'a',publisherDomain:'a.example',publishedAt:'2026-12-01',paidPilot:true,pricing:'$100'},
+ {id:'b',publisherDomain:'b.example',publishedAt:'2026-12-02',customerInterview:true},
+ {id:'c',publisherDomain:'c.example',publishedAt:'2026-12-03',workingPrototype:true}
+];
+test('commercial proof and evidence quality drive ranking; popularity fields are ignored',()=>{
+ const high=rankOpportunity({...base,views:100,likes:200000},{signals,now:Date.parse('2026-12-06')});
+ const noisy=rankOpportunity({...base,views:999999999,likes:999999999},{signals,now:Date.parse('2026-12-06')});
+ assert.equal(high.rankScore,noisy.rankScore);
+ assert.equal(high.rankBreakdown.popularityMetricsUsed,false);
+ assert.equal(high.rankTier,'priority');
+ assert.equal(high.rankBreakdown.commercialEvidence.paidProof,1);
+});
+test('contradictions, barriers and missing source corroboration reduce ranking',()=>{
+ const strong=rankOpportunity(base,{signals,now:Date.parse('2026-12-06')});
+ const weak=rankOpportunity({...base,risk:.9,evidenceAssessment:{...base.evidenceAssessment,quality:.2,supportingSourceCount:1,contradictionScore:.8,barriers:['regulatory','capital','integration']}},{signals,now:Date.parse('2026-12-06')});
+ assert.ok(weak.rankScore<strong.rankScore);
+ assert.ok(weak.rankBreakdown.components.risk>strong.rankBreakdown.components.risk);
+});
+test('unknown market size stays explicitly unknown and is not invented',()=>{
+ const result=rankOpportunity(base,{signals:[{id:'a',publisherDomain:'a.example'}]});
+ assert.equal(result.rankBreakdown.marketScaleBasis,'unknown');
+ assert.deepEqual(result.rankBreakdown.marketScaleEvidence,[]);
+});
+test('ranking is deterministic and uses stable tie breaking',()=>{
+ const a={...base,id:'opp-z'},b={...base,id:'opp-b'};
+ const first=rankOpportunities([a,b],{signals,now:Date.parse('2026-12-06')}).map(x=>x.id);
+ const second=rankOpportunities([b,a],{signals,now:Date.parse('2026-12-06')}).map(x=>x.id);
+ assert.deepEqual(first,second);
+});
