@@ -30,3 +30,22 @@ test('opportunity history endpoint is authenticated and passes bounded tenant-sc
  assert.equal(seen.userId,'tenant-history');
  assert.deepEqual(seen.opts,{limit:12,status:'validated'});
 });
+
+test('GET opportunity detail exposes evidence and ranking only within authenticated tenant',async()=>{
+ let requested=null;
+ const detail={id:'opp_123456',rankScore:.84,rankTier:'priority',rankBreakdown:{version:'commercial-ranking-v1'},thesis:{oneLine:'Evidence-backed thesis'},evidenceAssessment:{supportingSourceCount:3},explanations:[{code:'evidence_coverage'}]};
+ const h=createApiV1Handler({authenticate:async()=>({userId:'tenant-a'}),discovery:{getOpportunity:async(userId,id)=>{requested={userId,id};return detail;}}});
+ const response=await h(req('/api/v1/opportunities/opp_123456','GET'));
+ assert.equal(response.status,200);
+ assert.deepEqual(requested,{userId:'tenant-a',id:'opp_123456'});
+ const body=await response.json();
+ assert.equal(body.rankScore,.84);
+ assert.equal(body.thesis.oneLine,'Evidence-backed thesis');
+ assert.equal(body.evidenceAssessment.supportingSourceCount,3);
+ assert.equal(body.explanations[0].code,'evidence_coverage');
+});
+test('GET opportunity detail rejects malformed IDs',async()=>{
+ const h=createApiV1Handler({authenticate:async()=>({userId:'tenant-a'}),discovery:{getOpportunity:async()=>({})}});
+ const response=await h(req('/api/v1/opportunities/../../secrets','GET'));
+ assert.equal(response.status,400);
+});
