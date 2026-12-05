@@ -89,7 +89,7 @@ test('lexical fallback tolerates partial morphology-free evidence from both inte
  const accepted=lexicalFallback('photography','cycling',rows);
  assert.deepEqual(accepted.map(x=>x.title),['Photography at a cycling race']);
  assert.ok(accepted[0].bridgeScore>=0.5);
- assert.match(accepted[0].bridgeReason,/both interests/);
+ assert.match(accepted[0].bridgeReason,/Both interests/);
 });
 test('batch judge round-robins pairs within the six-candidate evidence budget',async()=>{
  let submitted=[];
