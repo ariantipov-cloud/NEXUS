@@ -142,5 +142,8 @@ test('opportunity engine validates a multi-source cross-domain intersection thro
  assert.equal(item.kind,'cross_domain');
  assert.ok(item.validated);
  assert.ok(item.hypothesis.statement);
+ assert.ok(item.concept);
+ assert.equal(item.concept.status,'hypothesis_only');
+ assert.ok(item.hypothesis.intelligence.concept);
  assert.equal(result.diagnostics.crossDomainIntersections,1);
 });
