@@ -8,7 +8,7 @@ const hostOf=value=>{try{return new URL(String(value).includes('://')?value:'htt
 export function mapPostgresRowsToEvaluationDataset({userId,observations=[],entities=[],relationships=[],name}={}){
  if(typeof userId!=='string'||!userId.trim())throw new TypeError('An explicit NEXUS_EVAL_USER_ID is required');
  const entityEvidence=new Map();
- for(const entity of entities)for(const observationId of entity.evidenceObservationIds??[]){const list=entityEvidence.get(String(observationId))??[];list.push({id:entity.id,name:entity.name,type:entity.entityType??entity.entity_type});entityEvidence.set(String(observationId),list);}
+ for(const entity of entities)for(const observationId of entity.evidenceObservationIds??entity.evidence_observation_ids??[]){const list=entityEvidence.get(String(observationId))??[];list.push({id:entity.id,name:entity.name,type:entity.entityType??entity.entity_type});entityEvidence.set(String(observationId),list);}
  const signals=observations.map(row=>{
   const sources=Array.isArray(row.sources)?row.sources:[];
   const canonical=row.canonical_url??row.canonicalUrl??row.source_url??row.sourceUrl;
@@ -23,7 +23,7 @@ export function mapPostgresRowsToEvaluationDataset({userId,observations=[],entit
    provenance:{attribution:row.attribution??null,sourceCount:sources.length,sources}
   };
  });
- const graphEntities=entities.map(row=>({id:String(row.id),name:row.name,type:row.entity_type??row.entityType,evidenceObservationIds:unique(row.evidenceObservationIds??[])}));
+ const graphEntities=entities.map(row=>({id:String(row.id),name:row.name,type:row.entity_type??row.entityType,evidenceObservationIds:unique(row.evidenceObservationIds??row.evidence_observation_ids??[])}));
  const graphRelationships=relationships.map(row=>({
   id:String(row.id),fromEntityId:String(row.from_entity_id??row.fromEntityId),toEntityId:String(row.to_entity_id??row.toEntityId),
   type:row.relationship_type??row.type,confidence:Number(row.confidence??.5),
