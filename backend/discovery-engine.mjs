@@ -14,8 +14,9 @@ const jaccard=(a,b)=>{const A=new Set(a),B=new Set(b);if(!A.size&&!B.size)return
 const wordsIn=c=>terms([c.title,c.body,c.summary,c.description,c.category,c.tags].flat().join(' '));
 const canonical=value=>{try{const u=new URL(String(value));if(!['http:','https:'].includes(u.protocol))return null;u.hash='';for(const k of [...u.searchParams.keys()])if(/^(utm_|fbclid$|gclid$|ref$)/i.test(k))u.searchParams.delete(k);u.hostname=u.hostname.toLowerCase();return u.toString().replace(/\/$/,'');}catch{return null;}};
 const sourceOf=c=>text(c.provider??c.source??c.sourceName??'unknown').toLowerCase();
+const sourceList=c=>unique([sourceOf(c),...(c.alternateSources??[])]).filter(x=>x&&x!=='unknown');
 const dateOf=c=>{const v=c.publishedAt??c.published_at??c.createdAt;const n=typeof v==='number'?(v<1e12?v*1000:v):Date.parse(v??'');return Number.isFinite(n)?n:null;};
-const titleKey=c=>norm(c.title);
+const titleKey=c=>norm(c.title)+'|'+norm(c.body??c.summary??c.description).slice(0,400);
 const idOf=(c,i)=>text(c.id)||canonical(c.canonicalUrl??c.url)||(sourceOf(c)+':'+titleKey(c)+':'+i);
 function profileSignals(profile={},intentions=[]){
  const active=[...(profile.activeIntentions??[]),...(profile.intentions??[]),...intentions].filter(x=>typeof x==='string'||!x?.status||x.status==='active');
@@ -47,7 +48,7 @@ function deduplicate(candidates){
  const exact=new Map(),out=[];
  for(const c of candidates){
   const url=canonical(c.canonicalUrl??c.url),title=titleKey(c),key=url?'url:'+url:title?'title:'+title:null,prior=key?exact.get(key):null;
-  if(prior){prior.duplicateCount=(prior.duplicateCount??0)+1;prior.alternateSources=unique([...(prior.alternateSources??[]),sourceOf(c)]);continue;}
+  if(prior){prior.duplicateCount=(prior.duplicateCount??0)+1;prior.alternateSources=unique([...(prior.alternateSources??[]),sourceOf(c)]);prior.duplicateEvidence=[...(prior.duplicateEvidence??[]),{id:c.id??null,title:c.title??null,url:url??c.url??null,source:sourceOf(c),publishedAt:c.publishedAt??c.published_at??null}];continue;}
   const row={...c,canonicalUrl:url,duplicateCount:0,alternateSources:[]};out.push(row);if(key)exact.set(key,row);
  }
  return {items:out,duplicateCount:candidates.length-out.length};
@@ -64,7 +65,7 @@ function makeClusters(items,threshold=.34){
  const groups=new Map();items.forEach((c,i)=>{const root=find(i);if(!groups.has(root))groups.set(root,[]);groups.get(root).push(c);});return [...groups.values()];
 }
 function scoreDimensions(cluster,match,feedback,now){
- const sources=unique(cluster.map(sourceOf)).filter(x=>x!=='unknown');
+ const sources=unique(cluster.flatMap(sourceList));
  const freshness=Math.max(...cluster.map(c=>{const d=dateOf(c);return d===null ? .35 : clamp(Math.exp(-Math.max(0,now-d)/(14*86400000)));}));
  const sourceDiversity=clamp(sources.length/3),quality=cluster.reduce((m,c)=>Math.max(m,clamp(Number(c.qualityScore??c.quality?.score??.45))),0);
  const novelty=clamp(1/(1+Number(cluster[0].seenCount??0))*(cluster.some(c=>c.isNew===true)?1:.72));
@@ -74,7 +75,7 @@ function scoreDimensions(cluster,match,feedback,now){
  return {relevance:match.score,synergy:match.synergy,freshness,sourceDiversity,novelty,actionability,confidence,feedbackPenalty,total:Number(total.toFixed(4))};
 }
 function explain(cluster,match,dimensions){
- const reasons=[...match.explanations],sources=unique(cluster.map(sourceOf));
+ const reasons=[...match.explanations],sources=unique(cluster.flatMap(sourceList));
  if(cluster.length>1)reasons.push({code:'clustered_evidence',text:'Объединено связанных публикаций: '+cluster.length,evidence:cluster.map(c=>c.title).filter(Boolean).slice(0,4)});
  if(sources.length>1)reasons.push({code:'independent_sources',text:'Подтверждается '+sources.length+' разными источниками',evidence:sources});
  if(dimensions.freshness>.75)reasons.push({code:'fresh',text:'Материал свежий',evidence:[]});
@@ -95,7 +96,7 @@ export function createDiscoveryEngine({enrichers=[],scorers=[],clusterThreshold=
    const ids=cluster.map((c,i)=>idOf(c,i)),feedback=ids.reduce((sum,id)=>sum+Number(feedbackByCandidate[id]??0),0),dimensions=scoreDimensions(cluster,match,feedback,now);
    let score=dimensions.total;const custom=[];
    for(const scorer of scorers)try{const result=scorer({cluster,match,dimensions,score});if(Number.isFinite(result?.score)){score=clamp(result.score);custom.push(result.explanation??scorer.name??'custom_score');}}catch(error){adapterErrors.push({adapter:scorer.name??'scorer',error:String(error?.message??error)});}
-   items.push({id:ids[0],title:representative.candidate.title??'Без названия',summary:representative.candidate.summary??representative.candidate.description??representative.candidate.body??'',url:representative.candidate.canonicalUrl??representative.candidate.url??null,source:sourceOf(representative.candidate),sources:unique(cluster.map(sourceOf)),location:representative.candidate.location??null,publishedAt:representative.candidate.publishedAt??representative.candidate.published_at??null,score:Number(score.toFixed(4)),dimensions,match:{...match,explanations:[...explain(cluster,match,dimensions),...custom.map(x=>({code:'extension_score',text:String(x),evidence:[]}))]},evidence:cluster.map(c=>({id:c.id??null,title:c.title??null,url:c.canonicalUrl??c.url??null,source:sourceOf(c),publishedAt:c.publishedAt??c.published_at??null})),clusterSize:cluster.length,duplicateCount:cluster.reduce((n,c)=>n+Number(c.duplicateCount??0),0)});
+   items.push({id:ids[0],title:representative.candidate.title??'Без названия',summary:representative.candidate.summary??representative.candidate.description??representative.candidate.body??'',url:representative.candidate.canonicalUrl??representative.candidate.url??null,source:sourceOf(representative.candidate),sources:unique(cluster.flatMap(sourceList)),location:representative.candidate.location??null,publishedAt:representative.candidate.publishedAt??representative.candidate.published_at??null,score:Number(score.toFixed(4)),dimensions,match:{...match,explanations:[...explain(cluster,match,dimensions),...custom.map(x=>({code:'extension_score',text:String(x),evidence:[]}))]},evidence:cluster.flatMap(c=>[{id:c.id??null,title:c.title??null,url:c.canonicalUrl??c.url??null,source:sourceOf(c),publishedAt:c.publishedAt??c.published_at??null},...(c.duplicateEvidence??[])]),clusterSize:cluster.length,duplicateCount:cluster.reduce((n,c)=>n+Number(c.duplicateCount??0),0)});
   }
   items.sort((a,b)=>b.score-a.score||b.dimensions.confidence-a.dimensions.confidence);
   return {items:items.slice(0,Math.max(1,Math.min(100,limit))),diagnostics:{inputCount:candidates.length,afterEnrichment:enriched.length,afterDeduplication:dedup.items.length,duplicateCount:dedup.duplicateCount,clusters:clusters.length,discoveries:items.length,adapterErrors,elapsedMs:Date.now()-started,engineVersion:'1.0.0'}};
