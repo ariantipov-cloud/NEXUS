@@ -6,7 +6,7 @@
 import { buildQueryPlan, rankCandidates } from './query-planner.mjs';
 
 const cases = [
- { id:'ru-local-event', query:'Мероприятия для велосипедистов в Нячанге', relevant:['https://good.test/pottery'], rows:[
+ { id:'ru-local-event', query:'Мероприятия для велосипедистов в Нячанге', relevant:['https://good.test/cycling-event'], rows:[
   {title:'Мероприятия для велосипедистов в Нячанге',body:'Встреча и групповой велозаезд',url:'https://good.test/pottery'},
   {title:'Клуб настольных игр',body:'Встречи в Ханое',url:'https://bad.test/news'},
   {title:'Рестораны Нячанга',body:'Гастрономический гид',url:'https://bad.test/hanoi'}
