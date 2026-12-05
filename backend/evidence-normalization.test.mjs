@@ -7,6 +7,7 @@ import {createDiscoveryEngine} from './discovery-engine.mjs';
 test('canonical evidence URL removes tracking noise but preserves meaningful query parameters',()=>{
  assert.equal(canonicalizeEvidenceUrl('HTTPS://WWW.Example.com:443/story/?utm_source=x&lang=ru&fbclid=abc#section'),'https://example.com/story?lang=ru');
  assert.equal(canonicalizeEvidenceUrl('javascript:alert(1)'),null);
+ assert.equal(canonicalizeEvidenceUrl('https://www.example.com/a///'),'https://example.com/a');
 });
 
 test('normalization preserves provenance while deriving publisher identity from the actual URL host',()=>{
