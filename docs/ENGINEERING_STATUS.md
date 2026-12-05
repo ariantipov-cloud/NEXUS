@@ -103,3 +103,14 @@ The benchmark is synthetic regression coverage only. It is not evidence of live-
 - Worker run telemetry now records individual and pairwise result counts separately, including attempted pair queries that fail. This distinguishes query execution, retrieval yield, candidate selection and accepted bridges.
 - Added regression coverage for pair fairness, partial two-sided lexical evidence and source-origin tracking.
 - This iteration remains free-first; no paid provider was newly activated, no production API replacement was made, and no production database migration was applied.
+
+
+## Domain-neutral core refactor — 2026-12-06
+
+- Removed hand-authored interest synonym aliases and topic-pair query templates. Morphology remains a conservative lexical normalization step; semantic equivalence must be supported by extracted evidence or a validated graph relationship.
+- Cross-interest synergy now requires full coverage of each participating interest in the deterministic lexical path. Partial matches can still contribute to ordinary relevance.
+- Removed the fixed industry taxonomy from opportunity signal extraction. Domain labels are open-vocabulary source metadata; they are not inferred from a small keyword dictionary.
+- Cross-domain and demand/supply candidates now require evidence links. Shared location or different category labels alone cannot create an opportunity.
+- Added a generic evidence-link helper using explicit shared entities, graph relationships, or multiple specific shared terms with common noise words excluded.
+- Knowledge extraction now accepts open-vocabulary entity types and relation predicates. The Worker has an opt-in, bounded extraction path that validates exact source quotes and checks that all tenant graph tables exist before persisting. It is disabled unless `NEXUS_KNOWLEDGE_EXTRACTION_ENABLED=true` and a server-side key is configured.
+- Production migrations were not applied, production Search API was not replaced, and no live knowledge extraction was enabled. CI must pass before this iteration is considered verified; labelled live-data precision remains unmeasured.
