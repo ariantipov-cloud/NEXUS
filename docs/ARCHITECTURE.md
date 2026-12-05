@@ -41,3 +41,7 @@ The new `backend/discovery-engine.mjs` composes retrieval candidates into user-f
 7. The feed is sorted by composite score; custom scorers and enrichers are optional extension points.
 
 The engine is deterministic and dependency-free. It does not fetch sources, infer facts without evidence, or replace the retrieval pipeline. Thresholds are conservative defaults and require evaluation on manually labelled Russian/English live examples before production use. This module is not yet wired into the deployed API or Railway worker.
+
+
+## Knowledge-graph bridge discovery
+Entity mentions now retain the observation IDs that support them. Migration `008_knowledge_entity_evidence.sql` stores those tenant-scoped links separately from entity identity. The knowledge repository exposes a bounded `listGraph` snapshot, and the discovery service passes that graph into the engine. The engine can therefore connect two otherwise unrelated observations when a validated relationship links entities mentioned by each observation. The resulting discovery carries the relationship type, confidence and evidence observation IDs. This is a candidate-generation signal, not proof that the underlying relationship is true; extraction still requires exact source quotes and confidence validation.
