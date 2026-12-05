@@ -23,7 +23,7 @@ const LOCATION_ALIASES = [
 ];
 const tokenize = v => String(v??'').normalize('NFKC').toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu)??[];
 const stem = t => {
- if (/^[а-яё]+$/i.test(t)) { for (const s of RU_SUFFIXES) if(t.length-s.length>=4&&t.endsWith(s)) return t.slice(0,-s.length); }
+ if (/^[а-яё]+$/i.test(t)) { for (const s of RU_SUFFIXES) if(t.length-s.length>=3&&t.endsWith(s)) return t.slice(0,-s.length); }
  if (/^[a-z]+$/i.test(t)) { for (const s of EN_SUFFIXES) if(t.length-s.length>=4&&t.endsWith(s)) return t.slice(0,-s.length); }
  return t;
 };
