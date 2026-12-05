@@ -14,7 +14,7 @@ npm run benchmark
 ```
 
 ## Current verification
-- Baseline consolidated workspace: 122 automated tests passed.
+- Most recent completed GitHub Actions run: 154 automated tests passed, 0 failed; the latest clustering optimization run is in progress.
 - New discovery-engine and discovery-service integration tests have been added; the latest GitHub Actions run is pending.
 - The benchmark uses four synthetic fixtures only; it is not a live-web relevance score.
 - Provider adapters are unit-tested with mocked fetch responses. Live credentials and live provider responses have not been verified.
