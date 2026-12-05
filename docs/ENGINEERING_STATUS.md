@@ -26,7 +26,7 @@ The benchmark is synthetic regression coverage only. It is not evidence of live-
 - One Groq batch judge call is reserved for candidates found across the whole cycle; completion tokens are capped at 160 to reduce TPM reservations.
 - Combined searches against the legacy API returned zero results. The Worker now reuses results from the two individual interest searches to build candidate pools. The first diagnostic cycle produced 15 candidates across six pairs; the next, with a two-candidate-per-pair cap, produced 10 candidates. Groq still returned HTTP 429, so no AI-verified discoveries were accepted. The worker safely fell back to strict lexical validation and saved 11 ordinary results with no errors. The request was reduced to 160 completion tokens, capped at six evidence candidates per batch, and shorter source snippets; full rate-limit reset metadata is being captured for the next cycle.
 - Groq success is not yet verified after the tighter six-candidate/160-token budget; the next candidate-bearing cycle must confirm it. Do not claim AI-verified bridge quality until that happens.
-- Pair selection rotates across cycles instead of repeatedly scanning only the first six combinations. Cross-interest candidates are now selected from cached individual-interest results, avoiding empty combined-keyword searches and reducing each cycle from 17 HTTP searches to five.
+- Pair selection rotates across cycles instead of repeatedly scanning only the first six combinations. The latest Worker iteration adds a dedicated bounded search for each selected interest pair, while retaining individual-interest result pools as fallback. With the current limits this means up to five individual-interest searches plus six pair searches per cycle; `synergyQueries` and per-pair diagnostics expose actual retrieval rather than counting a planned bridge as a search.
 
 ## Production Search API: do not replace yet
 - The existing production Search API remains on its legacy embedded Bun implementation.
@@ -84,3 +84,13 @@ The benchmark is synthetic regression coverage only. It is not evidence of live-
 - Added `.github/workflows/backend-ci.yml` to run the full Node test suite, syntax checks, deterministic benchmarks, and PostgreSQL/API integration smoke on pushes to the integration branch and pull requests.
 - These changes are on the development integration branch. The new tests have been committed but have not yet been executed in this environment; a successful CI run is required before claiming Stage A verified.
 - No production Search API replacement, production migration, paid provider activation, or Android rollout was performed.
+
+
+## Cross-interest retrieval and publisher-level validation — 2026-12-05
+- Worker now performs a dedicated combined-interest retrieval for each selected pair instead of only recycling the two individual result pools. Candidate pools merge direct pair results with both interest-specific pools, deduplicate canonical HTTP(S) URLs, and retain whether a result came from a pair query.
+- Pair-query count is bounded by `NEXUS_WORKER_MAX_PAIRS`; query text preserves the interests' language and does not append English-only terms.
+- Worker URL normalization now rejects non-HTTP(S) schemes, removes tracking parameters/fragments, normalizes host/default ports and sorts remaining query parameters.
+- Opportunity validation now derives corroboration identity from publisher domain or evidence URL host before falling back to provider labels. This prevents multiple aggregators of one publisher from being counted as independent confirmation.
+- Added regression tests for pair-query generation, unsafe URL schemes, canonical URL normalization, and publisher-domain deduplication.
+- The duplicate legacy `NEXUS core CI` workflow was changed to manual dispatch only. `NEXUS backend CI` remains the automatic branch/PR gate and includes unit tests, syntax checks, synthetic benchmarks, and ephemeral PostgreSQL/API integration smoke.
+- Production Worker deploys the branch automatically; the latest deployment is being monitored separately from GitHub test results. Production Search API and PostgreSQL schema remain untouched.
