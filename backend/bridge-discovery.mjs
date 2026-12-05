@@ -1,13 +1,13 @@
-import {interestCoverage} from './interest-semantics.mjs';
+import {interestCoverage,interestBridgeEvidence} from './interest-semantics.mjs';
 const clamp=(n,min=0,max=1)=>Math.max(min,Math.min(max,Number(n)||0));
 const clean=s=>String(s??'').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim();
 function lexicalFallback(a,b,candidates){
  return candidates.map(candidate=>{
   const text=[candidate.title,candidate.snippet,candidate.body].filter(Boolean).join(' ');
-  const left=interestCoverage(a,text),right=interestCoverage(b,text);
-  return {...candidate,leftCoverage:left.coverage,rightCoverage:right.coverage,bridgeScore:clamp((left.coverage+right.coverage)/2),_bridgeMatched:{left:left.matchedTerms,right:right.matchedTerms}};
- }).filter(row=>row.leftCoverage>=1&&row.rightCoverage>=1)
-  .map(({_bridgeMatched,...row})=>({...row,bridgeMode:'lexical_fallback',bridgeReason:'Source contains normalized direct evidence for both interests: '+_bridgeMatched.left.join(', ')+' / '+_bridgeMatched.right.join(', ')}));
+  const left=interestCoverage(a,text),right=interestCoverage(b,text),bridge=interestBridgeEvidence(a,b,text);
+  return {...candidate,leftCoverage:left.coverage,rightCoverage:right.coverage,bridgeScore:clamp((left.coverage+right.coverage)/2),_bridgeMatched:{left:left.matchedTerms,right:right.matchedTerms},_bridgeEvidence:bridge};
+ }).filter(row=>row.leftCoverage>=1&&row.rightCoverage>=1&&row._bridgeEvidence.matched)
+  .map(({_bridgeMatched,_bridgeEvidence,...row})=>({...row,bridgeMode:'lexical_fallback',bridgeReason:'Both interests are evidenced in the same source statement: '+_bridgeMatched.left.join(', ')+' / '+_bridgeMatched.right.join(', ')}));
 }
 export function createBridgeDiscovery({apiKey='',model='openai/gpt-oss-20b',fetchImpl=fetch,timeoutMs=12000}={}){
  const stats={queryGroqSuccess:0,queryFallback:0,queryDeterministicPlans:0,judgeGroqSuccess:0,judgeFallback:0,judgeNoCandidates:0,judgeCandidatesSubmitted:0,judgeCandidatesFallback:0,judgeCandidatesEvaluated:0,judgeCandidatesAccepted:0,queryFallbackReasons:[],judgeFallbackReasons:[]};
