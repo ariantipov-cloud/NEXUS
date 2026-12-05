@@ -25,7 +25,7 @@ function components(rows,threshold){
   const sharedDomain=rows[i].domains.some(d=>rows[j].domains.includes(d));
   const temporal=Math.abs(rows[i].time-rows[j].time)<=21*86400000;
   const score=clamp(lexical*.72+(sharedEntity?.22:0)+(sharedDomain?.08:0)+(temporal?.08:0));
-  if((lexical>=.12||sharedEntity)&&score>=threshold){join(i,j);edges.push({a:i,b:j,score});}
+  if((lexical>=.08||sharedEntity)&&score>=threshold){join(i,j);edges.push({a:i,b:j,score});}
  }
  const groups=new Map();rows.forEach((r,i)=>{const root=find(i);if(!groups.has(root))groups.set(root,[]);groups.get(root).push(r);});
  return [...groups.values()].filter(g=>g.length>=3);
@@ -33,7 +33,7 @@ function components(rows,threshold){
 export function detectSignalConstellations(signals=[],{now=Date.now(),windowDays=45,minSignals=3,minSources=2,minActiveDays=2}={}){
  const rows=(signals??[]).map(raw=>({raw,id:canonical(raw),time:timeOf(raw),source:sourceOf(raw),domains:domainOf(raw),entities:(raw.entities??[]).map(e=>norm(typeof e==='string'?e:e?.name)).filter(Boolean),terms:terms(textOf(raw))}))
   .filter(x=>x.id&&x.time!==null&&x.time<=now+86400000&&x.time>=now-windowDays*86400000&&x.terms.length>=2);
- const groups=components(rows,.16),out=[];
+ const groups=components(rows,.13),out=[];
  for(const group of groups){
   const sources=uniq(group.map(x=>x.source).filter(x=>x!=='unknown'));
   const days=uniq(group.map(x=>new Date(x.time).toISOString().slice(0,10)));
