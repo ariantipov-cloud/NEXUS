@@ -60,3 +60,11 @@ Understand context → Observe sources → Interpret → Match → Select → Ex
 
 ## Current implementation qualification
 The workspace contains reusable modules for query planning, provider adapters, ranking, AI orchestration, PostgreSQL repositories, authentication, API handlers, and a worker. They are not yet connected as a verified end-to-end production deployment.
+
+## Canonical information model (foundation)
+The retrieval layer is not the final data model. New ingestion and analysis components should converge on three canonical object types:
+- **Observation**: a source-backed information item with stable identity, normalized content, publication/observation timestamps, and provenance. Provider raw payloads are not persisted by the canonical normalizer.
+- **Entity**: a type-scoped real-world or conceptual entity with a deterministic identity, normalized name, aliases, and optional external identifiers.
+- **Relationship**: a directed, typed edge between two distinct entities. Every edge must cite one or more observation IDs as evidence and carries a bounded confidence value.
+
+The pure normalizers live in `backend/information-model.mjs`. They establish stable identities and validation without committing the project to a database schema prematurely. Persistence, entity resolution across providers, extraction, and graph traversal remain separate follow-on work. A relationship is not a fact merely because a model proposed it: it must retain evidence observation IDs for review.
