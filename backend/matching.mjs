@@ -1,18 +1,17 @@
-const tokens=s=>(String(s??'').normalize('NFKC').toLocaleLowerCase().match(/[\p{L}\p{N}]{2,}/gu)??[]);
+const tokens=s=>(String(s??'').normalize('NFKC').toLocaleLowerCase().match(/[\\p{L}\\p{N}]{2,}/gu)??[]);
 const uniq=a=>[...new Set(a)],norm=s=>String(s??'').normalize('NFKC').toLocaleLowerCase().trim();
 function candidateText(c){return [c.title,c.body,c.summary,c.category,c.location].filter(Boolean).join(' ');}
 function termHits(text,terms){
- const haystack=new Set(tokens(text)),hits=[];
- for(const term of uniq(terms??[])){
-  const parts=tokens(term);
-  if(parts.length&&parts.some(part=>haystack.has(part)))hits.push(term);
- }
- return hits;
+ const haystack=new Set(tokens(text));
+ const parts=uniq((terms??[]).flatMap(term=>tokens(term)));
+ return parts.filter(part=>haystack.has(part));
 }
 function hasAny(text,terms){return termHits(text,terms).length>0;}
 function scoreGroup(text,interest){
- const hits=termHits(text,tokens(interest));
- const coverage=hits.length/Math.max(1,tokens(interest).length);\n return {interest,matchedTerms:hits,matched:coverage>=0.5,coverage};
+ const parts=uniq(tokens(interest));
+ const hits=termHits(text,[interest]);
+ const coverage=hits.length/Math.max(1,parts.length);
+ return {interest,matchedTerms:hits,matched:coverage>=0.5,coverage};
 }
 export function matchCandidate(candidate,profile={},intentions=[]){
  const text=candidateText(candidate),blocked=(profile.exclusions??[]).filter(x=>hasAny(text,[x]));
@@ -23,11 +22,17 @@ export function matchCandidate(candidate,profile={},intentions=[]){
  const active=(intentions??[]).filter(i=>(i.status??'active')==='active'),matchedIntentions=[];
  let intentionScore=0;
  for(const i of active){
-  const terms=uniq([...(i.keywords??[]),i.title].filter(Boolean));
-  const hits=termHits(text,terms),loc=i.location&&candidate.location&&norm(i.location)===norm(candidate.location);
-  if(hits.length/Math.max(1,terms.length)>=0.5||loc){
+  const keywordTerms=uniq(i.keywords??[]),titleTerms=i.title?[i.title]:[];
+  const keywordParts=uniq(keywordTerms.flatMap(tokens)),titleParts=uniq(titleTerms.flatMap(tokens));
+  const keywordHits=termHits(text,keywordTerms),titleHits=termHits(text,titleTerms);
+  const keywordCoverage=keywordParts.length?keywordHits.length/keywordParts.length:0;
+  const titleCoverage=titleParts.length?titleHits.length/titleParts.length:0;
+  const hits=uniq([...keywordHits,...titleHits]);
+  const loc=i.location&&candidate.location&&norm(i.location)===norm(candidate.location);
+  const coverage=Math.max(keywordCoverage,titleCoverage);
+  if(coverage>=0.5||loc){
    matchedIntentions.push({id:i.id??null,title:i.title,matchedTerms:hits,locationMatch:!!loc,priority:i.priority??3});
-   intentionScore=Math.max(intentionScore,(hits.length/Math.max(1,terms.length))*((i.priority??3)/5));
+   intentionScore=Math.max(intentionScore,coverage*((i.priority??3)/5));
   }
  }
  const interestScore=matchedGroups.length/Math.max(1,interestGroups.length);
