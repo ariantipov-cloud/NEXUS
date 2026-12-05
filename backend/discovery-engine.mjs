@@ -1,4 +1,5 @@
 import {analyzeTemporalSignals,applyRankingLearning} from './temporal-intelligence.mjs';
+import {normalizeObservation} from './evidence-normalization.mjs';
 /**
  * NEXUS Discovery Engine v1: deterministic, evidence-first composition layer.
  * Retrieval supplies evidence; this module discovers, groups, scores and explains it.
@@ -13,8 +14,8 @@ const norm=v=>terms(v).join(' ');
 const jaccard=(a,b)=>{const A=new Set(a),B=new Set(b);if(!A.size&&!B.size)return 0;let n=0;for(const x of A)if(B.has(x))n++;return n/(A.size+B.size-n||1);};
 const wordsIn=c=>terms([c.title,c.body,c.summary,c.description,c.category,c.tags].flat().join(' '));
 const canonical=value=>{try{const u=new URL(String(value));if(!['http:','https:'].includes(u.protocol))return null;u.hash='';for(const k of [...u.searchParams.keys()])if(/^(utm_|fbclid$|gclid$|ref$)/i.test(k))u.searchParams.delete(k);u.hostname=u.hostname.toLowerCase();return u.toString().replace(/\/$/,'');}catch{return null;}};
-const sourceOf=c=>text(c.provider??c.source??c.sourceType??c.source_type??c.sourceName??'unknown').toLowerCase();
-const sourceList=c=>unique([sourceOf(c),...(c.alternateSources??[])]).filter(x=>x&&x!=='unknown');
+const sourceOf=c=>text(c.publisherDomain??c.sourceDomain??c.provider??c.source??c.sourceType??c.source_type??c.sourceName??'unknown').toLowerCase();
+const sourceList=c=>unique([sourceOf(c),...(c.alternatePublisherDomains??[])]).filter(x=>x&&x!=='unknown');
 const dateOf=c=>{const v=c.publishedAt??c.published_at??c.createdAt;const n=typeof v==='number'?(v<1e12?v*1000:v):Date.parse(v??'');return Number.isFinite(n)?n:null;};
 const titleKey=c=>norm(c.title)+'|'+norm(c.body??c.summary??c.description).slice(0,400);
 const idOf=(c,i)=>text(c.id)||canonical(c.canonicalUrl??c.url)||(sourceOf(c)+':'+titleKey(c)+':'+i);
@@ -48,8 +49,8 @@ function deduplicate(candidates){
  const exact=new Map(),out=[];
  for(const c of candidates){
   const url=canonical(c.canonicalUrl??c.url),title=titleKey(c),key=url?'url:'+url:title?'title:'+title:null,prior=key?exact.get(key):null;
-  if(prior){prior.duplicateCount=(prior.duplicateCount??0)+1;prior.alternateSources=unique([...(prior.alternateSources??[]),sourceOf(c)]);prior.duplicateEvidence=[...(prior.duplicateEvidence??[]),{id:c.id??null,title:c.title??null,url:url??c.url??null,source:sourceOf(c),publishedAt:c.publishedAt??c.published_at??null}];continue;}
-  const row={...c,canonicalUrl:url,duplicateCount:0,alternateSources:[]};out.push(row);if(key)exact.set(key,row);
+  if(prior){prior.duplicateCount=(prior.duplicateCount??0)+1;prior.alternateSources=unique([...(prior.alternateSources??[]),c.provider??c.source??sourceOf(c)]);prior.alternatePublisherDomains=unique([...(prior.alternatePublisherDomains??[]),c.publisherDomain??sourceOf(c)]);prior.duplicateEvidence=[...(prior.duplicateEvidence??[]),{id:c.id??null,title:c.title??null,url:url??c.url??null,source:sourceOf(c),publishedAt:c.publishedAt??c.published_at??null}];continue;}
+  const row={...c,canonicalUrl:url,duplicateCount:0,alternateSources:[],alternatePublisherDomains:[]};out.push(row);if(key)exact.set(key,row);
  }
  return {items:out,duplicateCount:candidates.length-out.length};
 }
@@ -100,8 +101,8 @@ function explain(cluster,match,dimensions){
  */
 export function createDiscoveryEngine({enrichers=[],scorers=[],clusterThreshold=.34}={}){
  return {async discover({candidates=[],profile={},intentions=[],knowledgeGraph={},feedbackByCandidate={},rankingModel=null,now=Date.now(),limit=20}={}){
-  const started=Date.now(),signals=profileSignals(profile,intentions),adapterErrors=[];let enriched=candidates.map(c=>({...c,title:c.title??c.content?.title,body:c.body??c.content?.body,summary:c.summary??c.content?.summary,url:c.url??c.provenance?.url,canonicalUrl:c.canonicalUrl??c.provenance?.canonicalUrl,publishedAt:c.publishedAt??c.temporal?.publishedAt,location:c.location??c.geo?.label}));
-  for(const enrich of enrichers)enriched=await Promise.all(enriched.map(async candidate=>{try{const patch=await enrich({candidate,profile});return patch?{...candidate,...patch}:candidate;}catch(error){adapterErrors.push({adapter:enrich.name??'enricher',candidateId:candidate.id??null,error:String(error?.message??error)});return candidate;}}));
+  const started=Date.now(),signals=profileSignals(profile,intentions),adapterErrors=[];let enriched=candidates.filter(c=>c&&typeof c==='object'&&!Array.isArray(c)).map((c,i)=>normalizeObservation({...c,title:c.title??c.content?.title,body:c.body??c.content?.body,summary:c.summary??c.content?.summary,url:c.url??c.provenance?.url,canonicalUrl:c.canonicalUrl??c.provenance?.canonicalUrl,publishedAt:c.publishedAt??c.temporal?.publishedAt,location:c.location??c.geo?.label},i));
+  for(const enrich of enrichers)enriched=await Promise.all(enriched.map(async candidate=>{try{const patch=await enrich({candidate,profile});return patch?normalizeObservation({...candidate,...patch}):candidate;}catch(error){adapterErrors.push({adapter:enrich.name??'enricher',candidateId:candidate.id??null,error:String(error?.message??error)});return candidate;}}));
   const dedup=deduplicate(enriched),clusters=makeClusters(dedup.items,clusterThreshold,knowledgeGraph),items=[];
   for(const cluster of clusters){
    const ranked=cluster.map(c=>({candidate:c,match:personalMatch(c,signals)})).sort((a,b)=>b.match.score-a.match.score),representative=ranked[0],match=representative.match;
