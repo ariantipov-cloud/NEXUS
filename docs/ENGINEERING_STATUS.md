@@ -1,44 +1,46 @@
 # NEXUS engineering status — 2026-12-05
 
-## Repository
+## Repository and active branch
 - Private repository: `ariantipov-cloud/NEXUS`.
-- GitHub connector installation active for `ariantipov-cloud`.
-- Verified permissions: admin, maintain, pull, push.
-- Initial repository commit: `eb9f9fc056bc180ec0c9b56ef522eab8f38830b1`.
+- Active integration branch: `nexus/rebuild-search-core-2026-12-05`.
+- Railway GitHub App is installed for the account; the worker service follows this branch.
+- The complete backend module set from `engineering/verified-baseline` has been imported into this branch, including persistence, authentication, API handlers, provider control plane, knowledge extraction, and migrations.
+- Branch-specific additions include the bounded Railway worker, Groq-assisted bridge discovery, strict source relevance judging, rotating interest-pair coverage, generic-interest filtering, and CI.
 
-## Committed source
-- Backend package manifest.
-- Deterministic query planner and relevance constraints.
-- Brave, Tavily, and Telegram provider adapters.
-- AI-assisted retrieval pipeline and deterministic fallback.
-- Free-first pipeline and provider cost policy.
-- Free deterministic intelligence baseline.
-- OpenAI-compatible optional AI runtime with strict output validation and budget-gated paid adapter contract.
-- Provider and pipeline regression tests.
-- Synthetic benchmark and engineering documentation.
+## Automated verification
+Latest clean GitHub Actions run:
+- `npm test`: 113 passed, 0 failed.
+- `npm run check`: passed for all backend .mjs files.
+- `npm run benchmark`: passed.
 
-This is a **partial import** of the consolidated engineering workspace. Remaining backend persistence/auth/API/worker modules, migrations, Android scaffold, and their tests still need to be imported and reconciled.
+The benchmark is synthetic regression coverage only. It is not evidence of live-web relevance, real-world precision, recall, or business value.
 
-## Local verification
-From the complete local engineering workspace:
-- `node --test`: 122 tests passed, 0 failed.
-- `npm run check`: passed.
-- `npm run benchmark`: 4 synthetic fixtures, precision 1.0 / recall 1.0 on that fixture set only.
+## Railway worker
+- `nexus-worker` is connected to this branch and deployed successfully.
+- Cron schedule: every 30 minutes.
+- Uses PostgreSQL, the existing Search API internal endpoint, and a server-side Groq key reference.
+- A verified AI-bridge cycle processed six interest pairs, judged eight source candidates, accepted one bridge result, and saved 21 records in total during that run.
+- Pair selection rotates across cycles instead of repeatedly scanning only the first six combinations.
+- Generic labels such as “Новости” are now excluded from search-interest processing; the latest deployment contains this fix. A post-fix cron verification is in progress.
+- The worker is a bounded first implementation, not proof that discovery quality is solved. It still depends on the legacy Search API retrieval quality.
 
-The benchmark is synthetic regression coverage, not live-web relevance evidence. Remote repository files have not yet been run as a clean checkout.
+## Production Search API: do not replace yet
+- The existing production Search API remains on its legacy embedded Bun implementation.
+- Live logs have shown irrelevant results and location noise; its current scoring is primarily token overlap.
+- The new retrieval core, provider runtime, and API composition are present in the branch but are not yet wired as a verified replacement for the production API.
+- The source recovered from Railway configuration is not a trustworthy lossless source of truth. Do not overwrite production from that extraction.
+- The current branch's new API requires the imported PostgreSQL schema and a verified auth/provider configuration.
 
-## Production baseline and restrictions
-- Railway Search API source was not recovered in lossless form.
-- A previous Railway source build failed with a Bun parser error. Do not overwrite production from lossy extraction.
-- Railway has `TAVILY_API_KEY`, but production source wiring to Tavily is unverified.
-- Worker endpoint and migrations are not deployed.
-- Android Gradle build is unverified.
-- Production database backups/PITR are not configured. Do not apply migrations without a recovery plan.
-- No Railway upgrade or paid provider spend without explicit authorization.
+## Database and rollout safety
+- Seven additive SQL migrations are imported but have **not** been applied to production.
+- Production database backups/PITR are not configured. Do not apply migrations until a recovery plan and staging database are available.
+- No paid provider is enabled by default. Provider cost classifications and commercial-use terms must be verified before activation.
+- Android Gradle build remains unverified.
 
 ## Next gates
-1. Complete repository import and run all tests from a clean checkout.
-2. Recover trustworthy production Search API source.
-3. Build a manually labelled Russian/English live query corpus.
-4. Compare providers on Precision@5, Recall@K, freshness, location correctness, overlap, errors, p95 latency, and cost per relevant result.
-5. Only then prepare a reviewed staging integration and production rollout with rollback.
+1. Confirm the post-fix worker run completes without the generic-interest HTTP 400 and inspect saved bridge quality.
+2. Create an isolated staging database/environment and validate migrations there.
+3. Add a Node server bootstrap that composes the imported API, auth, provider stack, and backward-compatible internal search route.
+4. Build a manually labelled Russian/English live query corpus, including Nha Trang/locality cases and multi-interest bridge cases.
+5. Compare live providers on Precision@5, Recall@K, freshness, location correctness, overlap, errors, p95 latency, and cost per relevant result.
+6. Only then prepare a reviewed production rollout with rollback.
