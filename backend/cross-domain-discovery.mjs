@@ -3,6 +3,7 @@ import {linkObservationEvidence} from './evidence-links.mjs';
 const clamp=(n,a=0,b=1)=>Math.max(a,Math.min(b,Number.isFinite(n)?n:a));
 const unique=v=>[...new Set(v.filter(Boolean))];
 const list=v=>Array.isArray(v)?v:[];
+const GEO_TYPES=new Set(['place','location','city','country','region','address','geographic_area','landmark','district','state','province']);
 function domainsOf(signal){return extractOpportunitySignals(signal).domains;}
 export function discoverCrossDomainBridges(signals=[],knowledgeGraph={}){
  const out=[],seen=new Set(),rows=signals.map(s=>({...s,domains:domainsOf(s)})),signalById=new Map(rows.map(x=>[String(x.id),x]));
@@ -18,7 +19,7 @@ export function discoverCrossDomainBridges(signals=[],knowledgeGraph={}){
  const entities=new Map(list(knowledgeGraph.entities).map(x=>[String(x.id),x]));
  for(const relation of list(knowledgeGraph.relationships)){
   if(!list(relation.evidenceObservationIds).length)continue;
-  const from=entities.get(String(relation.fromEntityId)),to=entities.get(String(relation.toEntityId));if(!from||!to)continue;
+  const from=entities.get(String(relation.fromEntityId)),to=entities.get(String(relation.toEntityId));if(!from||!to||GEO_TYPES.has(String(from.type??'').toLowerCase().replaceAll(' ','_'))||GEO_TYPES.has(String(to.type??'').toLowerCase().replaceAll(' ','_')))continue;
   const fromIds=[...list(from.evidenceObservationIds),...list(from.knowledgeEvidenceObservationIds)],toIds=[...list(to.evidenceObservationIds),...list(to.knowledgeEvidenceObservationIds)];
   const left=fromIds.map(id=>signalById.get(String(id))).filter(Boolean),right=toIds.map(id=>signalById.get(String(id))).filter(Boolean);
   if(!left.length||!right.length)continue;
