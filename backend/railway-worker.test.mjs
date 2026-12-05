@@ -142,13 +142,13 @@ test('worker bootstraps the shared observation store idempotently before ingesti
 });
 
 test('worker persists only source-verified extracted entities and relationships',async()=>{
- let persisted=null;
+ let persisted=null,settlement=null;
  const result=await extractAndPersistKnowledge({
   userId:'user-1',
   items:[{url:'https://example.test/acme',provider:'web',title:'Acme Research announced a robotics project',body:'Acme Research launched a new robotics platform.'}],
   extractor:{extract:async({observations})=>({entities:[{type:'organization',name:'Acme Research',observationId:observations[0].id,quote:'Acme Research launched a new robotics platform.'}],relationships:[]})},
   repository:{persistGraph:async(userId,graph)=>(persisted={userId,graph},{observations:graph.observations.length,entities:graph.entities.length,relationships:graph.relationships.length})},
-  budgetStore:{reserve:async()=>({id:'reservation-1'}),settle:async(_reservation,details)=>{persisted.settlement=details;return{settled:true};},release:async()=>true},
+  budgetStore:{reserve:async()=>({id:'reservation-1'}),settle:async(_reservation,details)=>{settlement=details;return{settled:true};},release:async()=>true},
   estimatedUnits:100
  });
  assert.equal(result.status,'persisted');
@@ -156,7 +156,7 @@ test('worker persists only source-verified extracted entities and relationships'
  assert.equal(result.entities,1);
  assert.equal(persisted.userId,'user-1');
  assert.equal(persisted.graph.entities[0].evidenceObservationIds.length,1);
- assert.deepEqual(persisted.settlement,{actualUnits:100});
+ assert.deepEqual(settlement,{actualUnits:100});
 });
 test('worker leaves knowledge extraction disabled when no extractor is configured',async()=>{
  const result=await extractAndPersistKnowledge({userId:'user-1',items:[{url:'https://example.test/a',title:'A story'}]});
