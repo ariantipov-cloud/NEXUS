@@ -1,4 +1,4 @@
-name: NEXUS backend CI
+name: NEXUS CI
 
 on:
   push:
@@ -23,9 +23,28 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Syntax check
+      - name: Syntax check every module
         run: npm run check
       - name: Regression tests
         run: npm test
       - name: Synthetic regression benchmark
         run: npm run benchmark
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Build Android debug APK
+        run: gradle -p backend :android:app:assembleDebug
