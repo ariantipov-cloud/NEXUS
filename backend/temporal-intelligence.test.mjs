@@ -60,3 +60,15 @@ test('near-identical syndicated copies do not count as independent corroboration
  assert.equal(result.independentSourceCount,1);
  assert.equal(result.eligibleForEmergingTrend,false);
 });
+
+test('unrelated events with no shared emerging topic are not promoted as a trend',()=>{
+ const rows=[
+  item('a','source-a',2,'Local museum announces restoration project'),
+  item('b','source-b',1,'Regional airline changes baggage policy'),
+  item('c','source-c',3,'New coastal weather station begins operation')
+ ];
+ const result=analyzeTemporalSignals(rows,{now});
+ assert.equal(result.independentSourceCount,3);
+ assert.equal(result.emergingTopics.length,0);
+ assert.equal(result.eligibleForEmergingTrend,false);
+});
