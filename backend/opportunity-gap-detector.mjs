@@ -12,21 +12,10 @@ const SUPPLY=[
  ['capability',/(can now|enables|capable of|supports|launches|released|умеет|позволя\w*|запуска\w*|выпуска\w*|доступна технология|поддержива\w*)/iu],
  ['resource',/(capacity|infrastructure|facility|funding|team|supplier|ресурс|мощност|инфраструктур|финансирован|команд|поставщик)/iu]
 ];
-const domainPatterns={
- tourism:/touris|travel|hotel|booking|excursion|туризм|турист|отел|экскурс|путешеств/i,
- software:/software|saas|api|developer|automation|ai |artificial intelligence|программ|разработ|автоматизац|ии/i,
- finance:/bank|payment|fintech|credit|insurance|банк|платеж|финанс|кредит|страхован/i,
- healthcare:/health|medical|clinic|patient|medicine|здрав|медицин|клиник|пациент|лечени/i,
- energy:/energy|solar|battery|grid|power|энерг|солнеч|аккумулятор|электросет/i,
- logistics:/logistic|shipping|delivery|warehouse|supply chain|логист|достав|склад|цепочк постав/i,
- education:/education|learning|school|course|student|образован|обучен|школ|курс|студент/i,
- agriculture:/agri|farm|crop|food production|сельск|ферм|урожай|аграр|пищев/i,
- media:/media|creator|video|content|stream|медиа|автор|видео|контент|стрим/i,
- sports:/sport|cycling|bike|bicycle|running|climb|ski|спорт|велосипед|велоспорт|бег|скалолаз|лыж/i,
- outdoors:/hiking|trek|mountain|camping|trail|поход|горы|горный|кемпинг|трекинг|маршрут/i,
- photography:/photograph|photo|camera|фото|съёмк|съемк|камера/i,
- manufacturing:/manufactur|factory|industrial|production|производств|завод|промышлен/i
-};
+/**
+ * Domains are open-vocabulary metadata supplied by sources or entity extraction.
+ * Never infer a fixed industry taxonomy from a few keywords in the body.
+ */
 function classify(text,explicit,patterns){
  const found=[];
  for(const [type,pattern] of patterns)if(pattern.test(text))found.push({type,confidence:.62,source:'text_pattern'});
@@ -38,7 +27,7 @@ export function extractOpportunitySignals(signal={}){
  const demand=classify(text,[...list(signal.demandSignals),...list(signal.needs),...list(signal.problems)],DEMAND);
  const supply=classify(text,[...list(signal.supplySignals),...list(signal.capabilities),...list(signal.solutions)],SUPPLY);
  const domainValues=[signal.domain,signal.industry,signal.category,...list(signal.domains),...list(signal.tags),...list(signal.topics)].filter(Boolean).map(String);
- const domains=unique([...domainValues.map(x=>x.toLowerCase()),...Object.entries(domainPatterns).filter(([,p])=>p.test(text)).map(([k])=>k)]);
+ const domains=unique(domainValues.map(x=>x.toLowerCase().trim()).filter(Boolean));
  return {id:String(signal.id??''),title:String(signal.title??''),text,source:String(signal.source??signal.provider??signal.sourceType??'unknown').toLowerCase(),url:signal.url??null,publishedAt:signal.publishedAt??signal.published_at??null,demand,supply,domains,entities:list(signal.entities).map(x=>typeof x==='string'?x:x?.name).filter(Boolean),explicitDemand:list(signal.demandSignals).length+list(signal.needs).length+list(signal.problems).length>0,explicitSupply:list(signal.supplySignals).length+list(signal.capabilities).length+list(signal.solutions).length>0,raw:signal};
 }
 export function detectOpportunityGaps(signals=[]){
@@ -53,4 +42,4 @@ export function detectOpportunityGaps(signals=[]){
  }
  return out;
 }
-export {domainPatterns};
+
