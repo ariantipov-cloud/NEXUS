@@ -72,7 +72,7 @@ export function validateOpportunity(candidate,{signals=[],now=Date.now()}={}){
  const score=clamp(.20*demand+.15*gap+.15*feasibility+.15*timing+.10*crossDomain+.10*monetization+.15*evidence-.12*risk-.12*contradiction);
  const confidence=clamp(.32*evidence+.2*sourceSupport+.16*(rows.length>=2?1:0)+.1*(candidate.structured?1:0)+.1*constellationStrength+.12*evidenceAssessment.quality);
  const invalidated=contradiction>=.75&&rows.length>=2;
- const validated=confidence>=.62&&risk<.48&&rows.length>=2&&sources.length>=2&&demand>=.35&&feasibility>=.3;
+ const validated=confidence>=.62&&risk<.48&&rows.length>=2&&sources.length>=2&&evidenceAssessment.supportingSourceCount>=2&&evidenceAssessment.quality>=.35&&demand>=.35&&feasibility>=.3;
  const actionable=validated&&score>=.58&&evidenceCoverage>=.55;
  const stale=newest>0&&now-newest>90*86400000;
  const developing=actionable&&rows.length>=4&&sources.length>=3&&score>=.68;
