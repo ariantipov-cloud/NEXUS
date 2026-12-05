@@ -11,7 +11,7 @@ object ServerUrlValidator {
         if (uri.host.isNullOrBlank() || uri.userInfo != null) return null
         if (!uri.path.isNullOrEmpty() && uri.path != "/") return null
         if (!uri.query.isNullOrEmpty() || !uri.fragment.isNullOrEmpty()) return null
-        val port = if (uri.port > 0 && uri.port != 443) ":\u0024{uri.port}" else ""
-        return "https://\u0024{uri.host.lowercase()}\u0024port"
+        val port = if (uri.port > 0 && uri.port != 443) ":" + uri.port else ""
+        return "https://" + uri.host.lowercase() + port
     }
 }
