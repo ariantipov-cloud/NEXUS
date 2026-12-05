@@ -93,8 +93,8 @@ test('a verified graph relationship can reveal an intersection absent from candi
   ],
   knowledgeGraph:{
    entities:[
-    {id:'entity-a',name:'Acme Research',aliases:[],evidenceObservationIds:['obs-a']},
-    {id:'entity-b',name:'Beta Systems',aliases:[],evidenceObservationIds:['obs-b']}
+    {id:'entity-a',name:'Acme Research',aliases:[],knowledgeEvidenceObservationIds:['obs-a']},
+    {id:'entity-b',name:'Beta Systems',aliases:[],knowledgeEvidenceObservationIds:['obs-b']}
    ],
    relationships:[{id:'edge-1',fromEntityId:'entity-a',toEntityId:'entity-b',type:'co_develops_with',confidence:.95,evidenceObservationIds:['obs-a','obs-b']}]
   }
