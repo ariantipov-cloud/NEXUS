@@ -1,4 +1,4 @@
-const tokens=s=>(String(s??'').normalize('NFKC').toLocaleLowerCase().match(/[\\p{L}\\p{N}]{2,}/gu)??[]);
+const tokens=s=>(String(s??'').normalize('NFKC').toLocaleLowerCase().match(/[\p{L}\p{N}]{2,}/gu)??[]);
 const uniq=a=>[...new Set(a)],overlap=(a,b)=>a.filter(x=>b.has(x)),norm=s=>String(s??'').normalize('NFKC').toLocaleLowerCase().trim();
 function candidateText(c){return [c.title,c.body,c.summary,c.category,c.location].filter(Boolean).join(' ');}
 function hasAny(text,terms){const t=new Set(tokens(text));return terms.some(x=>tokens(x).some(w=>t.has(w)));}
