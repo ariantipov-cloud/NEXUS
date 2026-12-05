@@ -15,13 +15,13 @@ function inferBuyer(candidate,rows){
 }
 function inferProblem(candidate,rows){
  const explicit=first([candidate.problem,...fieldValues(rows,['problem','painPoint','unmetNeed','need','challenge'])]);
- if(explicit)return {value:explicit,basis:'explicit_or_extracted_signal'};
+ if(explicit)return {value:explicit,basis:candidate.demandTypes?.length&&explicit===(candidate.demandTypes??[]).join(', ')?'demand_type_inference':'explicit_or_extracted_signal'};
  const demand=compact(candidate.demandTypes??[],4);
  return demand.length?{value:'Evidence indicates demand signals: '+demand.join(', '),basis:'demand_type_inference'}:{value:null,basis:'not_established'};
 }
 function inferSolution(candidate,rows){
  const explicit=first([candidate.solution,...fieldValues(rows,['solution','capability','product','technology','offering'])]);
- if(explicit)return {value:explicit,basis:'explicit_or_extracted_signal'};
+ if(explicit)return {value:explicit,basis:candidate.supplyTypes?.length&&explicit===(candidate.supplyTypes??[]).join(', ')?'capability_type_inference':'explicit_or_extracted_signal'};
  const supply=compact(candidate.supplyTypes??[],4);
  return supply.length?{value:'Combine available capabilities: '+supply.join(', '),basis:'capability_type_inference'}:{value:null,basis:'not_established'};
 }
@@ -56,7 +56,8 @@ export function formulateOpportunityThesis(candidate,signals=[],{now=Date.now()}
  const revenueModel=pricing.length?{candidates:compact(pricing,5),basis:'source_evidence'}:{candidates:hasBuyer&&hasOffer?['subscription','usage-based pricing','service or implementation fee']:[],basis:'commercial_hypothesis_not_observed'};
  const counterEvidence=rows.filter(row=>/(failed|shut down|closed|cancelled|no demand|unprofitable|discontinued|опроверг|закрыл|закрыт|отмен|не востреб|убыт|провал|нет спроса)/iu.test([row.title,row.summary,row.body].join(' '))).map(evidenceRef);
  const evidence=rows.map(evidenceRef);
- const confidence=clamp(.35*(hasNeed?1:0)+.25*(hasOffer?1:0)+.2*(hasBuyer?1:0)+.2*(evidence.length>=3?1:0));
+ const independentPublisherCount=unique(evidence.map(x=>x.source).filter(x=>x&&x!=='unknown')).length;
+ const confidence=clamp(.3*(hasNeed?1:0)+.2*(hasOffer?1:0)+.15*(hasBuyer?1:0)+.2*clamp(independentPublisherCount/3)+.15*clamp(evidence.length/3)-.15*clamp(counterEvidence.length/Math.max(1,evidence.length)));
  const validationExperiments=[
   {id:'problem_interviews',question:'Do target buyers experience this problem frequently enough to prioritize it?',method:'Interview 8–12 target buyers; ask for recent examples, current workaround, frequency and cost.',successMetric:'At least 5 independent buyers describe the same recurring problem and a current workaround.',evidenceNeeded:['buyer interviews','workflow examples','cost or time baseline']},
   {id:'solution_pilot',question:'Can the proposed capability solve the problem in a real workflow?',method:'Run a narrow pilot with 2–3 target organizations using a measurable before/after baseline.',successMetric:'Pilot users complete the target workflow with measurable improvement and repeat usage.',evidenceNeeded:['pilot completion','before/after metric','repeat usage']},
