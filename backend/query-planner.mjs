@@ -116,6 +116,10 @@ export function scoreCandidate(plan,candidate={}){
 }
 export function evaluateCandidateConstraints(plan,candidate={},now=Date.now()){
  const intent=plan?.intent??{},reasons=[];
+ const evidence=meaningful([candidate.title,candidate.body,candidate.snippet].filter(Boolean).join(' '));
+ const hasConstraint=term=>{const parts=meaningful(term);return parts.length>0&&parts.every(part=>hasTerm(evidence,part));};
+ const missing=intent.mustHave??[];for(const term of missing)if(!hasConstraint(term))reasons.push('must_have_missing:'+String(term).slice(0,80));
+ const forbidden=intent.mustNotHave??[];for(const term of forbidden)if(hasConstraint(term))reasons.push('must_not_have_present:'+String(term).slice(0,80));
  let source='unknown',date='unknown',category='unknown';
  if(intent.sourceScope==='telegram'){
   const provider=String(candidate.provider??candidate.source??'').toLowerCase();
