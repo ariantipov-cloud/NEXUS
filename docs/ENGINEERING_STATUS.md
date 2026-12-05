@@ -21,6 +21,10 @@ The first demonstrable MVP must work on a free-first baseline. Paid search, adva
 - CI workflow and updated architecture/provider contracts.
 
 ## Latest repository verification
+- Commit `d1f8f2e`: deterministic profile matching now scores distinct interest groups and rewards candidates that connect multiple interests; compound interests require meaningful multiword evidence. Fixed a mislabeled URL in the synthetic benchmark. GitHub Actions run 91 passed: syntax, regression tests, and benchmark; the four synthetic benchmark fixtures report precision 1.0 / recall 1.0 only on that fixture set.
+- Commit `f1e05ca`: optional evidence-validated knowledge extraction, exact source quote checks for every extracted entity and relationship, strict type/confidence/ID validation, fail-safe observation-only persistence, and explicit budget reservation for metered extraction. GitHub Actions run 83 passed.
+
+## Latest repository verification
 - Commit `f1e05ca`: optional evidence-validated knowledge extraction, exact source quote checks for every extracted entity and relationship, strict type/confidence/ID validation, fail-safe observation-only persistence, and explicit budget reservation for metered extraction. GitHub Actions run 83 passed: syntax check, full regression suite, synthetic benchmark.
 - The extraction adapter is deliberately opt-in and is not configured by default. Quote traceability is not semantic truth; real labelled evaluation remains required.
 
