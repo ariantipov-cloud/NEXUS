@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,saveCoreObservation} from './railway-worker.mjs';
+import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,saveCoreObservation,ensureSchema} from './railway-worker.mjs';
 
 test('overlap requires evidence from the actual interest terms',()=>{
  assert.equal(overlap('photography','Photography workshop for beginners').coverage,1);
@@ -129,4 +129,17 @@ test('a location-only overlap cannot suppress semantic expansion for a multi-tok
  assert.equal(hasCrossInterestEvidence('Горы Нячанг','Рассветы',[
   {title:'Рассветы над Нячангом',url:'https://example.test/sunrise'}
  ]),false);
+});
+
+
+test('worker bootstraps the shared observation store idempotently before ingestion',async()=>{
+ const statements=[];
+ const db={query:async(sql)=>{statements.push(sql);return{rows:[]};}};
+ await ensureSchema(db);
+ assert.equal(statements.length,3);
+ assert.match(statements[0],/CREATE TABLE IF NOT EXISTS nexus_observations/);
+ assert.match(statements[0],/canonical_url TEXT NOT NULL UNIQUE/);
+ assert.match(statements[0],/metadata JSONB NOT NULL/);
+ assert.match(statements[1],/nexus_observations_published_idx/);
+ assert.match(statements[2],/CREATE TABLE IF NOT EXISTS nexus_worker_runs/);
 });
