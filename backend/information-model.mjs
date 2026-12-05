@@ -2,7 +2,8 @@ import{createHash}from'node:crypto';
 const text=(v,max=20000)=>typeof v==='string'?v.normalize('NFKC').trim().slice(0,max):'';
 const iso=v=>{if(v==null||v==='')return null;const d=typeof v==='number'?new Date(v<1e12?v*1000:v):new Date(v);return Number.isNaN(d.getTime())?null:d.toISOString();};
 const hash=v=>createHash('sha256').update(v).digest('hex');
-const canonicalUrl=v=>{if(!v)return null;try{const u=new URL(String(v));if(!['http:','https:'].includes(u.protocol))return null;u.hash='';for(const k of [...u.searchParams.keys()])if(/^(utm_|fbclid$|gclid$|ref$)/i.test(k))u.searchParams.delete(k);u.hostname=u.hostname.toLowerCase();return u.toString().replace(/\/$/,'');}catch{return null;}};
+const canonicalUrl=v=>{if(!v)return null;try{const u=new URL(String(v));if(!['http:','https:'].includes(u.protocol))return null;u.hash='';u.hostname=u.hostname.toLowerCase().replace(/^www\./,'');if((u.protocol==='https:'&&u.port==='443')||(u.protocol==='http:'&&u.port==='80'))u.port='';for(const k of [...u.searchParams.keys()])if(/^(utm_.+|fbclid|gclid|mc_cid|mc_eid|ref|ref_src)$/i.test(k))u.searchParams.delete(k);u.searchParams.sort();if(u.pathname.length>1)u.pathname=u.pathname.replace(/\/+$/,'');return u.toString();}catch{return null;}};
+const publisherDomain=(raw,url)=>{const explicit=text(raw,300);try{const host=explicit?new URL(explicit.includes('://')?explicit:'https://'+explicit).hostname:new URL(url).hostname;return host.toLowerCase().replace(/^www\./,'');}catch{return null;}};
 const slug=v=>text(v,500).toLocaleLowerCase().replace(/\s+/g,' ').trim();
 /** Canonical evidence object. Raw provider payloads are deliberately excluded. */
 export function normalizeObservation(input={}, {observedAt=new Date().toISOString()}={}){
