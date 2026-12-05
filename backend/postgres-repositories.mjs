@@ -3,6 +3,7 @@ const one = r => r.rows[0] ?? null;
 const parse = v => typeof v === 'string' ? JSON.parse(v) : (v ?? []);
 const profileFrom = r => r && ({userId:r.user_id,language:r.language,timezone:r.timezone,location:r.location,interests:parse(r.interests),exclusions:parse(r.exclusions),preferredSources:parse(r.preferred_sources),privacy:parse(r.privacy),createdAt:r.created_at,updatedAt:r.updated_at});
 const intentionFrom = r => r && ({id:r.id,userId:r.user_id,title:r.title,description:r.description,keywords:parse(r.keywords),category:r.category,location:r.location,status:r.status,priority:r.priority,expiresAt:r.expires_at,createdAt:r.created_at,updatedAt:r.updated_at});
+const opportunityFrom = r => r && ({id:r.id,userId:r.user_id,fingerprint:r.fingerprint,title:r.title,status:r.status,score:Number(r.score),confidence:Number(r.confidence),risk:Number(r.risk),kind:r.kind,subtype:r.subtype,dimensions:parse(r.dimensions),hypothesis:parse(r.hypothesis),evidence:parse(r.evidence),domains:parse(r.domains),nextActions:parse(r.next_actions),firstSeen:r.first_seen,lastSeen:r.last_seen,expiresAt:r.expires_at});
 export function createPostgresRepositories(db){
  if(!db || typeof db.query!=='function') throw new TypeError('A PostgreSQL query client is required');
  const profiles={
@@ -23,6 +24,19 @@ export function createPostgresRepositories(db){
   async upsert(userId,observationId,score,explanations){return one(await db.query(`INSERT INTO nexus_candidate_matches(user_id,observation_id,score,explanation) VALUES($1,$2,$3,$4::jsonb) ON CONFLICT(user_id,observation_id) DO UPDATE SET score=EXCLUDED.score,explanation=EXCLUDED.explanation,matched_at=now() RETURNING id,user_id,observation_id,score,explanation,status,matched_at`,[userId,observationId,score,JSON.stringify(explanations)]));},
   async getForUser(userId,id){return one(await db.query('SELECT id,user_id,observation_id FROM nexus_candidate_matches WHERE user_id=$1 AND (id=$2 OR observation_id::text=$2)',[userId,id]));}
  };
- const feedback={async insert(userId,e){return one(await db.query(`INSERT INTO nexus_feedback(user_id,candidate_match_id,feedback_type,confidence,note,created_at) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,user_id,candidate_match_id,feedback_type AS type,confidence,note,created_at`,[userId,e.candidateId,e.type,e.confidence,e.note,e.createdAt]));},async listForUser(userId,{limit=500}={}){const r=await db.query(`SELECT f.feedback_type AS type,f.confidence,f.created_at AS \"createdAt\",m.observation_id::text AS \"candidateId\",m.explanation,o.source_type AS source FROM nexus_feedback f JOIN nexus_candidate_matches m ON m.user_id=f.user_id AND m.id=f.candidate_match_id LEFT JOIN nexus_observations o ON o.id=m.observation_id WHERE f.user_id=$1 AND f.candidate_match_id IS NOT NULL ORDER BY f.created_at DESC LIMIT $2`,[userId,Math.max(1,Math.min(1000,limit))]);return r.rows;}};
- return {profiles,intentions,observations,matches,feedback};
+ const feedback={async insert(userId,e){return one(await db.query(`INSERT INTO nexus_feedback(user_id,candidate_match_id,feedback_type,confidence,note,created_at) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,user_id,candidate_match_id,feedback_type AS type,confidence,note,created_at`,[userId,e.candidateId,e.type,e.confidence,e.note,e.createdAt]));},async listForUser(userId,{limit=500}={}){const r=await db.query(`SELECT f.feedback_type AS type,f.confidence,f.created_at AS "createdAt",m.observation_id::text AS "candidateId",m.explanation,o.source_type AS source FROM nexus_feedback f JOIN nexus_candidate_matches m ON m.user_id=f.user_id AND m.id=f.candidate_match_id LEFT JOIN nexus_observations o ON o.id=m.observation_id WHERE f.user_id=$1 AND f.candidate_match_id IS NOT NULL ORDER BY f.created_at DESC LIMIT $2`,[userId,Math.max(1,Math.min(1000,limit))]);return r.rows;}};
+ const opportunities={
+  async upsert(userId,o){const r=one(await db.query(`INSERT INTO nexus_opportunities(user_id,fingerprint,title,status,score,confidence,risk,kind,subtype,dimensions,hypothesis,evidence,domains,next_actions,last_seen)
+   VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11::jsonb,$12::jsonb,$13::jsonb,$14::jsonb,now())
+   ON CONFLICT(user_id,fingerprint) DO UPDATE SET title=EXCLUDED.title,status=EXCLUDED.status,score=EXCLUDED.score,confidence=EXCLUDED.confidence,risk=EXCLUDED.risk,kind=EXCLUDED.kind,subtype=EXCLUDED.subtype,dimensions=EXCLUDED.dimensions,hypothesis=EXCLUDED.hypothesis,evidence=EXCLUDED.evidence,domains=EXCLUDED.domains,next_actions=EXCLUDED.next_actions,last_seen=now()
+   RETURNING *`,[userId,o.fingerprint,o.title,o.status,o.score,o.confidence,o.risk,o.kind,o.subtype,JSON.stringify(o.dimensions),JSON.stringify(o.hypothesis),JSON.stringify(o.evidence),JSON.stringify(o.domains),JSON.stringify(o.nextActions)]));return opportunityFrom(r);},
+  async getForUser(userId,id){return opportunityFrom(one(await db.query('SELECT * FROM nexus_opportunities WHERE user_id=$1 AND id=$2',[userId,id])));},
+  async recordFeedback(userId,opportunityId,event){return one(await db.query(`INSERT INTO nexus_opportunity_feedback(user_id,opportunity_id,feedback_type,features,note)
+   SELECT $1,o.id,$3,$4::jsonb,$5 FROM nexus_opportunities o WHERE o.user_id=$1 AND o.id=$2
+   RETURNING id,user_id,opportunity_id,feedback_type AS type,features,note,created_at`,[userId,opportunityId,event.type,JSON.stringify(event.features??[]),event.note??'']));},
+  async listFeedback(userId,{limit=500}={}){const r=await db.query(`SELECT f.feedback_type AS type,f.features,f.created_at AS "createdAt",o.kind,o.subtype,o.domains
+   FROM nexus_opportunity_feedback f JOIN nexus_opportunities o ON o.user_id=f.user_id AND o.id=f.opportunity_id
+   WHERE f.user_id=$1 ORDER BY f.created_at DESC LIMIT $2`,[userId,Math.max(1,Math.min(1000,limit))]);return r.rows.map(x=>({...x,features:parse(x.features)}));}
+ };
+ return {profiles,intentions,observations,matches,feedback,opportunities};
 }
