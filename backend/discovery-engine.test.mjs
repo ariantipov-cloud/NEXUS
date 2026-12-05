@@ -103,3 +103,18 @@ test('repeated weak reports from one provider are penalized as possible false po
  assert.equal(out.items[0].temporal.eligibleForEmergingTrend,false);
  assert.ok(out.items[0].temporal.noiseRisk>=.5);
 });
+
+
+test('discovery boundary tolerates malformed profiles and filters empty candidate records',async()=>{
+ const out=await createDiscoveryEngine().discover({profile:{interests:'cycling',exclusions:null,activeIntentions:{}},candidates:[null,{},[],{id:'ok',title:'Cycling community meetup',body:'Weekly cycling rides',url:'https://cycle.example/event'}],limit:1000});
+ assert.equal(out.diagnostics.inputCount,4);
+ assert.equal(out.diagnostics.invalidCandidateCount,3);
+ assert.equal(out.items.length,1);
+ assert.equal(out.items[0].title,'Cycling community meetup');
+});
+
+test('discovery feed limit is safely bounded for invalid and oversized values',async()=>{
+ const candidates=Array.from({length:105},(_,i)=>({id:String(i),title:'Photography workshop '+i,body:'Photography community event',url:'https://photos.example/'+i}));
+ const out=await createDiscoveryEngine({clusterThreshold:.99}).discover({profile:{interests:['photography']},candidates,limit:10000});
+ assert.equal(out.items.length,100);
+});
