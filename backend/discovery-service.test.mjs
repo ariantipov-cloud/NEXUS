@@ -149,3 +149,19 @@ test('partial profile updates preserve hidden location, timezone, sources and pr
  assert.equal(saved.privacy.allowNotifications,true);
  assert.deepEqual(saved.interests,['photography']);
 });
+
+test('discovery service carries prior lifecycle snapshots into the opportunity engine',async()=>{
+ let previous=null;
+ const service=createDiscoveryService({
+  profiles:{get:async()=>({interests:['tourism']}),upsert:async()=>({})},
+  intentions:{list:async()=>[]},
+  observations:{listRecent:async()=>[]},
+  matches:{upsert:async()=>({id:'match'})},
+  feedback:{insert:async()=>({})},
+  opportunities:{listForUser:async()=>[{fingerprint:'stable-opportunity',dimensions:{lifecycle:{state:'dormant'}}}],listFeedback:async()=>[],upsert:async()=>null},
+  engine:{discover:async()=>({items:[],diagnostics:{}})},
+  opportunityEngine:{discover:async input=>(previous=input.previousLifecycleStates,{items:[],diagnostics:{}})}
+ });
+ await service.discover('lifecycle-user');
+ assert.equal(previous['stable-opportunity'],'dormant');
+});
