@@ -71,8 +71,10 @@ export async function extractAndPersistKnowledge({userId,items=[],extractor,repo
  const byId=new Map();
  for(const item of items){
   const url=item?.canonicalUrl??item?.url,provider=String(item?.provider??item?.sourceType??'web');
-  const observation=normalizeObservation({provider,sourceId:item?.sourceId??url,url,canonicalUrl:url,title:item?.title??item?.content?.title??'',body:item?.body??item?.snippet??item?.summary??item?.content?.body??'',publishedAt:item?.publishedAt??item?.published_at??null,language:item?.language??null,qualityScore:item?.qualityScore??null},{observedAt});
-  byId.set(observation.id,observation);
+  try{
+   const observation=normalizeObservation({provider,sourceId:item?.sourceId??url,url,canonicalUrl:url,title:item?.title??item?.content?.title??'',body:item?.body??item?.snippet??item?.summary??item?.content?.body??'',publishedAt:item?.publishedAt??item?.published_at??null,language:item?.language??null,qualityScore:item?.qualityScore??null},{observedAt});
+   byId.set(observation.id,observation);
+  }catch{/* Skip malformed candidates without failing the rest of the batch. */}
  }
  const observations=[...byId.values()];
  if(!observations.length)return{status:'empty',observations:0,entities:0,relationships:0};
