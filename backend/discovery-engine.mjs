@@ -70,10 +70,10 @@ function makeClusters(items,threshold=.34,knowledgeGraph={}){
  const itemIndex=new Map(items.map((item,index)=>[item,index]));
  for(let i=0;i<items.length;i++)for(let j=i+1;j<items.length;j++){
   const a=features[i],b=features[j],lexical=jaccard(a.words,b.words),entity=a.entities.length&&b.entities.length?jaccard(a.entities,b.entities):0;
-  const samePlace=a.place&&b.place&&a.place===b.place ? .12 : 0,closeTime=a.time&&b.time&&Math.abs(a.time-b.time)<7*86400000 ? .08 : 0;
+
   const bEntityIds=new Set(b.entityIds),graphLinks=[];for(const entityId of a.entityIds)for(const link of relationsByEntity.get(entityId)??[])if(bEntityIds.has(link.otherEntityId))graphLinks.push(link.relation);
   const graphSignal=graphLinks.reduce((m,r)=>Math.max(m,clamp(Number(r.confidence))*.38),0);
-  const relation=clamp(lexical*.72+entity*.22+samePlace+closeTime+graphSignal);
+  const relation=clamp(lexical*.72+entity*.4+graphSignal);
   if(relation>=threshold){join(i,j);for(const edge of graphLinks)graphEdges.push({left:i,right:j,relationshipId:edge.id,type:edge.type,fromEntityId:edge.fromEntityId,toEntityId:edge.toEntityId,fromName:edge.fromName,toName:edge.toName,confidence:edge.confidence,evidenceObservationIds:edge.evidenceObservationIds??[]});}
  }
  const groups=new Map();items.forEach((c,i)=>{const root=find(i);if(!groups.has(root))groups.set(root,[]);groups.get(root).push(c);});return [...groups.entries()].map(([root,group])=>{const indices=group.map(c=>itemIndex.get(c));group.graphConnections=graphEdges.filter(e=>indices.includes(e.left)&&indices.includes(e.right));return group;});
