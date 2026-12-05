@@ -20,5 +20,6 @@ test('short technical interests remain matchable',()=>{
 
 test('interest bridge evidence requires both interests in one statement',()=>{
  assert.equal(interestBridgeEvidence('photography','cycling','Photography exhibition. Cycling event schedule.').matched,false);
+ assert.equal(interestBridgeEvidence('photography','cycling',['Photography exhibition','Cycling event schedule']).matched,false);
  assert.equal(interestBridgeEvidence('photography','cycling','Photography for cycling events.').matched,true);
 });
