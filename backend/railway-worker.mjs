@@ -5,6 +5,7 @@ import {interestCoverage} from './interest-semantics.mjs';
 import {normalizeObservation} from './information-model.mjs';
 import {extractVerifiedKnowledge,createOpenAICompatibleKnowledgeExtractor} from './knowledge-extraction.mjs';
 import {createPostgresKnowledgeRepository} from './postgres-knowledge-repository.mjs';
+import {createPostgresProviderBudgetStore} from './postgres-provider-budget.mjs';
 
 const {Pool}=pg;
 const DATABASE_URL=process.env.DATABASE_URL;
@@ -12,13 +13,21 @@ if(import.meta.url===`file://${process.argv[1]}`&&!DATABASE_URL){console.error('
 const API_URL=(process.env.NEXUS_SEARCH_API_URL??'').replace(/\/$/,'');
 const INTERNAL_TOKEN=process.env.NEXUS_INTERNAL_TOKEN;
 const ENABLED=process.env.NEXUS_WORKER_ENABLED==='true';
-const KNOWLEDGE_EXTRACTION_ENABLED=process.env.NEXUS_KNOWLEDGE_EXTRACTION_ENABLED==='true'&&Boolean(process.env.NEXUS_KNOWLEDGE_API_KEY??process.env.GROQ_API_KEY);
-const knowledgeExtractor=KNOWLEDGE_EXTRACTION_ENABLED?createOpenAICompatibleKnowledgeExtractor({baseUrl:process.env.NEXUS_KNOWLEDGE_API_BASE_URL??'https://api.groq.com/openai/v1',apiKey:process.env.NEXUS_KNOWLEDGE_API_KEY??process.env.GROQ_API_KEY,model:process.env.NEXUS_KNOWLEDGE_MODEL??process.env.GROQ_MODEL??'openai/gpt-oss-20b'}):null;
+const KNOWLEDGE_DAILY_BUDGET_UNITS=Number(process.env.NEXUS_KNOWLEDGE_DAILY_BUDGET_MICRO_USD??0);
+const KNOWLEDGE_MONTHLY_BUDGET_UNITS=Number(process.env.NEXUS_KNOWLEDGE_MONTHLY_BUDGET_MICRO_USD??0);
+const KNOWLEDGE_ESTIMATED_BATCH_UNITS=Number(process.env.NEXUS_KNOWLEDGE_ESTIMATED_BATCH_MICRO_USD??0);
+const KNOWLEDGE_INPUT_RATE=Number(process.env.NEXUS_KNOWLEDGE_INPUT_MICRO_USD_PER_1K_TOKENS??0);
+const KNOWLEDGE_OUTPUT_RATE=Number(process.env.NEXUS_KNOWLEDGE_OUTPUT_MICRO_USD_PER_1K_TOKENS??0);
+const KNOWLEDGE_API_KEY=process.env.NEXUS_KNOWLEDGE_API_KEY||process.env.GROQ_API_KEY||'';
+const KNOWLEDGE_BUDGET_CONFIGURED=[KNOWLEDGE_DAILY_BUDGET_UNITS,KNOWLEDGE_MONTHLY_BUDGET_UNITS,KNOWLEDGE_ESTIMATED_BATCH_UNITS,KNOWLEDGE_INPUT_RATE,KNOWLEDGE_OUTPUT_RATE].every(x=>Number.isSafeInteger(x)&&x>0);
+const KNOWLEDGE_EXTRACTION_ENABLED=process.env.NEXUS_KNOWLEDGE_EXTRACTION_ENABLED==='true'&&Boolean(KNOWLEDGE_API_KEY)&&KNOWLEDGE_BUDGET_CONFIGURED;
+const knowledgeExtractor=KNOWLEDGE_EXTRACTION_ENABLED?createOpenAICompatibleKnowledgeExtractor({baseUrl:process.env.NEXUS_KNOWLEDGE_API_BASE_URL??'https://api.groq.com/openai/v1',apiKey:KNOWLEDGE_API_KEY,model:process.env.NEXUS_KNOWLEDGE_MODEL??process.env.GROQ_MODEL??'openai/gpt-oss-20b'}):null;
 const MAX_USERS=Number(process.env.NEXUS_WORKER_MAX_USERS??100);
 const MAX_INTERESTS=8;
 const MAX_PAIRS=Number(process.env.NEXUS_WORKER_MAX_PAIRS??6);
 const bridgeDiscovery=createBridgeDiscovery({apiKey:process.env.GROQ_API_KEY??'',model:process.env.GROQ_MODEL??'openai/gpt-oss-20b'});
 const pool=new Pool({connectionString:DATABASE_URL,ssl:process.env.PGSSLMODE==='disable'?false:{rejectUnauthorized:false},max:2,connectionTimeoutMillis:10000,idleTimeoutMillis:10000});
+const knowledgeBudgetStore=KNOWLEDGE_EXTRACTION_ENABLED?createPostgresProviderBudgetStore(pool,{dailyLimitUnits:KNOWLEDGE_DAILY_BUDGET_UNITS,monthlyLimitUnits:KNOWLEDGE_MONTHLY_BUDGET_UNITS}):null;
 
 const tokens=value=>normalizedTokens(value);
 const unique=values=>[...new Set(values)];
@@ -57,8 +66,8 @@ export function summarizeBridgeCandidate(item,groups=[]){
  const group=groups.find(x=>String(x.id)===String(item.pairId));
  return {pair:group?group.interestA+' × '+group.interestB:String(item.pairId??''),title:String(item.title??'Без названия').slice(0,140),source,score:Number(Number(item.bridgeScore??0).toFixed(2)),mode:String(item.bridgeMode??'unknown'),reason:String(item.bridgeReason??'').slice(0,180)};
 }
-export async function extractAndPersistKnowledge({userId,items=[],extractor,repository,observedAt=new Date().toISOString()}={}){
- if(!extractor||!repository)return{status:'disabled',observations:0,entities:0,relationships:0};
+export async function extractAndPersistKnowledge({userId,items=[],extractor,repository,budgetStore=null,estimatedUnits=0,estimateActualUnits=()=>estimatedUnits,observedAt=new Date().toISOString()}={}){
+ if(!extractor||!repository||!budgetStore||!Number.isSafeInteger(estimatedUnits)||estimatedUnits<=0)return{status:'disabled',observations:0,entities:0,relationships:0};
  const byId=new Map();
  for(const item of items){
   const url=item?.canonicalUrl??item?.url,provider=String(item?.provider??item?.sourceType??'web');
@@ -67,9 +76,15 @@ export async function extractAndPersistKnowledge({userId,items=[],extractor,repo
  }
  const observations=[...byId.values()];
  if(!observations.length)return{status:'empty',observations:0,entities:0,relationships:0};
- const graph=await extractVerifiedKnowledge({extractor,observations});
- const persisted=await repository.persistGraph(String(userId),{observations,...graph});
- return{status:'persisted',...persisted};
+ const reservation=await budgetStore.reserve({userId:String(userId),operation:'knowledge_extraction',estimatedUnits});
+ if(!reservation)return{status:'budget_exhausted',observations:0,entities:0,relationships:0};
+ let graph;
+ try{graph=await extractVerifiedKnowledge({extractor,observations});}
+ catch(error){await budgetStore.release(reservation).catch(()=>{});throw error;}
+ const actualUnits=estimateActualUnits(graph.usage);
+ await budgetStore.settle(reservation,{actualUnits:Number.isSafeInteger(actualUnits)&&actualUnits>0?actualUnits:estimatedUnits});
+ const persisted=await repository.persistGraph(String(userId),{observations,entities:graph.entities,relationships:graph.relationships});
+ return{status:'persisted',...persisted,usage:graph.usage??null};
 }
 export async function saveCoreObservation(client,{url,title='',snippet='',provider='web',publishedAt=null}={}){
  const canonical=canonicalUrl(url);if(!canonical)return null;
@@ -116,9 +131,9 @@ async function run(){
   if(!DATABASE_URL||!API_URL||!INTERNAL_TOKEN)throw new Error('missing_required_configuration');
   let coreObservationAvailable=false,knowledgeSchemaAvailable=false;
   try{const schema=await client.query("SELECT to_regclass('nexus_observations') AS table_name");coreObservationAvailable=Boolean(schema.rows[0]?.table_name);}catch{}
-  if(KNOWLEDGE_EXTRACTION_ENABLED){try{const schema=await client.query("SELECT to_regclass('nexus_knowledge_observations') AS observations,to_regclass('nexus_knowledge_entities') AS entities,to_regclass('nexus_knowledge_relationships') AS relationships,to_regclass('nexus_knowledge_entity_evidence') AS entity_evidence,to_regclass('nexus_knowledge_observation_sources') AS observation_sources,to_regclass('nexus_knowledge_relationship_evidence') AS relationship_evidence");const row=schema.rows[0]??{};knowledgeSchemaAvailable=Boolean(row.observations&&row.entities&&row.relationships&&row.entity_evidence&&row.observation_sources&&row.relationship_evidence);}catch{}}
+  if(KNOWLEDGE_EXTRACTION_ENABLED){try{const schema=await client.query("SELECT to_regclass('nexus_knowledge_observations') AS observations,to_regclass('nexus_knowledge_entities') AS entities,to_regclass('nexus_knowledge_relationships') AS relationships,to_regclass('nexus_knowledge_entity_evidence') AS entity_evidence,to_regclass('nexus_knowledge_observation_sources') AS observation_sources,to_regclass('nexus_knowledge_relationship_evidence') AS relationship_evidence,to_regclass('nexus_provider_budget_usage') AS budget_usage,to_regclass('nexus_provider_budget_reservations') AS budget_reservations");const row=schema.rows[0]??{};knowledgeSchemaAvailable=Boolean(row.observations&&row.entities&&row.relationships&&row.entity_evidence&&row.observation_sources&&row.relationship_evidence&&row.budget_usage&&row.budget_reservations);}catch{}}
   const users=await client.query('SELECT id FROM nexus_demo_users ORDER BY created_at DESC LIMIT $1',[MAX_USERS]);
-  let userCount=0,interestCount=0,skippedInterests=0,knowledgeExtractionBatches=0,knowledgeObservations=0,knowledgeEntities=0,knowledgeRelationships=0,knowledgeExtractionErrors=[],individualQueries=0,individualResults=0,synergyQueries=0,synergyResults=0,bridgePlans=0,bridgeCandidatesPrepared=0,bridgeJudged=0,bridgeAccepted=0,bridgeAcceptedGroq=0,bridgeAcceptedFallback=0,coreObservationWrites=0,coreObservationErrors=[],saved=0,errors=[],pairDiagnostics=[],bridgeAcceptedSamples=[];
+  let userCount=0,interestCount=0,skippedInterests=0,knowledgeExtractionBatches=0,knowledgeBudgetExhausted=0,knowledgeObservations=0,knowledgeEntities=0,knowledgeRelationships=0,knowledgeExtractionErrors=[],individualQueries=0,individualResults=0,synergyQueries=0,synergyResults=0,bridgePlans=0,bridgeCandidatesPrepared=0,bridgeJudged=0,bridgeAccepted=0,bridgeAcceptedGroq=0,bridgeAcceptedFallback=0,coreObservationWrites=0,coreObservationErrors=[],saved=0,errors=[],pairDiagnostics=[],bridgeAcceptedSamples=[];
   for(const user of users.rows){
    const interests=await client.query('SELECT id,topic FROM nexus_demo_interests WHERE user_id=$1 ORDER BY id LIMIT $2',[user.id,MAX_INTERESTS]);
    if(!interests.rows.length)continue;
@@ -199,13 +214,13 @@ async function run(){
    if(KNOWLEDGE_EXTRACTION_ENABLED&&knowledgeSchemaAvailable&&knowledgeBatch.length){
     for(let offset=0;offset<knowledgeBatch.length;offset+=40){
      try{
-      const result=await extractAndPersistKnowledge({userId:String(user.id),items:knowledgeBatch.slice(offset,offset+40),extractor:knowledgeExtractor,repository:createPostgresKnowledgeRepository(pool)});
-      if(result.status==='persisted'){knowledgeExtractionBatches++;knowledgeObservations+=result.observations;knowledgeEntities+=result.entities;knowledgeRelationships+=result.relationships;}
+      const result=await extractAndPersistKnowledge({userId:String(user.id),items:knowledgeBatch.slice(offset,offset+40),extractor:knowledgeExtractor,repository:createPostgresKnowledgeRepository(pool),budgetStore:knowledgeBudgetStore,estimatedUnits:KNOWLEDGE_ESTIMATED_BATCH_UNITS,estimateActualUnits:usage=>{const input=Number(usage?.prompt_tokens??usage?.input_tokens??0),output=Number(usage?.completion_tokens??usage?.output_tokens??0);return Math.max(1,Math.ceil((input*KNOWLEDGE_INPUT_RATE+output*KNOWLEDGE_OUTPUT_RATE)/1000));}});
+      if(result.status==='persisted'){knowledgeExtractionBatches++;knowledgeObservations+=result.observations;knowledgeEntities+=result.entities;knowledgeRelationships+=result.relationships;}else if(result.status==='budget_exhausted')knowledgeBudgetExhausted++;
      }catch(error){knowledgeExtractionErrors.push({userId:String(user.id),error:String(error).slice(0,240)});}
     }
    }
   }
-  const details={users:userCount,interests:interestCount,skippedInterests,knowledgeExtractionEnabled:KNOWLEDGE_EXTRACTION_ENABLED,knowledgeSchemaAvailable,knowledgeExtractionBatches,knowledgeObservations,knowledgeEntities,knowledgeRelationships,knowledgeExtractionErrors:knowledgeExtractionErrors.slice(0,10),individualQueries,individualResults,synergyQueries,synergyResults,bridgePlans,bridgeCandidatesPrepared,bridgeJudged,bridgeAccepted,bridgeAcceptedGroq,bridgeAcceptedFallback,bridgeAcceptedSamples,coreObservationAvailable,coreObservationWrites,coreObservationErrors:coreObservationErrors.slice(0,10),bridgeStats:bridgeDiscovery.getStats(),pairDiagnostics:pairDiagnostics.slice(0,MAX_PAIRS),saved,errors:errors.slice(0,30)};
+  const details={users:userCount,interests:interestCount,skippedInterests,knowledgeExtractionEnabled:KNOWLEDGE_EXTRACTION_ENABLED,knowledgeBudgetConfigured:KNOWLEDGE_BUDGET_CONFIGURED,knowledgeSchemaAvailable,knowledgeExtractionBatches,knowledgeBudgetExhausted,knowledgeObservations,knowledgeEntities,knowledgeRelationships,knowledgeExtractionErrors:knowledgeExtractionErrors.slice(0,10),individualQueries,individualResults,synergyQueries,synergyResults,bridgePlans,bridgeCandidatesPrepared,bridgeJudged,bridgeAccepted,bridgeAcceptedGroq,bridgeAcceptedFallback,bridgeAcceptedSamples,coreObservationAvailable,coreObservationWrites,coreObservationErrors:coreObservationErrors.slice(0,10),bridgeStats:bridgeDiscovery.getStats(),pairDiagnostics:pairDiagnostics.slice(0,MAX_PAIRS),saved,errors:errors.slice(0,30)};
   await client.query("UPDATE nexus_worker_runs SET status=$2,finished_at=NOW(),details=$3 WHERE id=$1",[runId,errors.length?'partial':'success',JSON.stringify(details)]);
   console.log('NEXUS_WORKER completed '+JSON.stringify(details));
  }catch(error){
