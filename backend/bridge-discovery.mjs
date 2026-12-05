@@ -4,7 +4,7 @@ const clean=s=>String(s??'').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim();
 function lexicalFallback(a,b,candidates){
  return candidates.map(candidate=>{
   const text=[candidate.title,candidate.snippet,candidate.body].filter(Boolean).join(' ');
-  const left=interestCoverage(a,text),right=interestCoverage(b,text),bridge=interestBridgeEvidence(a,b,text);
+  const left=interestCoverage(a,text),right=interestCoverage(b,text),bridge=interestBridgeEvidence(a,b,[candidate.title,candidate.snippet,candidate.body].filter(Boolean));
   return {...candidate,leftCoverage:left.coverage,rightCoverage:right.coverage,bridgeScore:clamp((left.coverage+right.coverage)/2),_bridgeMatched:{left:left.matchedTerms,right:right.matchedTerms},_bridgeEvidence:bridge};
  }).filter(row=>row.leftCoverage>=1&&row.rightCoverage>=1&&row._bridgeEvidence.matched)
   .map(({_bridgeMatched,_bridgeEvidence,...row})=>({...row,bridgeMode:'lexical_fallback',bridgeReason:'Both interests are evidenced in the same source statement: '+_bridgeMatched.left.join(', ')+' / '+_bridgeMatched.right.join(', ')}));
