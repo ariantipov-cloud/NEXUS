@@ -40,3 +40,36 @@ test('discovery service loads a tenant-scoped knowledge graph for bridge matchin
  assert.equal(requestedUser,'tenant-graph');
  assert.deepEqual(receivedGraph.entities,[{id:'e1'}]);
 });
+
+test('discovery service learns ranking from feedback only when profile learning is enabled',async()=>{
+ let modelSeen=null,feedbackUser=null;
+ const service=createDiscoveryService({
+  profiles:{get:async()=>({interests:['research'],privacy:{allowProfileLearning:true}}),upsert:async()=>({})},
+  intentions:{list:async()=>[],get:async()=>null,insert:async()=>({}),update:async()=>({})},
+  observations:{listRecent:async()=>[{id:'obs-feedback',provider:'trusted',title:'Research development',body:'Research development'}]},
+  matches:{upsert:async()=>({id:'match-feedback'}),getForUser:async()=>null},
+  feedback:{insert:async()=>({}),listForUser:async(userId)=>{feedbackUser=userId;return[{candidateId:'obs-feedback',type:'useful',confidence:'strong',source:'trusted',explanation:[{code:'active_intention'}]}];}},
+  engine:{discover:async(input)=>{modelSeen=input.rankingModel;return{items:[],diagnostics:{}};}}
+ });
+ const out=await service.discover('learning-user');
+ assert.equal(feedbackUser,'learning-user');
+ assert.ok(modelSeen.featureWeights.active_intention>.5);
+ assert.equal(out.diagnostics.feedbackEventsUsed,1);
+ assert.equal(out.diagnostics.personalizedRanking,true);
+});
+
+test('profile learning opt-out prevents feedback retrieval and model training',async()=>{
+ let feedbackReads=0,modelSeen='not-called';
+ const service=createDiscoveryService({
+  profiles:{get:async()=>({interests:[],privacy:{allowProfileLearning:false}}),upsert:async()=>({})},
+  intentions:{list:async()=>[],get:async()=>null,insert:async()=>({}),update:async()=>({})},
+  observations:{listRecent:async()=>[]},
+  matches:{upsert:async()=>({id:'m'}),getForUser:async()=>null},
+  feedback:{insert:async()=>({}),listForUser:async()=>{feedbackReads++;return[];}},
+  engine:{discover:async(input)=>{modelSeen=input.rankingModel??null;return{items:[],diagnostics:{}};}}
+ });
+ const out=await service.discover('privacy-user');
+ assert.equal(feedbackReads,0);
+ assert.equal(modelSeen,null);
+ assert.equal(out.diagnostics.personalizedRanking,false);
+});
