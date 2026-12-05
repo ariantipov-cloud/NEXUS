@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import {readdir,readFile} from 'node:fs/promises';
+import {readdir,readFile,mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import pg from 'pg';
 import {createNexusRuntime} from './server.mjs';
 import {createPostgresKnowledgeRepository} from './postgres-knowledge-repository.mjs';
@@ -10,6 +12,7 @@ import {createOpportunityEngine} from './opportunity-engine.mjs';
 import {createDiscoveryService} from './discovery-service.mjs';
 import {createProfile} from './profile-model.mjs';
 import {buildTypedKnowledgeGraph,findEvidencePaths} from './knowledge-graph-engine.mjs';
+import {exportTenantOpportunityDataset} from './opportunity-dataset-exporter.mjs';
 
 const {Pool}=pg;
 const databaseUrl=process.env.DATABASE_URL;
@@ -68,6 +71,18 @@ try{
  const graphPaths=findEvidencePaths(composedGraph,{from:{kind:'observation',id:observation.id},to:{kind:'entity',id:lab.id},maxDepth:2});
  assert.ok(graphPaths.length>0,'Persisted PostgreSQL graph must compose into evidence-backed multi-hop paths');
  assert.ok(graphPaths[0].edges.every(edge=>edge.evidenceObservationIds.length>0));
+ const exportDir=await mkdtemp(join(tmpdir(),'nexus-eval-'));
+ const exportPath=join(exportDir,'tenant-dataset.json');
+ try{
+  const exported=await exportTenantOpportunityDataset({databaseUrl,userId:'ci-knowledge-user',outputPath:exportPath,limit:100});
+  assert.equal(exported.readOnly,true);
+  assert.ok(exported.signalCount>=1,'Tenant export must include persisted observations');
+  assert.ok(exported.entityCount>=2,'Tenant export must include persisted entities');
+  assert.ok(exported.relationshipCount>=1,'Tenant export must include persisted relationships');
+  const dataset=JSON.parse(await readFile(exportPath,'utf8'));
+  assert.ok(dataset.signals.some(signal=>signal.id===observation.id));
+  assert.ok(dataset.knowledgeGraph.relationships.some(edge=>edge.evidenceObservationIds.includes(observation.id)));
+ }finally{await rm(exportDir,{recursive:true,force:true});}
  const opportunityRepo=createPostgresRepositories(pool).opportunities;
  const stored=await opportunityRepo.upsert('ci-opportunity-user',{fingerprint:'smoke-opportunity',title:'Smoke opportunity',status:'validated',score:.72,confidence:.8,risk:.2,kind:'market_gap',subtype:'demand_gap',dimensions:{demand:.8},hypothesis:{statement:'Test only'},evidence:[{id:legacy.rows[0].id}],domains:['tourism'],nextActions:['Interview customers']});
  assert.ok(stored.id);
