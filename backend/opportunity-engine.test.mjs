@@ -58,7 +58,7 @@ test('opportunity preference learner is bounded and opt-out can be enforced by c
 });
 test('Russian-language demand and capability phrases are recognized',()=>{
  const ruNeed={id:'ru-need',provider:'forum',title:'Малому бизнесу нужен недорогой сервис, не хватает автоматизации',demandSignals:['unmet_need']};
- const ruSupply={id:'ru-supply',provider:'dev',title:'Новая платформа позволяет автоматизировать обработку заявок',supplySignals:['technology','capability']};
+ const ruSupply={id:'ru-supply',provider:'dev',title:'Новая платформа позволяет автоматизировать обработку заявок для малого бизнеса',supplySignals:['technology','capability']};
  const candidates=generateOpportunityCandidates({signals:[ruNeed,ruSupply]});
  assert.ok(candidates.some(x=>x.kind==='market_gap'));
 });
@@ -69,7 +69,7 @@ test('unsupported or empty evidence does not become an actionable opportunity',a
 
 test('integration gaps and competitive pressure are explicitly evaluated',()=>{
  const need={id:'integration-need',provider:'operators',title:'Teams complain that their systems are not integrated and incompatible',demandSignals:['integration_barrier'],domains:['software']};
- const tool={id:'integration-tool',provider:'vendor',title:'Unified workflow platform and API for business automation',supplySignals:['technology','capability'],domains:['software'],existingSolutions:['Legacy suite']};
+ const tool={id:'integration-tool',provider:'vendor',title:'Unified workflow platform and API for systems integration and business automation',supplySignals:['technology','capability'],domains:['software'],existingSolutions:['Legacy suite']};
  const candidates=generateOpportunityCandidates({signals:[need,tool]});
  const gap=candidates.find(x=>x.kind==='market_gap');
  assert.equal(gap.subtype,'integration_gap');
