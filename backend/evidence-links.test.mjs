@@ -61,7 +61,7 @@ test('graph edges without source evidence cannot link observations',()=>{
 });
 
 test('a single untyped shared entity is not sufficient because it may only be geography',()=>{
- const left={id:'l',title:'Unrelated observation A',entities:['Nha Trang']};
- const right={id:'r',title:'Unrelated observation B',entities:['Nha Trang']};
+ const left={id:'l',title:'Quantum particle flux',entities:['Nha Trang']};
+ const right={id:'r',title:'Coral reef restoration',entities:['Nha Trang']};
  assert.equal(linkObservationEvidence(left,right).linked,false);
 });
