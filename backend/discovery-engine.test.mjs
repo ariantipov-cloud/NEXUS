@@ -27,6 +27,16 @@ test('related stories form a single evidence cluster using shared entities and t
  assert.equal(clusters.find(x=>x.length===2).length,2);
 });
 
+test('a shared geographic graph entity cannot cluster otherwise unrelated observations',()=>{
+ const clusters=clusterRelatedCandidates([
+  {id:'a',title:'Quantum computing research'},
+  {id:'b',title:'Coastal coral restoration'}
+ ],.16,{
+  entities:[{id:'place-1',type:'place',name:'Nha Trang',knowledgeEvidenceObservationIds:['a','b']}],
+  relationships:[]
+ });
+ assert.equal(clusters.length,2);
+});
 test('shared location and nearby timestamps never create a cluster without semantic evidence',()=>{
  const clusters=clusterRelatedCandidates([
   {id:'a',title:'Quantum computing research',body:'Novel qubit coherence experiment',location:'Nha Trang',publishedAt:'2026-12-05T10:00:00Z'},
