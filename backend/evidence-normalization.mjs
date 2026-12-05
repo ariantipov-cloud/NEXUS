@@ -2,26 +2,26 @@
  * Canonical evidence contract shared by retrieval, discovery and temporal scoring.
  * Keeps source identity and provenance explicit; never invents missing evidence.
  */
-const clean=(value,max=12000)=>String(value??'').normalize('NFKC').replace(/\\s+/g,' ').trim().slice(0,max);
+const clean=(value,max=12000)=>String(value??'').normalize('NFKC').replace(/\s+/g,' ').trim().slice(0,max);
 const first=(...values)=>values.find(value=>value!==undefined&&value!==null&&String(value).trim()!=='');
 export function canonicalizeEvidenceUrl(value){
  try{
   const url=new URL(String(value));
   if(!['http:','https:'].includes(url.protocol))return null;
   url.hash='';
-  url.hostname=url.hostname.toLowerCase().replace(/^www\\./,'');
+  url.hostname=url.hostname.toLowerCase().replace(/^www\./,'');
   if((url.protocol==='https:'&&url.port==='443')||(url.protocol==='http:'&&url.port==='80'))url.port='';
   for(const key of [...url.searchParams.keys()])if(/^(utm_.+|fbclid|gclid|mc_cid|mc_eid|ref|ref_src)$/i.test(key))url.searchParams.delete(key);
   url.searchParams.sort();
-  if(url.pathname.length>1)url.pathname=url.pathname.replace(/\\/+$/,'');
+  if(url.pathname.length>1)url.pathname=url.pathname.replace(/\/+$/,'');
   return url.toString();
  }catch{return null;}
 }
 export function publisherIdentity(candidate={}){
  const explicit=first(candidate.publisherDomain,candidate.sourceDomain,candidate.domain,candidate.host,candidate.provenance?.publisherDomain);
- if(explicit){try{return new URL(explicit.includes('://')?explicit:'https://'+explicit).hostname.toLowerCase().replace(/^www\\./,'');}catch{}}
+ if(explicit){try{return new URL(explicit.includes('://')?explicit:'https://'+explicit).hostname.toLowerCase().replace(/^www\./,'');}catch{}}
  const raw=first(candidate.canonicalUrl,candidate.url,candidate.provenance?.url);
- if(raw){try{return new URL(raw).hostname.toLowerCase().replace(/^www\\./,'');}catch{}}
+ if(raw){try{return new URL(raw).hostname.toLowerCase().replace(/^www\./,'');}catch{}}
  const provider=clean(first(candidate.publisher,candidate.provider,candidate.sourceName,candidate.source,candidate.sourceType,'unknown'),120).toLowerCase();
  return provider||'unknown';
 }
