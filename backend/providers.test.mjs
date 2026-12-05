@@ -89,3 +89,10 @@ test('OSM adapter does not query beyond its configured radius cap',async()=>{
  let body='';const p=createOsmProvider({radiusMeters:50000,minIntervalMs:0,fetchImpl:async(url,init={})=>{if(String(url).includes('nominatim'))return{ok:true,json:async()=>[{lat:'1',lon:'2'}]};body=decodeURIComponent(init.body??'');return{ok:true,json:async()=>({elements:[]})};}});
  await p.search('parks',{locations:['test city']});assert.match(body,/around:10000,1,2/);
 });
+
+
+test('OSM semantic enrichment includes Russian vocabulary and valid bounded output clause',async()=>{
+ let body='';const p=createOsmProvider({minIntervalMs:0,fetchImpl:async(url,init={})=>{if(String(url).includes('nominatim'))return{ok:true,json:async()=>[{lat:'12.2',lon:'109.1',display_name:'Nha Trang, Vietnam'}]};body=decodeURIComponent(init.body??'');return{ok:true,json:async()=>({elements:[{type:'node',id:9,lat:12.2,lon:109.1,tags:{name:'Central Park',leisure:'park'}}]})};}});
+ const rows=await p.search('парки Нячанг',{locations:['nha_trang']});
+ assert.match(rows[0].body,/парк/);assert.match(rows[0].body,/прогулки/);assert.match(body,/out center 60;/);assert.doesNotMatch(body,/out center tags/);
+});
