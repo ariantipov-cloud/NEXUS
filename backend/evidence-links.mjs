@@ -3,7 +3,7 @@ const STOP=new Set('the and for with from into over under that this these those 
 const clean=value=>String(value??'').normalize('NFKC').toLocaleLowerCase().trim();
 const terms=row=>new Set(normalizedTokens([row.title,row.summary,row.description,row.body,row.content?.title,row.content?.summary,row.content?.body].filter(Boolean).join(' ')).filter(x=>x.length>=4&&!STOP.has(x)));
 const GEO_TYPES=new Set(['place','location','city','country','region','address','geographic_area','landmark','district','state','province']);
-const entityNames=row=>new Set((Array.isArray(row.entities)?row.entities:[]).filter(x=>typeof x==='string'||!GEO_TYPES.has(clean(x?.type).replace(/\\s+/g,'_'))).map(x=>clean(typeof x==='string'?x:x?.name)).filter(Boolean));
+const entityNames=row=>new Set((Array.isArray(row.entities)?row.entities:[]).filter(x=>typeof x==='string'||!GEO_TYPES.has(clean(x?.type).replaceAll(' ','_'))).map(x=>clean(typeof x==='string'?x:x?.name)).filter(Boolean));
 const list=value=>Array.isArray(value)?value:[];
 /**
  * Establishes a domain-neutral evidence link between two observations.
