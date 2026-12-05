@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createBraveProvider,createTavilyProvider,createGitHubProvider,createHackerNewsProvider,createTelegramProvider,searchProviders,normalizeCandidate} from './providers.mjs';
+import {createBraveProvider,createTavilyProvider,createGitHubProvider,createHackerNewsProvider,createOsmProvider,createTelegramProvider,searchProviders,normalizeCandidate} from './providers.mjs';
 import {buildQueryPlan,rankCandidates,scoreCandidate} from './query-planner.mjs';
 
 test('normalizes candidates and strips tracking parameters',()=>{
@@ -76,3 +76,16 @@ test('Tavily demo adapter is limited to one query per search request',async()=>{
 
 test('GitHub public issue adapter maps issue evidence without credentials',async()=>{let seen;const p=createGitHubProvider({fetchImpl:async(url,init)=>{seen={url:String(url),init};return{ok:true,json:async()=>({items:[{title:'Looking for cycling route data',html_url:'https://github.com/org/repo/issues/1',body:'Need route contributors',created_at:'2026-12-05T00:00:00Z'}]})};}});const rows=await p.search('cycling routes');assert.equal(new URL(seen.url).hostname,'api.github.com');assert.equal(rows[0].provider,'github');assert.equal(rows[0].url,'https://github.com/org/repo/issues/1');assert.equal(p.maxQueriesPerRun,1);});
 test('Hacker News adapter maps story links and discussion evidence',async()=>{let seen;const p=createHackerNewsProvider({fetchImpl:async(url)=>{seen=String(url);return{ok:true,json:async()=>({hits:[{title:'New open source mapping project',url:'https://example.org/map',story_text:'Looking for contributors',created_at:'2026-12-05T00:00:00Z'}]})};}});const rows=await p.search('open source maps');assert.equal(new URL(seen).hostname,'hn.algolia.com');assert.equal(rows[0].provider,'hackernews');assert.equal(rows[0].url,'https://example.org/map');});
+
+test('OSM adapter geocodes only explicit locations and returns bounded mapped features',async()=>{
+ const calls=[];
+ const p=createOsmProvider({minIntervalMs:0,fetchImpl:async(url,init={})=>{calls.push({url:String(url),init});if(String(url).includes('nominatim'))return{ok:true,json:async()=>[{lat:'12.2388',lon:'109.1967',display_name:'Nha Trang, Khanh Hoa, Vietnam'}]};return{ok:true,json:async()=>({elements:[{type:'node',id:42,lat:12.24,lon:109.2,tags:{name:'Beach Park',leisure:'park'}}]})};}});
+ assert.deepEqual(await p.search('parks nearby',{}),[]);assert.equal(calls.length,0);
+ const rows=await p.search('parks nearby',{locations:['nha_trang'],limit:5});
+ assert.equal(calls.length,2);assert.equal(rows[0].provider,'osm');assert.equal(rows[0].title,'Beach Park');assert.match(rows[0].url,/openstreetmap\.org\/node\/42/);
+ const overpass=decodeURIComponent(calls[1].init.body);assert.match(overpass,/around:5000,12\.2388,109\.1967/);assert.equal(p.maxQueriesPerRun,1);
+});
+test('OSM adapter does not query beyond its configured radius cap',async()=>{
+ let body='';const p=createOsmProvider({radiusMeters:50000,minIntervalMs:0,fetchImpl:async(url,init={})=>{if(String(url).includes('nominatim'))return{ok:true,json:async()=>[{lat:'1',lon:'2'}]};body=decodeURIComponent(init.body??'');return{ok:true,json:async()=>({elements:[]})};}});
+ await p.search('parks',{locations:['test city']});assert.match(body,/around:10000,1,2/);
+});
