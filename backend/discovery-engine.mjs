@@ -34,14 +34,15 @@ function overlapGroup(candidate,interest){
 function personalMatch(candidate,profile){
  const hay=wordsIn(candidate),blocked=profile.exclusions.filter(x=>terms(x).length&&terms(x).every(t=>hay.includes(t)));
  if(blocked.length)return {accepted:false,score:0,excluded:true,explanations:blocked.map(x=>'Исключено настройкой: '+x),interestGroups:[],intentionMatches:[],synergy:0};
- const groups=profile.interests.map(x=>overlapGroup(candidate,x)),hits=groups.filter(x=>x.matched),intentionMatches=[];
+ const groups=profile.interests.map(x=>overlapGroup(candidate,x)),hits=groups.filter(x=>x.matched),fullyMatched=hits.filter(x=>x.coverage===1),intentionMatches=[];
  for(const item of profile.active){
   const title=typeof item==='string'?item:item.title??item.description??'',keywords=typeof item==='string'?[]:(item.keywords??[]);
   const all=unique([...terms(title),...keywords.flatMap(terms)]),found=all.filter(t=>hay.includes(t)),coverage=all.length?found.length/all.length:0;
   const location=typeof item==='object'&&item.location&&candidate.location&&norm(item.location)===norm(candidate.location);
   if(coverage>=.5||location)intentionMatches.push({title,matchedTerms:found,coverage,locationMatch:!!location,priority:clamp(Number(item?.priority??3)/5)});
  }
- const synergy=hits.length>=2?clamp((hits.length-1)/Math.max(1,profile.interests.length-1)):0,interestScore=hits.length/Math.max(1,profile.interests.length);
+ // Partial matches contribute relevance, never cross-interest synergy.
+ const synergy=fullyMatched.length>=2?clamp((fullyMatched.length-1)/Math.max(1,profile.interests.length-1)):0,interestScore=hits.length/Math.max(1,profile.interests.length);
  const intentionScore=intentionMatches.reduce((m,x)=>Math.max(m,x.coverage*x.priority),0),score=clamp(.58*intentionScore+.27*interestScore+.15*synergy),explanations=[];
  if(intentionMatches.length)explanations.push({code:'active_intention',text:'Совпадает с намерением «'+intentionMatches[0].title+'»',evidence:intentionMatches[0].matchedTerms});
  if(hits.length)explanations.push({code:'interest_match',text:'Совпадают интересы: '+hits.map(x=>x.interest).join(', '),evidence:unique(hits.flatMap(x=>x.matchedTerms))});
