@@ -24,3 +24,19 @@ test('discovery service still requires an authenticated user',async()=>{
  const service=createDiscoveryService({profiles:{},intentions:{},observations:{},matches:{},feedback:{}});
  await assert.rejects(()=>service.discover('',{}),/Authenticated userId/);
 });
+
+test('discovery service loads a tenant-scoped knowledge graph for bridge matching',async()=>{
+ let requestedUser=null,receivedGraph=null;
+ const service=createDiscoveryService({
+  profiles:{get:async()=>({interests:[]}),upsert:async()=>({})},
+  intentions:{list:async()=>[],get:async()=>null,insert:async()=>({}),update:async()=>({})},
+  observations:{listRecent:async()=>[]},
+  matches:{upsert:async()=>({id:'match'}),getForUser:async()=>null},
+  feedback:{insert:async()=>({})},
+  knowledge:{listGraph:async(userId)=>{requestedUser=userId;return{entities:[{id:'e1'}],relationships:[]};}},
+  engine:{discover:async(input)=>{receivedGraph=input.knowledgeGraph;return{items:[],diagnostics:{}};}}
+ });
+ await service.discover('tenant-graph');
+ assert.equal(requestedUser,'tenant-graph');
+ assert.deepEqual(receivedGraph.entities,[{id:'e1'}]);
+});
