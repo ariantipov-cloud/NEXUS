@@ -34,7 +34,7 @@ test('opportunity history endpoint is authenticated and passes bounded tenant-sc
 test('GET opportunity detail exposes evidence and ranking only within authenticated tenant',async()=>{
  let requested=null;
  const detail={id:'opp_123456',rankScore:.84,rankTier:'priority',rankBreakdown:{version:'commercial-ranking-v1'},thesis:{oneLine:'Evidence-backed thesis'},evidenceAssessment:{supportingSourceCount:3},explanations:[{code:'evidence_coverage'}]};
- const h=createApiV1Handler({authenticate:async()=>({id:'tenant-a'}),discovery:{getOpportunity:async(userId,id)=>{requested={userId,id};return detail;}}});
+ const h=createApiV1Handler({authenticate:async()=>({id:'tenant-a'}),sources:{listPublicStatus:async()=>[]},discovery:{getOpportunity:async(userId,id)=>{requested={userId,id};return detail;}}});
  const response=await h(req('/api/v1/opportunities/opp_123456','GET'));
  assert.equal(response.status,200);
  assert.deepEqual(requested,{userId:'tenant-a',id:'opp_123456'});
