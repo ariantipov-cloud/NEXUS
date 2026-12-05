@@ -97,6 +97,17 @@ export function learnOpportunityPreferences(events=[],{priorStrength=10,maxEvent
 }
 export function scoreOpportunityWithLearning(opportunity,model){
  if(!model)return opportunity;
- const codes=[opportunity.kind,opportunity.subtype,...(opportunity.domains??[])],values=codes.map(x=>model.featureWeights?.[x]).filter(Number.isFinite),adjustment=values.length?values.reduce((a,b)=>a+b,0)/values.length-.5:0;
- return {...opportunity,score:Number(clamp(opportunity.score+adjustment*.12).toFixed(4)),learning:{model:model.model,featuresUsed:values.length}};
+ const dims=opportunity.dimensions??{},thesis=opportunity.thesis??{},reasons=[];
+ if(dims.demand>=.55)reasons.push('reason:demand');
+ if(thesis.buyer?.value)reasons.push('reason:buyer');
+ if(dims.evidence>=.55||dims.evidenceQuality>=.55)reasons.push('reason:evidence');
+ if(dims.feasibility>=.55)reasons.push('reason:feasibility');
+ if(dims.timing>=.55)reasons.push('reason:timing');
+ if(dims.signalNovelty>=.55||dims.crossDomain>=.55)reasons.push('reason:novelty');
+ if((opportunity.domains??[]).length>=2)reasons.push('reason:market');
+ if((thesis.commercialModel?.pricingEvidence??[]).length)reasons.push('reason:commercial');
+ if(dims.risk>=.55)reasons.push('reason:risk');
+ if(dims.competitivePressure>=.5||(thesis.commercialModel?.competitors??[]).length)reasons.push('reason:competition');
+ const codes=[opportunity.kind,opportunity.subtype,...(opportunity.domains??[]),...reasons],values=codes.map(x=>model.featureWeights?.[x]).filter(Number.isFinite),adjustment=values.length?values.reduce((a,b)=>a+b,0)/values.length-.5:0;
+ return {...opportunity,score:Number(clamp(opportunity.score+adjustment*.12).toFixed(4)),learning:{model:model.model,featuresUsed:values.length,adjustment:Number(adjustment.toFixed(4)),matchedFeatures:codes.filter(x=>Number.isFinite(model.featureWeights?.[x]))}};
 }
