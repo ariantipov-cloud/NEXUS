@@ -14,6 +14,22 @@ thesis, an evidence assessment, a ranking breakdown, and explanation records. Th
 benchmark fails on false-positive or missed validated scenarios and on excessive
 runtime. These fixtures are regression tests, not live-market accuracy claims.
 
+### Curated public-source snapshot
+
+CI also evaluates a manually curated snapshot of eight real public source records
+covering AI/data-centre electricity demand, grid capacity constraints, connection
+queues, storage/flexibility measures, regulatory responses and speculative queue
+requests. The snapshot includes material from the IEA, S&P Global, Reuters,
+BloombergNEF, EPRI, AP and McKinsey. Summaries are paraphrased and source URLs are
+retained for provenance.
+
+This checks that the engine can assemble a plausible cross-domain hypothesis while
+retaining a counter-signal about speculative demand and refusing to invent a market
+size or willingness-to-pay evidence. It is an unlabeled snapshot: it tests source
+composition and explainability, not whether the proposed opportunity is commercially
+correct. Human-reviewed labels and an actual tenant export are still required for
+precision/recall.
+
 ### Read-only export and evaluation of real observations
 
 The repository includes a tenant-scoped PostgreSQL exporter. It requires an explicit
