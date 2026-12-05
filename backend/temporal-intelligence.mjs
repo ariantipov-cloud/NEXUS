@@ -5,7 +5,7 @@
 const clamp=(n,a=0,b=1)=>Math.max(a,Math.min(b,Number.isFinite(n)?n:a));
 const uniq=x=>[...new Set(x)];
 const STOP=new Set(['который','которые','этого','этот','этим','the','and','for','with','from','that','this','have','will']);
-const terms=v=>uniq((String(v??'').toLocaleLowerCase().normalize('NFKC').match(/[\\p{L}\\p{N}]{3,}/gu)??[]).filter(x=>!STOP.has(x)));
+const terms=v=>uniq((String(v??'').toLocaleLowerCase().normalize('NFKC').match(/[\p{L}\p{N}]{3,}/gu)??[]).filter(x=>!STOP.has(x)));
 const date=c=>{const v=c.publishedAt??c.published_at??c.temporal?.publishedAt??c.observedAt??c.temporal?.observedAt;const n=typeof v==='number'?(v<1e12?v*1000:v):Date.parse(v??'');return Number.isFinite(n)?n:null;};
 const source=c=>String(c.provider??c.source??c.sourceType??c.sourceName??'unknown').toLowerCase();
 const body=c=>[c.title,c.body,c.summary,c.description,c.content?.title,c.content?.body,c.content?.summary].filter(Boolean).join(' ');
@@ -18,7 +18,7 @@ export function analyzeTemporalSignals(cluster=[],{now=Date.now(),windowDays=30}
  const growth=countOlder===0?(countRecent>=3?1:0):clamp((rateRecent-rateOlder)/(rateOlder+.05),0,1);
  const freq=new Map();for(const row of recent)for(const term of row.terms){if(term.length<4)continue;const x=freq.get(term)??{count:0,sources:new Set(),dates:new Set()};x.count++;x.sources.add(row.source);x.dates.add(new Date(row.time).toISOString().slice(0,10));freq.set(term,x);}
  const emerging=[...freq.entries()].filter(([,v])=>v.count>=2&&v.sources.size>=2).map(([term,v])=>({term,count:v.count,sourceCount:v.sources.size,activeDays:v.dates.size})).sort((a,b)=>b.sourceCount-a.sourceCount||b.count-a.count).slice(0,8);
- const temporalSpread=clamp(days.length/Math.max(2,Math.min(10,rows.length))),independence=clamp(sources.length/3);
+ const temporalSpread=clamp(days.length/Math.max(2,Math.min(10,rows.length))),independence=sources.length<=1?0:clamp((sources.length-1)/2);
  const sameSourceConcentration=rows.length?Math.max(...sources.map(s=>rows.filter(x=>x.source===s).length))/rows.length:1;
  const repetitionPenalty=clamp(Math.max(0,sameSourceConcentration-.5)*1.5);
  const recency=rows.length?clamp(Math.exp(-Math.max(0,now-Math.max(...rows.map(x=>x.time)))/(21*86400000))):0;
