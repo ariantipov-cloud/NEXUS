@@ -56,7 +56,7 @@ test('extension adapters add capabilities and fail independently',async()=>{
 });
 
 test('feed is prioritized by composite score and bounded by limit',async()=>{
- const candidates=Array.from({length:8},(_,i)=>({id:String(i),provider:'web',title:'Photography opportunity '+i,body:'Photography workshop and community',url:'https://x.test/'+i,qualityScore:i/8}));
+ const labels=['beginner','advanced','portrait','wildlife','street','event','studio','travel'];const candidates=labels.map((label,i)=>({id:String(i),provider:'web',title:'Photography opportunity for '+label,body:'Photography workshop and community',url:'https://x.test/'+i,qualityScore:i/8}));
  const out=await createDiscoveryEngine().discover({profile:{interests:['photography']},candidates,limit:3});
  assert.equal(out.items.length,3);
  assert.ok(out.items[0].score>=out.items[1].score);
