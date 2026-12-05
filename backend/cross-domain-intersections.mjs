@@ -10,7 +10,7 @@ const tokenSet=s=>new Set(normalizedTokens(s).filter(t=>!STOP.has(t)&&!GENERIC.h
 const jaccard=(a,b)=>{if(!a.size||!b.size)return 0;let n=0;for(const x of a)if(b.has(x))n++;return n/(a.size+b.size-n||1);};
 const dateOf=s=>{const v=s.publishedAt??s.published_at??s.observedAt??s.createdAt;const n=typeof v==='number'?(v<1e12?v*1000:v):Date.parse(v??'');return Number.isFinite(n)?n:null;};
 const publisherOf=s=>{const explicit=s.publisherDomain??s.sourceDomain;if(explicit){try{return new URL(String(explicit).includes('://')?String(explicit):'https://'+explicit).hostname.toLowerCase().replace(/^www\./,'');}catch{}}const raw=s.canonicalUrl??s.url??s.provenance?.url;if(raw){try{return new URL(raw).hostname.toLowerCase().replace(/^www\./,'');}catch{}}return norm(s.provider??s.source??s.sourceType??'unknown');};
-const entityNames=s=>uniq((s.entities??[]).map(x=>norm(typeof x==='string'?x:x?.name)).filter(x=>x.length>1));
+const entityNames=s=>uniq((s.entities??[]).map(x=>norm(typeof x==='string'?x:x?.name)).filter(x=>x.length>1)).slice(0,30);
 const macroDomain=d=>({tourism:'human',healthcare:'human',education:'human',sports:'human',outdoors:'human',software:'digital',media:'digital',finance:'commerce',logistics:'commerce',energy:'industrial',agriculture:'industrial',manufacturing:'industrial'})[d]??'other';
 function relationScore(a,b,entityIdsA,entityIdsB,relationIndex){
  const sharedEntities=a.entities.filter(x=>b.entities.includes(x));
@@ -43,7 +43,7 @@ export function discoverCrossDomainIntersections(signals=[],knowledgeGraph={},{
  for(const entity of knowledgeGraph.entities??[])for(const observationId of [...(entity.evidenceObservationIds??[]),...(entity.knowledgeEvidenceObservationIds??[])]){const list=entityByObservation.get(String(observationId))??[];list.push(String(entity.id));entityByObservation.set(String(observationId),list);}
  const relationIndex=new Map();
  for(const edge of knowledgeGraph.relationships??[]){const key=String(edge.fromEntityId)+'>'+String(edge.toEntityId),list=relationIndex.get(key)??[];list.push(edge);relationIndex.set(key,list);}
- const enriched=rows.map(row=>({...row,entityIds:uniq(entityByObservation.get(row.id)??[])}));
+ const enriched=rows.map(row=>({...row,entityIds:uniq(entityByObservation.get(row.id)??[]).slice(0,30)}));
  const parent=enriched.map((_,i)=>i),find=x=>parent[x]===x?x:(parent[x]=find(parent[x])),join=(a,b)=>{a=find(a);b=find(b);if(a!==b)parent[b]=a;};
  const pairEdges=[];
  for(let i=0;i<enriched.length;i++)for(let j=i+1;j<enriched.length;j++){const edge=relationScore(enriched[i],enriched[j],enriched[i].entityIds,enriched[j].entityIds,relationIndex);if(!edge)continue;pairEdges.push(edge);join(i,j);}
