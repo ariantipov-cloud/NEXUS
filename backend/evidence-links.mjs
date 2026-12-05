@@ -17,7 +17,7 @@ export function linkObservationEvidence(left,right,knowledgeGraph={}){
  const entities=new Map(list(knowledgeGraph.entities).map(x=>[String(x.id),x]));
  const relations=[];
  for(const relation of list(knowledgeGraph.relationships)){
-  const direct=list(relation.evidenceObservationIds).map(String);
+  const direct=list(relation.evidenceObservationIds).map(String);if(!direct.length)continue;
   const from=entities.get(String(relation.fromEntityId)),to=entities.get(String(relation.toEntityId));
   const fromIds=[...list(from?.evidenceObservationIds),...list(from?.knowledgeEvidenceObservationIds)].map(String),toIds=[...list(to?.evidenceObservationIds),...list(to?.knowledgeEvidenceObservationIds)].map(String);
   const directEvidence=direct.includes(leftId)&&direct.includes(rightId);
