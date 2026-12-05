@@ -28,3 +28,20 @@ test('rejects malformed or oversized datasets',async()=>{
  await assert.rejects(()=>evaluateOpportunityDataset({signals:[{id:'x'}]}),/needs an id and title/);
  await assert.rejects(()=>evaluateOpportunityDataset({signals:Array.from({length:1001},(_,i)=>({id:String(i),title:'x'}))}),/limited to 1000/);
 });
+
+test('evaluates a curated public-source snapshot across grid, AI and policy domains',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const snapshot=JSON.parse(await readFile(new URL('./fixtures/real-world-grid-ai-2026-12-06.json',import.meta.url),'utf8'));
+ const result=await evaluateOpportunityDataset(snapshot,{now:Date.parse('2026-12-06T12:00:00Z'),limit:20});
+ assert.equal(result.mode,'unlabeled');
+ assert.equal(result.metrics,null);
+ assert.equal(result.signalCount,8);
+ assert.ok(result.publisherIdentityCount>=6);
+ assert.ok(result.opportunities.length>0,'public-source snapshot should produce at least one candidate');
+ const best=result.opportunities[0];
+ assert.ok(best.evidenceAssessment.independentSourceCount>=3);
+ assert.ok(best.evidenceAssessment.contradictingSourceCount>=1);
+ assert.equal(best.rankBreakdown.marketScaleBasis,'unknown');
+ assert.ok(best.thesis.missingEvidence.includes('willingness to pay and price evidence'));
+ assert.ok(best.evidence.every(x=>x.url));
+});
