@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createBraveProvider,createTavilyProvider,createTelegramProvider,searchProviders,normalizeCandidate} from './providers.mjs';
+import {createBraveProvider,createTavilyProvider,createGitHubProvider,createHackerNewsProvider,createTelegramProvider,searchProviders,normalizeCandidate} from './providers.mjs';
 import {buildQueryPlan,rankCandidates,scoreCandidate} from './query-planner.mjs';
 
 test('normalizes candidates and strips tracking parameters',()=>{
@@ -73,3 +73,6 @@ test('required location remains a hard ranking signal',()=>{
 });
 
 test('Tavily demo adapter is limited to one query per search request',async()=>{let calls=0;const p=createTavilyProvider({apiKey:'x',fetchImpl:async()=>{calls++;return{ok:true,json:async()=>({results:[]})};}});const plan=buildQueryPlan('cycling club events Nha Trang',{semanticVariants:['cycling club events Nha Trang community','cycling club events Nha Trang meetup']});await searchProviders({plan,providers:[p]});assert.equal(p.maxQueriesPerRun,1);assert.equal(calls,1);});
+
+test('GitHub public issue adapter maps issue evidence without credentials',async()=>{let seen;const p=createGitHubProvider({fetchImpl:async(url,init)=>{seen={url:String(url),init};return{ok:true,json:async()=>({items:[{title:'Looking for cycling route data',html_url:'https://github.com/org/repo/issues/1',body:'Need route contributors',created_at:'2026-12-05T00:00:00Z'}]})};}});const rows=await p.search('cycling routes');assert.equal(new URL(seen.url).hostname,'api.github.com');assert.equal(rows[0].provider,'github');assert.equal(rows[0].category,'community_issue');assert.equal(rows[0].url,'https://github.com/org/repo/issues/1');assert.equal(p.maxQueriesPerRun,1);});
+test('Hacker News adapter maps story links and discussion evidence',async()=>{let seen;const p=createHackerNewsProvider({fetchImpl:async(url)=>{seen=String(url);return{ok:true,json:async()=>({hits:[{title:'New open source mapping project',url:'https://example.org/map',story_text:'Looking for contributors',created_at:'2026-12-05T00:00:00Z'}]})};}});const rows=await p.search('open source maps');assert.equal(new URL(seen).hostname,'hn.algolia.com');assert.equal(rows[0].provider,'hackernews');assert.equal(rows[0].category,'technology_discussion');assert.equal(rows[0].url,'https://example.org/map');});
