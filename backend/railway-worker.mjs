@@ -1,0 +1,105 @@
+import pg from 'pg';
+
+const {Pool}=pg;
+const DATABASE_URL=process.env.DATABASE_URL;
+const API_URL=(process.env.NEXUS_SEARCH_API_URL??'').replace(/\/$/,'');
+const INTERNAL_TOKEN=process.env.NEXUS_INTERNAL_TOKEN;
+const ENABLED=process.env.NEXUS_WORKER_ENABLED==='true';
+const MAX_USERS=Number(process.env.NEXUS_WORKER_MAX_USERS??100);
+const MAX_INTERESTS=8;
+const MAX_PAIRS=6;
+const pool=new Pool({connectionString:DATABASE_URL,ssl:process.env.PGSSLMODE==='disable'?false:{rejectUnauthorized:false},max:2,connectionTimeoutMillis:10000,idleTimeoutMillis:10000});
+
+const tokens=value=>(String(value??'').normalize('NFKC').toLocaleLowerCase().match(/[\p{L}\p{N}]{3,}/gu)??[]);
+const unique=values=>[...new Set(values)];
+function overlap(topic,text){
+ const terms=unique(tokens(topic)),haystack=new Set(tokens(text));
+ const matched=terms.filter(term=>haystack.has(term));
+ return {matched,coverage:terms.length?matched.length/terms.length:0};
+}
+function canonicalUrl(raw){
+ try{const u=new URL(raw);u.hash='';for(const k of [...u.searchParams.keys()])if(/^(utm_|fbclid|gclid|ref$)/i.test(k))u.searchParams.delete(k);return u.toString().replace(/\/$/,'');}catch{return null;}
+}
+async function search(query){
+ const url=API_URL+'/api/search?q='+encodeURIComponent(query);
+ const response=await fetch(url,{headers:{'x-nexus-internal-token':INTERNAL_TOKEN,'accept':'application/json'},signal:AbortSignal.timeout(45000)});
+ if(!response.ok)throw new Error('search_api_http_'+response.status);
+ const data=await response.json();
+ return Array.isArray(data.results)?data.results:[];
+}
+async function saveDiscovery(client,{userId,interestId=null,url,title,snippet,provider,publishedAt,feedback=null}){
+ await client.query(
+  'INSERT INTO nexus_demo_discoveries(user_id,interest_id,url,title,snippet,provider,published_at,feedback) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(user_id,url) DO UPDATE SET interest_id=EXCLUDED.interest_id,title=EXCLUDED.title,snippet=EXCLUDED.snippet,provider=EXCLUDED.provider,published_at=EXCLUDED.published_at,discovered_at=NOW()',
+  [userId,interestId,url,title.slice(0,500),snippet.slice(0,3000),provider,publishedAt??null,feedback]
+ );
+}
+async function run(){
+ const client=await pool.connect();
+ let runId=null;
+ try{
+  const lock=await client.query("SELECT pg_try_advisory_lock(hashtext('nexus-background-worker')) AS locked");
+  if(!lock.rows[0]?.locked){console.log('NEXUS_WORKER skipped: another run holds the lock');return;}
+  const started=await client.query("INSERT INTO nexus_worker_runs(status,started_at) VALUES('running',NOW()) RETURNING id");
+  runId=started.rows[0].id;
+  if(!ENABLED){await client.query("UPDATE nexus_worker_runs SET status='disabled',finished_at=NOW(),details=$2 WHERE id=$1",[runId,JSON.stringify({reason:'NEXUS_WORKER_ENABLED is not true'})]);console.log('NEXUS_WORKER disabled by configuration');return;}
+  if(!DATABASE_URL||!API_URL||!INTERNAL_TOKEN)throw new Error('missing_required_configuration');
+  const users=await client.query('SELECT id FROM nexus_demo_users ORDER BY created_at DESC LIMIT $1',[MAX_USERS]);
+  let userCount=0,interestCount=0,individualQueries=0,synergyQueries=0,saved=0,errors=[];
+  for(const user of users.rows){
+   const interests=await client.query('SELECT id,topic FROM nexus_demo_interests WHERE user_id=$1 ORDER BY id LIMIT $2',[user.id,MAX_INTERESTS]);
+   if(!interests.rows.length)continue;
+   userCount++;
+   for(const interest of interests.rows){
+    interestCount++;
+    try{
+     const results=await search(interest.topic);individualQueries++;
+     for(const item of results){
+      const url=canonicalUrl(item.url);if(!url)continue;
+      const text=[item.title,item.snippet,item.body].filter(Boolean).join(' ');
+      const match=overlap(interest.topic,text);
+      if(match.coverage<0.5)continue;
+      await saveDiscovery(client,{userId:user.id,interestId:interest.id,url,title:String(item.title??''),snippet:String(item.snippet??item.body??''),provider:String(item.provider??'web'),publishedAt:item.publishedAt});
+      saved++;
+     }
+    }catch(error){errors.push({userId:user.id,interest:interest.topic,error:String(error).slice(0,180)});}
+   }
+   const pairs=[];
+   for(let a=0;a<interests.rows.length;a++)for(let b=a+1;b<interests.rows.length;b++)pairs.push([interests.rows[a],interests.rows[b]]);
+   for(const [left,right] of pairs.slice(0,MAX_PAIRS)){
+    try{
+     const results=await search(left.topic+' '+right.topic);synergyQueries++;
+     for(const item of results){
+      const url=canonicalUrl(item.url);if(!url)continue;
+      const text=[item.title,item.snippet,item.body].filter(Boolean).join(' ');
+      const a=overlap(left.topic,text),b=overlap(right.topic,text);
+      if(a.coverage<0.5||b.coverage<0.5)continue;
+      const reason='Synergy: '+left.topic+' × '+right.topic+'; both interests have source evidence';
+      await saveDiscovery(client,{userId:user.id,url,title:String(item.title??''),snippet:(reason+'\n'+String(item.snippet??item.body??'')),provider:'synergy:'+String(item.provider??'web'),publishedAt:item.publishedAt});
+      saved++;
+     }
+    }catch(error){errors.push({userId:user.id,pair:[left.topic,right.topic],error:String(error).slice(0,180)});}
+   }
+  }
+  const details={users:userCount,interests:interestCount,individualQueries,synergyQueries,saved,errors:errors.slice(0,30)};
+  await client.query("UPDATE nexus_worker_runs SET status=$2,finished_at=NOW(),details=$3 WHERE id=$1",[runId,errors.length?'partial':'success',JSON.stringify(details)]);
+  console.log('NEXUS_WORKER completed '+JSON.stringify(details));
+ }catch(error){
+  if(runId!==null)await client.query("UPDATE nexus_worker_runs SET status='failed',finished_at=NOW(),error=$2 WHERE id=$1",[runId,String(error).slice(0,1000)]).catch(()=>{});
+  console.error('NEXUS_WORKER failed',error);process.exitCode=1;
+ }finally{
+  await client.query("SELECT pg_advisory_unlock(hashtext('nexus-background-worker'))").catch(()=>{});
+  client.release();await pool.end();
+ }
+}
+async function ensureSchema(){
+ await pool.query(`CREATE TABLE IF NOT EXISTS nexus_worker_runs(
+  id BIGSERIAL PRIMARY KEY,status TEXT NOT NULL,started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  finished_at TIMESTAMPTZ,details JSONB,error TEXT
+ )`);
+}
+if(import.meta.url===`file://${process.argv[1]}`){
+ if(!DATABASE_URL){console.error('NEXUS_WORKER missing DATABASE_URL');process.exit(1);}
+ await ensureSchema();
+ await run();
+}
+export {overlap,canonicalUrl};
