@@ -45,8 +45,8 @@ test('publisher aliases do not inflate independent evidence counts',()=>{
 
 test('publisher groups collapse multiple domains into one independent source family',()=>{
  const rows=[
-  {id:'a',publisherDomain:'daily.example',publisherFamily:'global-media-network',title:'Demand for the service is rising',paidPilot:true},
-  {id:'b',publisherDomain:'regional.example',publisherFamily:'global-media-network',title:'Customers need the service',customerInterview:true},
+  {id:'a',publisherDomain:'daily.example',publisherFamily:'global-media-network',title:'Demand for the service is rising',body:'A detailed publisher article about demand, customers, adoption, pricing, revenue, deployment, market growth and commercial activity across several regions.',paidPilot:true},
+  {id:'b',publisherDomain:'regional.example',publisherFamily:'global-media-network',title:'Customers need the service',body:'A separate detailed publisher article about customer needs, product adoption, commercial demand, pricing, investment, deployment, revenue and business growth.',customerInterview:true},
   {id:'c',publisherDomain:'buyer.example',publisherFamily:'independent-buyer',title:'A customer signed a paid pilot',paidPilot:true}
  ];
  const result=assessOpportunityEvidence({signalIds:rows.map(x=>x.id)},rows);

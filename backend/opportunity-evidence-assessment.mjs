@@ -12,6 +12,14 @@ const contentFingerprint=row=>{
  const body=String(row.body??row.description??row.content??row.summary??'').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
  if(title.length<18||body.length<120)return null;
  return createHash('sha256').update(title+'|'+body).digest('hex');
+
+};
+const buildIndependentKeys=items=>{
+ const parent=new Map(),find=x=>{if(!parent.has(x))parent.set(x,x);const p=parent.get(x);if(p!==x)parent.set(x,find(p));return parent.get(x);};
+ const join=(a,b)=>{a=find(a);b=find(b);if(a!==b)parent.set(b,a);};
+ const keys=items.map(item=>[item.sourceFamily,item.contentFingerprint?'content:'+item.contentFingerprint:null].filter(Boolean));
+ for(const list of keys){for(const key of list)find(key);for(let i=1;i<list.length;i++)join(list[0],list[i]);}
+ return keys.map(list=>list.length?find(list[0]):null);
 };
 const POSITIVE=/(growth|demand|shortage|waitlist|revenue|funding|launch|adoption|need|purchase|paid pilot|signed contract|booked|customers? pay|спрос|рост|дефицит|выручк|инвестиц|запуск|внедрен|нужд|покуп|оплат|контракт)/iu;
 const NEGATIVE=/(failed|shut down|closed|cancelled|no demand|unprofitable|discontinued|rejected|low adoption|опроверг|закрыл|закрыт|отмен|не востреб|убыт|провал|нет спроса|низк.*спрос)/iu;
@@ -39,7 +47,7 @@ export function assessOpportunityEvidence(candidate,signals=[]){
  });
  const supporting=items.filter(x=>x.polarity==='supporting'),contradicting=items.filter(x=>x.polarity==='contradicting'),neutral=items.filter(x=>x.polarity==='neutral');
  const sources=rows.map(sourceOf).filter(x=>x&&x!=='unknown');
- const independentKeys=items.map(item=>item.sourceFamily?(item.contentFingerprint?'content:'+item.contentFingerprint:item.sourceFamily):null);
+ const independentKeys=buildIndependentKeys(items);
  const independentById=new Map(items.map((item,index)=>[item.id,independentKeys[index]]));
  const independentCount=unique(independentKeys).length;
  const supportingSources=unique(supporting.map(x=>independentById.get(x.id)).filter(Boolean)),contradictingSources=unique(contradicting.map(x=>independentById.get(x.id)).filter(Boolean));
