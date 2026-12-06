@@ -1,8 +1,9 @@
 import {spawn as nodeSpawn} from 'node:child_process';
-import {mkdtemp,readFile,rm,stat} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+import {mkdtemp,readFile,writeFile,rm,stat} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {S3Client,HeadObjectCommand,PutObjectCommand} from '@aws-sdk/client-s3';
+import {S3Client,HeadObjectCommand,PutObjectCommand,GetObjectCommand} from '@aws-sdk/client-s3';
 
 const dateKey=(date)=>date.toISOString().slice(0,10);
 
@@ -50,12 +51,30 @@ export async function createPostgresBackup({
   if(info.size>maxBytes)throw new Error('backup_dump_exceeds_limit');
   await runCommand('pg_restore',['--list',file],{spawn});
   const body=await readFile(file);
+  const sha256=createHash('sha256').update(body).digest('hex');
   const uploaded=await storage.putObject({key,body,contentType:'application/vnd.postgresql.custom'});
-  return{status:'uploaded',key,bytes:info.size,uploaded};
+  return{status:'uploaded',key,bytes:info.size,sha256,uploaded};
  }finally{
   await rm(dir,{recursive:true,force:true});
  }
 }
+export async function verifyPostgresBackupObject({storage,key,expectedBytes,expectedSha256,spawn=nodeSpawn,workingDirectory=tmpdir()}={}){
+ if(!storage||typeof storage.getObject!=='function'||!key)throw new Error('backup_verify_missing_storage_or_key');
+ const object=await storage.getObject(key);
+ const body=Buffer.from(object);
+ if(!body.length)throw new Error('backup_verify_empty_object');
+ if(Number.isFinite(expectedBytes)&&body.length!==expectedBytes)throw new Error('backup_verify_size_mismatch');
+ const sha256=createHash('sha256').update(body).digest('hex');
+ if(expectedSha256&&sha256!==expectedSha256)throw new Error('backup_verify_checksum_mismatch');
+ const dir=await mkdtemp(join(workingDirectory,'nexus-pg-verify-'));
+ const file=join(dir,'downloaded.dump');
+ try{
+  await writeFile(file,body);
+  await runCommand('pg_restore',['--list',file],{spawn});
+  return{status:'verified',key,bytes:body.length,sha256};
+ }finally{await rm(dir,{recursive:true,force:true});}
+}
+
 export async function hasDailyBackup({client,bucket,key}={}){
  if(!client||!bucket||!key)throw new Error('backup_check_missing_configuration');
  try{await client.send(new HeadObjectCommand({Bucket:bucket,Key:key}));return true;}
@@ -77,6 +96,11 @@ export function createR2BackupStorage(env=process.env){
  return {
   hasObject:key=>hasDailyBackup({client,bucket,key}),
   putObject:({key,body,contentType})=>client.send(new PutObjectCommand({Bucket:bucket,Key:key,Body:body,ContentType:contentType})),
+  getObject:async key=>{
+   const response=await client.send(new GetObjectCommand({Bucket:bucket,Key:key}));
+   if(!response.Body)throw new Error('backup_r2_object_body_missing');
+   return Buffer.from(await response.Body.transformToByteArray());
+  },
   destroy:()=>client.destroy()
  };
 }
@@ -97,14 +121,23 @@ export async function runDailyPostgresBackup({
  let storage;
  try{
   storage=storageFactory(env);
-  const key='postgres/daily/nexus-'+dateKey(now)+'.dump';
-  if(await storage.hasObject(key))return{status:'already_backed_up',key};
-  const result=await createPostgresBackup({
+  const day=dateKey(now);
+  const key='postgres/daily/nexus-'+day+'.dump';
+  const markerKey='postgres/verified/nexus-'+day+'.json';
+  if(await storage.hasObject(markerKey))return{status:'already_backed_up_verified',key};
+  let result;
+  if(await storage.hasObject(key)){
+   result={status:'already_backed_up',key};
+  }else{
+   result=await createPostgresBackup({
    databaseUrl:env.DATABASE_URL,
    storage:{putObject:({key:objectKey,body,contentType})=>storage.putObject({key:objectKey,body,contentType})},
    now,spawn,workingDirectory
-  });
-  return{status:'uploaded',key:result.key,bytes:result.bytes};
+   });
+  }
+  const verification=await verifyPostgresBackupObject({storage,key,expectedBytes:result.bytes,expectedSha256:result.sha256,spawn,workingDirectory});
+  await storage.putObject({key:markerKey,body:Buffer.from(JSON.stringify({verifiedAt:now.toISOString(),...verification})),contentType:'application/json'});
+  return{status:result.status==='uploaded'?'uploaded_and_verified':'existing_backup_verified',key,bytes:verification.bytes,sha256:verification.sha256,verification:'pg_restore_list_passed'};
  }finally{
   try{storage?.destroy?.();}catch{}
   await client.query("SELECT pg_advisory_unlock(hashtext('nexus-postgres-daily-backup'))").catch(()=>{});
