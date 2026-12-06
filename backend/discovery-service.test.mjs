@@ -180,3 +180,28 @@ test('discovery service retrieves one opportunity within the authenticated tenan
  const isolated=createDiscoveryService({profiles:{},intentions:{},observations:{},matches:{},feedback:{},opportunities:{getForUser:async(userId,id)=>userId==='tenant-a'?item:null}});
  await assert.rejects(()=>isolated.getOpportunity('tenant-b','opp_123456'),/Opportunity not found for this user/);
 });
+
+test('opportunity discovery scans the full profile-relevant pool and honors location privacy',async()=>{
+ let opportunityInput=null,discoveryProfile=null;
+ const rows=[
+  {id:'research-a',title:'Research teams need faster material testing',body:'Research demand grows',location:'Nha Trang',provider:'source-a'},
+  {id:'research-b',title:'Research institute launches a new material database',body:'Research tools become available',location:'Nha Trang',provider:'source-b'},
+  {id:'research-c',title:'Research funding expands for advanced materials',body:'Research investment rises',location:'Nha Trang',provider:'source-c'}
+ ];
+ const service=createDiscoveryService({
+  profiles:{get:async()=>({interests:['research'],location:{city:'Nha Trang'},privacy:{useLocation:false,allowProfileLearning:false}}),upsert:async()=>({})},
+  intentions:{list:async()=>[]},
+  observations:{listRecent:async()=>rows},
+  matches:{upsert:async()=>({id:'match'})},
+  feedback:{insert:async()=>({})},
+  engine:{discover:async input=>(discoveryProfile=input.profile,{items:[],diagnostics:{}})},
+  opportunityEngine:{discover:async input=>(opportunityInput=input,{items:[],diagnostics:{}})}
+ });
+ const result=await service.discover('pool-user',{limit:1,opportunityLimit:10});
+ assert.equal(result.matched,0,'The feed may return no top-ranked clusters');
+ assert.equal(opportunityInput.signals.length,3,'Opportunity engine must inspect all profile-relevant recent observations');
+ assert.ok(opportunityInput.signals.every(x=>x.profileRelevance>0));
+ assert.equal(discoveryProfile.location,null,'Location must not be used when the profile privacy switch is off');
+ assert.equal(opportunityInput.profile.location,null);
+ assert.equal(result.diagnostics.opportunityCandidatePool,3);
+});
