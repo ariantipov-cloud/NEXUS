@@ -10,6 +10,14 @@ test('Russian adjective and case forms retain location and topic anchors',()=>{
  assert.equal(result.locationCoverage,1);
 });
 
+test('location prepositions do not count as required topic evidence',()=>{
+ const plan=buildQueryPlan('cycling clubs near Da Nang');
+ const result=scoreCandidate(plan,{title:'Cycling clubs near Da Nang',body:'Weekly group rides and community routes'});
+ assert.equal(plan.anchors.includes('near'),false);
+ assert.equal(result.accepted,true);
+ assert.equal(result.locationCoverage,1);
+});
+
 test('strict date windows reject undated and future evidence instead of silently accepting it',()=>{
  const plan=buildQueryPlan('cycling club events this week');
  const unknown=evaluateCandidateConstraints(plan,{title:'Cycling club events',body:'Weekly group rides'});
