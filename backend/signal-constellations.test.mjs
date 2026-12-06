@@ -68,3 +68,14 @@ test('publisher family metadata prevents affiliated outlets from forming false m
  const result=detectSignalConstellations(rows,{now,minSignals:3,minSources:2,minActiveDays:2});
  assert.ok(result.every(x=>x.weakSignal.sourceCount===2));
 });
+
+
+test('exact syndicated copies across different domains cannot form a multi-source constellation',()=>{
+ const body='A detailed report describes a rare industrial catalyst shortage, expanding buyer demand, regional production constraints, pricing changes, procurement delays, and new supplier investment. The same article includes identical figures, examples, attributed statements, and market analysis in full.';
+ const rows=[
+  {id:'copy-a',publisherDomain:'wire-a.example',publishedAt:new Date(now-18*86400000).toISOString(),title:'Rare catalyst shortage threatens industrial production',body},
+  {id:'copy-b',publisherDomain:'wire-b.example',publishedAt:new Date(now-12*86400000).toISOString(),title:'Industrial market faces catalyst supply pressure',body},
+  {id:'copy-c',publisherDomain:'wire-c.example',publishedAt:new Date(now-5*86400000).toISOString(),title:'New report on rare catalyst supply conditions',body}
+ ];
+ assert.equal(detectSignalConstellations(rows,{now}).length,0);
+});

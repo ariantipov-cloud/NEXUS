@@ -17,6 +17,17 @@ const sourceFamily=x=>{
  const family=[x.publisherFamily,x.publisherGroup,x.publisherOwner,x.parentPublisher,x.sourceFamily,x.sourceNetwork,x.originalPublisher,x.syndicationSource,x.sourceOwner,x.publisherNetworkId,x.provenance?.publisherFamily,x.provenance?.publisherOwner,x.provenance?.originalPublisher,x.provenance?.syndicationSource].find(v=>typeof v==='string'&&v.trim());
  return family?'family:'+family.normalize('NFKC').trim().toLowerCase():publisherIdentity(x);
 };
+const contentFingerprint=x=>{
+ const title=String(x.title??'').normalize('NFKC').toLocaleLowerCase().replace(/[^\\p{L}\\p{N}]+/gu,' ').trim();
+ const body=String(x.body??x.summary??x.description??'').normalize('NFKC').toLocaleLowerCase().replace(/[^\\p{L}\\p{N}]+/gu,' ').trim();
+ return title.length>=18&&body.length>=120?(body.length>=240?body:title+'|'+body):null;
+};
+const independentIndex=rows=>{
+ const parent=new Map(),find=x=>{if(!parent.has(x))parent.set(x,x);const p=parent.get(x);if(p!==x)parent.set(x,find(p));return parent.get(x);},join=(a,b)=>{a=find(a);b=find(b);if(a!==b)parent.set(b,a);};
+ const keys=rows.map(row=>[row.family,row.fingerprint?'article:'+row.fingerprint:null].filter(Boolean));
+ for(const list of keys){for(const key of list)find(key);for(let i=1;i<list.length;i++)join(list[0],list[i]);}
+ return keys.map(list=>list.length?find(list[0]):'unknown');
+};
 const domainOf=x=>(Array.isArray(x.domains)?x.domains:Array.isArray(x.categories)?x.categories:[x.domain??x.category]).filter(Boolean).map(v=>norm(v).trim()).filter(Boolean);
 const textOf=x=>[x.title,x.summary,x.body,x.description,x.problem,x.solution].filter(Boolean).join(' ');
 const overlap=(a,b)=>{const A=new Set(a),B=new Set(b);if(!A.size||!B.size)return 0;let n=0;for(const t of A)if(B.has(t))n++;return n/(A.size+B.size-n);};
@@ -39,11 +50,12 @@ function components(rows,threshold){
 }
 export function detectSignalConstellations(signals=[],{now=Date.now(),windowDays=45,minSignals=3,minSources=2,minActiveDays=2}={}){
  const geoTypes=new Set(['place','location','city','country','region','address','geographic_area','landmark','district','state','province']);
- const rows=(signals??[]).map(raw=>({raw,id:canonical(raw),time:timeOf(raw),source:sourceOf(raw),family:sourceFamily(raw),domains:domainOf(raw),entities:(raw.entities??[]).filter(e=>typeof e==='object'&&e?.name&&!geoTypes.has(norm(e?.type).replaceAll(' ','_'))).map(e=>norm(e.name)).filter(Boolean),terms:terms(textOf(raw))}))
+ const rows=(signals??[]).map(raw=>({raw,id:canonical(raw),time:timeOf(raw),source:sourceOf(raw),family:sourceFamily(raw),fingerprint:contentFingerprint(raw),domains:domainOf(raw),entities:(raw.entities??[]).filter(e=>typeof e==='object'&&e?.name&&!geoTypes.has(norm(e?.type).replaceAll(' ','_'))).map(e=>norm(e.name)).filter(Boolean),terms:terms(textOf(raw))}))
   .filter(x=>x.id&&x.time!==null&&x.time<=now+86400000&&x.time>=now-windowDays*86400000&&x.terms.length>=2);
+ const identities=independentIndex(rows);rows.forEach((row,index)=>{row.independenceKey=identities[index];});
  const groups=components(rows,.13),out=[];
  for(const group of groups){
-  const sources=uniq(group.map(x=>x.family).filter(x=>x!=='unknown'));
+  const sources=uniq(group.map(x=>x.independenceKey).filter(x=>x!=='unknown'));
   const days=uniq(group.map(x=>new Date(x.time).toISOString().slice(0,10)));
   if(group.length<minSignals||sources.length<minSources||days.length<minActiveDays)continue;
   const freq=new Map();
