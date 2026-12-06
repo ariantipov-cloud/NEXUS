@@ -181,3 +181,22 @@ test('two interests in separate sentences remain separate relevance signals',asy
  assert.equal(out.items.length,1);
  assert.equal(out.items[0].match.synergy,0);
 });
+
+test('generic discovery applies type-specific utility and retains the universal evidence envelope',async()=>{
+ const out=await createDiscoveryEngine().discover({profile:{interests:['concert']},candidates:[{id:'event-1',discoveryType:'event',provider:'events',title:'Concert in the city',body:'Live concert this weekend',url:'https://events.example/concert',publishedAt:new Date().toISOString()}]});
+ assert.equal(out.items.length,1);
+ assert.equal(out.items[0].type,'event');
+ assert.equal(out.items[0].discoveryContractVersion,'1.0');
+ assert.equal(out.items[0].provenance.url,'https://events.example/concert');
+ assert.ok(out.items[0].utility);
+ assert.equal(out.items[0].sourceStrategy.type,'event');
+});
+test('generic discovery delegates commercial opportunities and blocks non-consented social records',async()=>{
+ const out=await createDiscoveryEngine().discover({profile:{interests:['research','community']},candidates:[
+  {id:'opp',discoveryType:'opportunity',provider:'web',title:'Research community opportunity',body:'Research and community market gap',url:'https://example.test/opp'},
+  {id:'person',discoveryType:'social',provider:'social',title:'Research community profile',body:'Research community profile',url:'https://example.test/person',visibility:'public'}
+ ]});
+ assert.equal(out.items.length,0);
+ assert.equal(out.diagnostics.delegatedOpportunityCount,1);
+ assert.equal(out.diagnostics.consentBlockedCount,1);
+});
