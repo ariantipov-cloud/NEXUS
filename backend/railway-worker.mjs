@@ -18,15 +18,25 @@ const KNOWLEDGE_MONTHLY_BUDGET_UNITS=Number(process.env.NEXUS_KNOWLEDGE_MONTHLY_
 const KNOWLEDGE_ESTIMATED_BATCH_UNITS=Number(process.env.NEXUS_KNOWLEDGE_ESTIMATED_BATCH_MICRO_USD??0);
 const KNOWLEDGE_INPUT_RATE=Number(process.env.NEXUS_KNOWLEDGE_INPUT_MICRO_USD_PER_1K_TOKENS??0);
 const KNOWLEDGE_OUTPUT_RATE=Number(process.env.NEXUS_KNOWLEDGE_OUTPUT_MICRO_USD_PER_1K_TOKENS??0);
-const INTELLIGENCE_API_KEY=process.env.XAI_API_KEY||process.env.GROQ_API_KEY||'';\nconst INTELLIGENCE_PROVIDER=process.env.XAI_API_KEY?'grok':'groq';\nconst INTELLIGENCE_BASE_URL=process.env.XAI_API_KEY?'https://api.x.ai/v1':'https://api.groq.com/openai/v1';\nconst INTELLIGENCE_MODEL=process.env.XAI_API_KEY?(process.env.XAI_MODEL??'grok-4.7'):(process.env.GROQ_MODEL??'openai/gpt-oss-20b');\nconst KNOWLEDGE_API_KEY=process.env.NEXUS_KNOWLEDGE_API_KEY||INTELLIGENCE_API_KEY;
+const AI_DAILY_BUDGET_UNITS=Number(process.env.NEXUS_AI_DAILY_BUDGET_MICRO_USD??250000);
+const AI_MONTHLY_BUDGET_UNITS=Number(process.env.NEXUS_AI_MONTHLY_BUDGET_MICRO_USD??5000000);
+const AI_ESTIMATED_CALL_UNITS=Number(process.env.NEXUS_AI_ESTIMATED_CALL_MICRO_USD??5000);
+const AI_INPUT_RATE=Number(process.env.NEXUS_AI_INPUT_MICRO_USD_PER_1K_TOKENS??2000);
+const AI_OUTPUT_RATE=Number(process.env.NEXUS_AI_OUTPUT_MICRO_USD_PER_1K_TOKENS??6000);
+const AI_BUDGET_CONFIGURED=[AI_DAILY_BUDGET_UNITS,AI_MONTHLY_BUDGET_UNITS,AI_ESTIMATED_CALL_UNITS,AI_INPUT_RATE,AI_OUTPUT_RATE].every(x=>Number.isSafeInteger(x)&&x>0);
+const INTELLIGENCE_API_KEY=process.env.XAI_API_KEY||process.env.GROQ_API_KEY||'';
+const INTELLIGENCE_PROVIDER=process.env.XAI_API_KEY?'grok':'groq';
+const INTELLIGENCE_BASE_URL=process.env.XAI_API_KEY?'https://api.x.ai/v1':'https://api.groq.com/openai/v1';
+const INTELLIGENCE_MODEL=process.env.XAI_API_KEY?(process.env.XAI_MODEL??'grok-4.7'):(process.env.GROQ_MODEL??'openai/gpt-oss-20b');\nconst KNOWLEDGE_API_KEY=process.env.NEXUS_KNOWLEDGE_API_KEY||INTELLIGENCE_API_KEY;
 const KNOWLEDGE_BUDGET_CONFIGURED=[KNOWLEDGE_DAILY_BUDGET_UNITS,KNOWLEDGE_MONTHLY_BUDGET_UNITS,KNOWLEDGE_ESTIMATED_BATCH_UNITS,KNOWLEDGE_INPUT_RATE,KNOWLEDGE_OUTPUT_RATE].every(x=>Number.isSafeInteger(x)&&x>0);
 const KNOWLEDGE_EXTRACTION_ENABLED=process.env.NEXUS_KNOWLEDGE_EXTRACTION_ENABLED==='true'&&Boolean(KNOWLEDGE_API_KEY)&&KNOWLEDGE_BUDGET_CONFIGURED;
 const knowledgeExtractor=KNOWLEDGE_EXTRACTION_ENABLED?createOpenAICompatibleKnowledgeExtractor({baseUrl:process.env.NEXUS_KNOWLEDGE_API_BASE_URL??INTELLIGENCE_BASE_URL,apiKey:KNOWLEDGE_API_KEY,model:process.env.NEXUS_KNOWLEDGE_MODEL??INTELLIGENCE_MODEL,costClass:'paid'}):null;
 const MAX_USERS=Number(process.env.NEXUS_WORKER_MAX_USERS??100);
 const MAX_INTERESTS=8;
 const MAX_PAIRS=Number(process.env.NEXUS_WORKER_MAX_PAIRS??6);
-const bridgeDiscovery=createBridgeDiscovery({apiKey:INTELLIGENCE_API_KEY,baseUrl:INTELLIGENCE_BASE_URL,model:INTELLIGENCE_MODEL,provider:INTELLIGENCE_PROVIDER,maxCallsPerRun:Number(process.env.NEXUS_AI_MAX_CALLS_PER_RUN??4)});
 const pool=new Pool({connectionString:DATABASE_URL,ssl:process.env.PGSSLMODE==='disable'?false:{rejectUnauthorized:false},max:2,connectionTimeoutMillis:10000,idleTimeoutMillis:10000});
+const aiBudgetStore=AI_BUDGET_CONFIGURED?createPostgresProviderBudgetStore(pool,{dailyLimitUnits:AI_DAILY_BUDGET_UNITS,monthlyLimitUnits:AI_MONTHLY_BUDGET_UNITS}):null;
+const bridgeDiscovery=createBridgeDiscovery({apiKey:INTELLIGENCE_API_KEY,baseUrl:INTELLIGENCE_BASE_URL,model:INTELLIGENCE_MODEL,provider:INTELLIGENCE_PROVIDER,maxCallsPerRun:Number(process.env.NEXUS_AI_MAX_CALLS_PER_RUN??4),budgetStore:aiBudgetStore,estimatedCallUnits:AI_ESTIMATED_CALL_UNITS,inputMicroUsdPer1kTokens:AI_INPUT_RATE,outputMicroUsdPer1kTokens:AI_OUTPUT_RATE});
 const knowledgeBudgetStore=KNOWLEDGE_EXTRACTION_ENABLED?createPostgresProviderBudgetStore(pool,{dailyLimitUnits:KNOWLEDGE_DAILY_BUDGET_UNITS,monthlyLimitUnits:KNOWLEDGE_MONTHLY_BUDGET_UNITS}):null;
 
 const tokens=value=>normalizedTokens(value);
@@ -202,7 +212,7 @@ async function run(){
    const pairOffset=pairs.length?((Math.max(0,Number(runId)-1)*MAX_PAIRS)%pairs.length):0;
    const rotatedPairs=pairs.length?[...pairs.slice(pairOffset),...pairs.slice(0,pairOffset)]:[];
    const selectedPairs=rotatedPairs.slice(0,MAX_PAIRS);
-   const plans=await bridgeDiscovery.generatePlans(selectedPairs.map(([left,right],index)=>({id:String(index),interestA:left.topic,interestB:right.topic})));
+   const plans=await bridgeDiscovery.generatePlans(selectedPairs.map(([left,right],index)=>({id:String(index),interestA:left.topic,interestB:right.topic})),{userId:String(user.id)});
    bridgePlans+=plans.length;
    const groups=[];
    for(let index=0;index<selectedPairs.length;index++){
@@ -238,7 +248,7 @@ async function run(){
     groups.push({id:String(index),interestA:left.topic,interestB:right.topic,bridge:plan?.bridge??'Interest intersection',candidates});
    }
    const evaluatedBefore=bridgeDiscovery.getStats().judgeCandidatesEvaluated;
-   const verified=await bridgeDiscovery.judgeBatch(groups);
+   const verified=await bridgeDiscovery.judgeBatch(groups,{userId:String(user.id)});
    bridgeJudged+=bridgeDiscovery.getStats().judgeCandidatesEvaluated-evaluatedBefore;
    for(const item of verified){
     const url=canonicalUrl(item.url);if(!url)continue;
@@ -260,7 +270,7 @@ async function run(){
     }
    }
   }
-  const details={users:userCount,interests:interestCount,bridgeProvider:INTELLIGENCE_PROVIDER,bridgeCallCap:Number(process.env.NEXUS_AI_MAX_CALLS_PER_RUN??4),skippedInterests,knowledgeExtractionEnabled:KNOWLEDGE_EXTRACTION_ENABLED,knowledgeBudgetConfigured:KNOWLEDGE_BUDGET_CONFIGURED,knowledgeSchemaAvailable,knowledgeExtractionBatches,knowledgeBudgetExhausted,knowledgeObservations,knowledgeEntities,knowledgeRelationships,knowledgeExtractionErrors:knowledgeExtractionErrors.slice(0,10),individualQueries,individualResults,synergyQueries,synergyResults,bridgePlans,bridgeCandidatesPrepared,bridgeJudged,bridgeAccepted,bridgeAcceptedAI,bridgeAcceptedFallback,bridgeAcceptedSamples,coreObservationAvailable,coreObservationWrites,coreObservationErrors:coreObservationErrors.slice(0,10),bridgeStats:bridgeDiscovery.getStats(),pairDiagnostics:pairDiagnostics.slice(0,MAX_PAIRS),saved,errors:errors.slice(0,30)};
+  const details={users:userCount,interests:interestCount,bridgeProvider:INTELLIGENCE_PROVIDER,bridgeModel:INTELLIGENCE_MODEL,bridgeCallCap:Number(process.env.NEXUS_AI_MAX_CALLS_PER_RUN??4),aiBudgetConfigured:AI_BUDGET_CONFIGURED,aiDailyBudgetMicroUsd:AI_DAILY_BUDGET_UNITS,aiMonthlyBudgetMicroUsd:AI_MONTHLY_BUDGET_UNITS,skippedInterests,knowledgeExtractionEnabled:KNOWLEDGE_EXTRACTION_ENABLED,knowledgeBudgetConfigured:KNOWLEDGE_BUDGET_CONFIGURED,knowledgeSchemaAvailable,knowledgeExtractionBatches,knowledgeBudgetExhausted,knowledgeObservations,knowledgeEntities,knowledgeRelationships,knowledgeExtractionErrors:knowledgeExtractionErrors.slice(0,10),individualQueries,individualResults,synergyQueries,synergyResults,bridgePlans,bridgeCandidatesPrepared,bridgeJudged,bridgeAccepted,bridgeAcceptedAI,bridgeAcceptedFallback,bridgeAcceptedSamples,coreObservationAvailable,coreObservationWrites,coreObservationErrors:coreObservationErrors.slice(0,10),bridgeStats:bridgeDiscovery.getStats(),pairDiagnostics:pairDiagnostics.slice(0,MAX_PAIRS),saved,errors:errors.slice(0,30)};
   await client.query("UPDATE nexus_worker_runs SET status=$2,finished_at=NOW(),details=$3 WHERE id=$1",[runId,errors.length?'partial':'success',JSON.stringify(details)]);
   console.log('NEXUS_WORKER completed '+JSON.stringify(details));
  }catch(error){
