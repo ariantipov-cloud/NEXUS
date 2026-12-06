@@ -1,0 +1,241 @@
+{
+  "name": "public-grid-and-ai-power-snapshot-2026-12-06",
+  "observedAt": "2026-12-06T12:00:00Z",
+  "signals": [
+    {
+      "id": "public-iea-grid-2026",
+      "publisherDomain": "iea.org",
+      "url": "https://www.iea.org/reports/electricity-2026/grids",
+      "title": "Grids are emerging as a bottleneck for connecting supply, demand and storage",
+      "summary": "The IEA describes grid capacity as a growing bottleneck slowing connections for new generation, storage and large loads. It identifies grid-enhancing technologies, demand-side participation and utility-scale battery storage as measures that can unlock capacity.",
+      "observedAt": "2026-12-06T12:00:00Z",
+      "domains": [
+        "electricity",
+        "infrastructure",
+        "energy"
+      ],
+      "entities": [
+        "grid capacity",
+        "battery storage",
+        "data center electricity demand"
+      ],
+      "demandSignals": [
+        "grid_connection_bottleneck"
+      ],
+      "supplySignals": [
+        "grid_enhancing_technology",
+        "battery_storage",
+        "demand_response"
+      ]
+    },
+    {
+      "id": "public-iea-ai-2026",
+      "publisherDomain": "iea.org",
+      "url": "https://www.iea.org/reports/powering-artificial-intelligence/executive-summary",
+      "title": "Surging investment in data centres presents opportunities as well as complex trade-offs",
+      "summary": "The IEA says hyperscaler capital expenditure is set to exceed USD 700 billion in 2026, while local grids and electrical-equipment supply chains face pressure. Data-centre operators signed 45 TWh of power-purchase agreements in the first half of 2026.",
+      "observedAt": "2026-12-06T12:00:00Z",
+      "domains": [
+        "technology",
+        "electricity",
+        "finance"
+      ],
+      "entities": [
+        "data center electricity demand",
+        "power procurement",
+        "grid capacity"
+      ],
+      "demandSignals": [
+        "large_load_growth"
+      ],
+      "supplySignals": [
+        "power_purchase_agreements"
+      ]
+    },
+    {
+      "id": "public-sp-europe-2026",
+      "publisherDomain": "spglobal.com",
+      "url": "https://www.spglobal.com/energy/en/news-research/latest-news/electric-power/112726-europes-data-center-demand-tests-grid-limit-drives-new-approaches-experts",
+      "title": "Europe's data center demand tests grid limit, drives new approaches",
+      "summary": "S&P Global reports European data-centre grid connection waits of three to four years, a halt on new connections in Norway, and a large UK queued load. The article describes new approaches to connecting large electricity users.",
+      "publishedAt": "2026-11-27T00:00:00Z",
+      "observedAt": "2026-12-06T12:00:00Z",
+      "domains": [
+        "technology",
+        "electricity",
+        "policy"
+      ],
+      "entities": [
+        "data center electricity demand",
+        "grid capacity",
+        "large load connections"
+      ],
+      "demandSignals": [
+        "connection_wait_times",
+        "large_load_growth"
+      ]
+    },
+    {
+      "id": "public-reuters-ghost-demand-2026",
+      "publisherDomain": "reuters.com",
+      "url": "https://www.reuters.com/business/texas-halt-powering-data-centers-reflects-us-reckoning-over-ghost-demand-2026-09-01/",
+      "title": "Texas' halt on powering data centers reflects US reckoning over ghost demand",
+      "summary": "Reuters reports that some proposed large-load grid requests may be speculative, duplicated or lack financing and customers. It also notes that confirmed demand remains material and contributes to grid costs.",
+      "publishedAt": "2026-09-01T00:00:00Z",
+      "observedAt": "2026-12-06T12:00:00Z",
+      "domains": [
+        "policy",
+        "electricity",
+        "technology"
+      ],
+      "entities": [
+        "data center electricity demand",
+        "grid capacity",
+        "large load connections"
+      ],
+      "evidencePolarity": "contradicting",
+      "barriers": [
+        "speculative or duplicated interconnection requests",
+        "project financing and customer uncertainty"
+      ]
+    },
+    {
+      "id": "public-bnef-2026",
+      "publisherDomain": "about.bnef.com",
+      "url": "https://about.bnef.com/insights/data-centers/data-center-power-demand-is-set-to-surge-raising-new-climate-challenges-bloombergnef/",
+      "title": "Data center power demand is set to surge, raising new climate challenges",
+      "summary": "BloombergNEF forecasts data-centre electricity demand rising sharply by 2035 and tracks announced gas generation proposals alongside new data-centre capacity. The analysis discusses clean-power procurement and flexible approaches to supplying new loads.",
+      "publishedAt": "2026-11-11T00:00:00Z",
+      "observedAt": "2026-12-06T12:00:00Z",
+      "domains": [
+        "energy",
+        "technology",
+        "climate",
+        "finance"
+      ],
+      "entities": [
+        "data center electricity demand",
+        "power procurement",
+        "grid capacity"
+      ],
+      "demandSignals": [
+        "electricity_demand_growth"
+      ],
+      "supplySignals": [
+        "on_site_generation",
+        "clean_power_procurement"
+      ]
+    },
+    {
+      "id": "public-epri-2026",
+      "publisherDomain": "powering-intelligence.epri.com",
+      "url": "https://powering-intelligence.epri.com/executive-summary.html",
+      "title": "Powering Intelligence 2026 executive summary",
+      "summary": "EPRI projects data centres could consume a materially larger share of US electricity by 2030. It identifies regional load growth, uncertainty in project announcements and the need for better planning as major system challenges.",
+      "observedAt": "2026-12-06T12:00:00Z",
+      "domains": [
+        "energy",
+        "technology",
+        "forecasting"
+      ],
+      "entities": [
+        "data center electricity demand",
+        "grid capacity",
+        "large load connections"
+      ],
+      "demandSignals": [
+        "regional_load_growth"
+      ]
+    },
+    {
+      "id": "public-ap-ferc-2026",
+      "publisherDomain": "apnews.com",
+      "url": "https://apnews.com/article/506e3d206871111f15c3c62fc5368be5",
+      "title": "Federal regulators order grid operators to speed power to energy-hungry AI data centers",
+      "summary": "AP reports that federal regulators ordered regional grid operators to accelerate connections for data centres and other large users. The framework requires large loads to pay for required grid upgrades and highlights transmission, equipment and workforce constraints.",
+      "observedAt": "2026-12-06T12:00:00Z",
+      "domains": [
+        "policy",
+        "electricity",
+        "technology"
+      ],
+      "entities": [
+        "data center electricity demand",
+        "grid capacity",
+        "large load connections"
+      ],
+      "supplySignals": [
+        "regulatory_interconnection_reform"
+      ],
+      "barriers": [
+        "transmission upgrades",
+        "electrical equipment shortages",
+        "workforce constraints"
+      ]
+    },
+    {
+      "id": "public-mckinsey-2026",
+      "publisherDomain": "mckinsey.com",
+      "url": "https://www.mckinsey.com/industries/electric-power-and-natural-gas/our-insights/powering-ai-how-real-is-the-risk-of-overbuilding/",
+      "title": "Powering AI: how real is the risk of overbuilding?",
+      "summary": "McKinsey analyses the risk of overbuilding power infrastructure for data centres and argues that near-term power-sector underbuilding may be a greater risk than stranded infrastructure, while acknowledging uncertainty in demand forecasts.",
+      "publishedAt": "2026-07-31T00:00:00Z",
+      "observedAt": "2026-12-06T12:00:00Z",
+      "domains": [
+        "energy",
+        "technology",
+        "investment"
+      ],
+      "entities": [
+        "data center electricity demand",
+        "grid capacity"
+      ],
+      "demandSignals": [
+        "short_term_power_shortfall"
+      ],
+      "barriers": [
+        "forecast uncertainty",
+        "capital-intensive infrastructure"
+      ]
+    }
+  ],
+  "knowledgeGraph": {
+    "entities": [
+      {
+        "id": "entity-grid-capacity",
+        "name": "Grid capacity",
+        "evidenceObservationIds": [
+          "public-iea-grid-2026",
+          "public-iea-ai-2026",
+          "public-sp-europe-2026",
+          "public-reuters-ghost-demand-2026",
+          "public-bnef-2026",
+          "public-epri-2026",
+          "public-ap-ferc-2026",
+          "public-mckinsey-2026"
+        ]
+      },
+      {
+        "id": "entity-data-center-demand",
+        "name": "Data center electricity demand",
+        "evidenceObservationIds": [
+          "public-iea-ai-2026",
+          "public-sp-europe-2026",
+          "public-reuters-ghost-demand-2026",
+          "public-bnef-2026",
+          "public-epri-2026",
+          "public-ap-ferc-2026",
+          "public-mckinsey-2026"
+        ]
+      },
+      {
+        "id": "entity-battery-storage",
+        "name": "Battery storage",
+        "evidenceObservationIds": [
+          "public-iea-grid-2026"
+        ]
+      }
+    ],
+    "relationships": []
+  }
+}

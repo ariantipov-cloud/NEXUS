@@ -1,0 +1,42 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {assessOpportunityEvidence} from './opportunity-evidence-assessment.mjs';
+
+test('separates direct demand, capability, neutral and contradictory evidence',()=>{
+ const rows=[
+  {id:'a',publisherDomain:'buyer.example',title:'Paid pilot signed by a customer',paidPilot:true,customerInterview:true},
+  {id:'b',publisherDomain:'vendor.example',title:'Working prototype deployed',workingPrototype:true},
+  {id:'c',publisherDomain:'analyst.example',title:'Market overview published'},
+  {id:'d',publisherDomain:'review.example',title:'Product failed and was discontinued'}
+ ];
+ const result=assessOpportunityEvidence({signalIds:rows.map(x=>x.id)},rows);
+ assert.equal(result.supporting.length,2);
+ assert.equal(result.neutral.length,1);
+ assert.equal(result.contradicting.length,1);
+ assert.equal(result.demand.proofCount,1);
+ assert.equal(result.feasibility.proofCount,2);
+ assert.ok(result.barriers.length===0);
+ assert.ok(result.contradictionScore>0);
+});
+
+test('explicit evidence polarity overrides generic text and barriers remain visible',()=>{
+ const rows=[
+  {id:'a',publisherDomain:'one.example',title:'Strong market growth',evidencePolarity:'contradicting',barriers:['Regulatory approval required']},
+  {id:'b',publisherDomain:'two.example',title:'No demand reported',evidencePolarity:'supporting',paidPilot:true}
+ ];
+ const result=assessOpportunityEvidence({signalIds:['a','b']},rows);
+ assert.equal(result.supporting.length,1);
+ assert.equal(result.contradicting.length,1);
+ assert.equal(result.contradicting[0].strength,.95);
+ assert.ok(result.barriers.includes('Regulatory approval required'));
+});
+
+test('publisher aliases do not inflate independent evidence counts',()=>{
+ const rows=[
+  {id:'a',publisherDomain:'publisher.example',provider:'aggregator-a',title:'Customer demand is rising'},
+  {id:'b',url:'https://www.publisher.example/reposted',provider:'aggregator-b',title:'Customers need the product'}
+ ];
+ const result=assessOpportunityEvidence({signalIds:['a','b']},rows);
+ assert.equal(result.independentSourceCount,1);
+ assert.equal(result.supportingSourceCount,1);
+});
