@@ -51,7 +51,8 @@ export function detectOpportunityGaps(signals=[],knowledgeGraph={}){
   const linked=extracted.filter(other=>{
    if(other.id===row.id||!other.supply.length)return false;
    const link=linkObservationEvidence(row.raw,other.raw,knowledgeGraph);
-   return link.linked||(row.explicitDemand&&other.explicitSupply&&link.sharedTerms.length>=1);
+   const explicitIntegration=row.explicitDemand&&other.explicitSupply&&row.demand.some(x=>x.type==='integration_barrier')&&row.domains.some(domain=>other.domains.includes(domain));
+   return link.linked||(row.explicitDemand&&other.explicitSupply&&link.sharedTerms.length>=1)||explicitIntegration;
   });
   if(!linked.length&&!row.supply.length)continue;
   const partners=linked.length?linked:[row],supplyTypes=unique(partners.flatMap(x=>x.supply.map(y=>y.type))),demandTypes=row.demand.map(x=>x.type);
