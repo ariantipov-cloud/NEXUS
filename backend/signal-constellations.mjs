@@ -14,7 +14,7 @@ const terms=s=>uniq(normalizedTokens(norm(s)).filter(x=>!STOP.has(x)&&!GENERIC.h
 const timeOf=x=>{const v=x.publishedAt??x.published_at??x.observedAt??x.createdAt;const n=typeof v==='number'?(v<1e12?v*1000:v):Date.parse(v??'');return Number.isFinite(n)?n:null;};
 const sourceOf=x=>publisherIdentity(x);
 const sourceFamily=x=>{
- const family=[x.publisherFamily,x.publisherGroup,x.publisherOwner,x.parentPublisher,x.sourceFamily,x.sourceNetwork,x.provenance?.publisherFamily,x.provenance?.publisherOwner].find(v=>typeof v==='string'&&v.trim());
+ const family=[x.publisherFamily,x.publisherGroup,x.publisherOwner,x.parentPublisher,x.sourceFamily,x.sourceNetwork,x.originalPublisher,x.syndicationSource,x.sourceOwner,x.publisherNetworkId,x.provenance?.publisherFamily,x.provenance?.publisherOwner,x.provenance?.originalPublisher,x.provenance?.syndicationSource].find(v=>typeof v==='string'&&v.trim());
  return family?'family:'+family.normalize('NFKC').trim().toLowerCase():publisherIdentity(x);
 };
 const domainOf=x=>(Array.isArray(x.domains)?x.domains:Array.isArray(x.categories)?x.categories:[x.domain??x.category]).filter(Boolean).map(v=>norm(v).trim()).filter(Boolean);

@@ -4,7 +4,7 @@ const clamp=n=>Math.max(0,Math.min(1,Number.isFinite(Number(n))?Number(n):0));
 const text=row=>[row.title,row.summary,row.body,row.description,row.content].filter(x=>typeof x==='string').join(' ');
 const sourceOf=row=>{const raw=row.publisherDomain??row.sourceDomain??row.canonicalUrl??row.url??row.provenance?.url;try{if(raw)return new URL(String(raw).includes('://')?raw:'https://'+raw).hostname.toLowerCase().replace(/^www\./,'');}catch{}return String(row.provider??row.source??row.sourceType??'unknown').toLowerCase();};
 const sourceFamilyOf=row=>{
- const explicit=[row.publisherFamily,row.publisherGroup,row.publisherOwner,row.parentPublisher,row.sourceFamily,row.sourceNetwork,row.provenance?.publisherFamily,row.provenance?.publisherOwner].find(x=>typeof x==='string'&&x.trim());
+ const explicit=[row.publisherFamily,row.publisherGroup,row.publisherOwner,row.parentPublisher,row.sourceFamily,row.sourceNetwork,row.originalPublisher,row.syndicationSource,row.sourceOwner,row.publisherNetworkId,row.provenance?.publisherFamily,row.provenance?.publisherOwner,row.provenance?.originalPublisher,row.provenance?.syndicationSource].find(x=>typeof x==='string'&&x.trim());
  const source=sourceOf(row);return explicit?'family:'+explicit.normalize('NFKC').trim().toLowerCase():(source&&source!=='unknown'?'domain:'+source:null);
 };
 const contentFingerprint=row=>{

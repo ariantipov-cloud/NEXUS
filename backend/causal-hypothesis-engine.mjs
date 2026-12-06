@@ -4,7 +4,7 @@ const words=s=>new Set((String(s??'').normalize('NFKC').toLocaleLowerCase().matc
 const date=x=>{const v=x.publishedAt??x.published_at??x.observedAt??x.createdAt;const n=typeof v==='number'?(v<1e12?v*1000:v):Date.parse(v??'');return Number.isFinite(n)?n:null;};
 const text=x=>[x.title,x.summary,x.body,x.description].filter(Boolean).join(' ');
 const sourceIdentity=x=>{
- const family=[x.publisherFamily,x.publisherGroup,x.publisherOwner,x.parentPublisher,x.sourceFamily,x.sourceNetwork,x.provenance?.publisherFamily,x.provenance?.publisherOwner].find(v=>typeof v==='string'&&v.trim());
+ const family=[x.publisherFamily,x.publisherGroup,x.publisherOwner,x.parentPublisher,x.sourceFamily,x.sourceNetwork,x.originalPublisher,x.syndicationSource,x.sourceOwner,x.publisherNetworkId,x.provenance?.publisherFamily,x.provenance?.publisherOwner,x.provenance?.originalPublisher,x.provenance?.syndicationSource].find(v=>typeof v==='string'&&v.trim());
  return family?'family:'+family.normalize('NFKC').trim().toLowerCase():publisherIdentity(x);
 };
 const contentFingerprint=x=>{

@@ -10,7 +10,7 @@ const digest=v=>createHash('sha256').update(v).digest('hex');
 const nodeKey=(kind,id)=>kind+':'+id;
 const validTime=v=>{if(v==null||v==='')return null;const d=new Date(v);return Number.isNaN(d.getTime())?null:d.toISOString();};
 const publisherFamily=row=>{
- const family=[row.publisherFamily,row.publisherGroup,row.publisherOwner,row.parentPublisher,row.sourceFamily,row.sourceNetwork,row.provenance?.publisherFamily,row.provenance?.publisherOwner].find(v=>typeof v==='string'&&v.trim());
+ const family=[row.publisherFamily,row.publisherGroup,row.publisherOwner,row.parentPublisher,row.sourceFamily,row.sourceNetwork,row.originalPublisher,row.syndicationSource,row.sourceOwner,row.publisherNetworkId,row.provenance?.publisherFamily,row.provenance?.publisherOwner,row.provenance?.originalPublisher,row.provenance?.syndicationSource].find(v=>typeof v==='string'&&v.trim());
  return family?'family:'+family.normalize('NFKC').trim().toLowerCase():'publisher:'+publisherIdentity(row);
 };
 const articleFingerprint=row=>{
