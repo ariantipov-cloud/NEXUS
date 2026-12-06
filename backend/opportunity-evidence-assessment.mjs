@@ -30,18 +30,45 @@ function explicitPolarity(row){
  if(['supporting','support','positive','for','confirm','confirming'].includes(value))return 'supporting';
  return null;
 }
-function hasEvidenceValue(value){
- if(value===undefined||value===null||value===false)return false;
- if(typeof value==='number')return Number.isFinite(value)&&value>0;
- if(typeof value==='string')return value.trim().length>0;
- if(Array.isArray(value))return value.length>0;
- if(typeof value==='object')return Object.values(value).some(hasEvidenceValue);
- return value===true;
+const positiveNumber=value=>typeof value==='number'&&Number.isFinite(value)&&value>0;
+const meaningfulText=value=>typeof value==='string'&&value.trim().length>=8&&!/^(planned|proposed|idea|unknown|n\/a|none|false|pending)$/iu.test(value.trim());
+function interviewEvidence(value){
+ if(!value||typeof value!=='object'||Array.isArray(value))return false;
+ const participants=Number(value.participants??value.interviewCount??0);
+ return Number.isFinite(participants)&&participants>0&&(value.repeatedProblem===true||meaningfulText(value.problemStatement)||meaningfulText(value.validatedProblem)||meaningfulText(value.customerQuote));
 }
-function hasAnyEvidence(row,keys){return keys.some(key=>hasEvidenceValue(row[key]));}
-function directDemand(row){return hasAnyEvidence(row,['customerInterview','customer_interview','waitlistCount','purchaseCount','paidPilot','signedContract','revenue','willingnessToPay','conversionRate','retentionRate','repeatUsage']);}
-function directFeasibility(row){return hasAnyEvidence(row,['workingPrototype','paidPilot','pilotResult','deploymentCount','activeUsers','integrationComplete']);}
-function directCommercial(row){return hasAnyEvidence(row,['purchaseCount','paidPilot','signedContract','revenue','willingnessToPay','conversionRate','retentionRate','repeatUsage']);}
+function commitmentEvidence(value){
+ if(value===true||positiveNumber(value)||meaningfulText(value))return true;
+ if(!value||typeof value!=='object'||Array.isArray(value))return false;
+ return value.confirmed===true||positiveNumber(value.amount)||positiveNumber(value.count)||['paid','signed','completed','active','converted','retained'].includes(String(value.status??'').toLowerCase());
+}
+function prototypeEvidence(value){
+ if(value===true)return true;
+ if(!value||typeof value!=='object'||Array.isArray(value))return false;
+ return ['working','tested','deployed','operational','live','production'].includes(String(value.status??'').toLowerCase())&&(meaningfulText(value.name)||meaningfulText(value.result)||value.verified===true);
+}
+function pilotResultEvidence(value){
+ if(value===true||meaningfulText(value))return true;
+ if(!value||typeof value!=='object'||Array.isArray(value))return false;
+ return meaningfulText(value.outcome)||meaningfulText(value.result)||positiveNumber(value.successfulRuns)||positiveNumber(value.completedUsers);
+}
+function directDemand(row){
+ return interviewEvidence(row.customerInterview??row.customer_interview)||
+  positiveNumber(row.waitlistCount)||positiveNumber(row.purchaseCount)||
+  commitmentEvidence(row.paidPilot)||commitmentEvidence(row.signedContract)||
+  positiveNumber(row.revenue)||commitmentEvidence(row.willingnessToPay)||
+  positiveNumber(row.conversionRate)||positiveNumber(row.retentionRate)||commitmentEvidence(row.repeatUsage);
+}
+function directFeasibility(row){
+ return prototypeEvidence(row.workingPrototype)||pilotResultEvidence(row.pilotResult)||
+  positiveNumber(row.deploymentCount)||positiveNumber(row.activeUsers)||row.integrationComplete===true;
+}
+function directCommercial(row){
+ return positiveNumber(row.purchaseCount)||commitmentEvidence(row.paidPilot)||
+  commitmentEvidence(row.signedContract)||positiveNumber(row.revenue)||
+  commitmentEvidence(row.willingnessToPay)||positiveNumber(row.conversionRate)||
+  positiveNumber(row.retentionRate)||commitmentEvidence(row.repeatUsage);
+}
 export function assessOpportunityEvidence(candidate,signals=[]){
  const byId=new Map(signals.map(x=>[String(x.id),x]));
  const rows=unique((candidate.signalIds??[]).map(String)).map(id=>byId.get(id)).filter(Boolean);
