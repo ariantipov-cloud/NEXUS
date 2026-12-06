@@ -181,3 +181,34 @@ test('all Groq operations honor the same cooldown after a rate limit',async()=>{
  assert.ok(planner.getStats().queryFallbackReasons.some(x=>/groq_cooldown_active/.test(x)));
  assert.ok(planner.getStats().judgeFallbackReasons.some(x=>/groq_cooldown_active/.test(x)));
 });
+
+test('xAI-compatible endpoint and provider labels are configurable',async()=>{
+ let requestedUrl='';
+ const planner=createBridgeDiscovery({apiKey:'test',baseUrl:'https://api.x.ai/v1',provider:'grok',model:'grok-4.7',fetchImpl:async(url,init)=>{
+  requestedUrl=String(url);
+  assert.equal(init.headers.authorization,'Bearer test');
+  const body=JSON.parse(init.body);
+  assert.equal(body.model,'grok-4.7');
+  return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({plans:[{id:'0',bridge:'Photo coverage for cycling events',queries:['photographers at cycling races']}]})}}]}),{status:200});
+ }});
+ const plans=await planner.generatePlans([{id:'0',interestA:'photography',interestB:'cycling'}]);
+ assert.equal(requestedUrl,'https://api.x.ai/v1/chat/completions');
+ assert.equal(plans[0].mode,'grok');
+ assert.equal(planner.getStats().provider,'grok');
+ assert.equal(planner.getStats().providerCalls,1);
+});
+
+test('provider call cap prevents unbounded paid calls and keeps lexical fallback',async()=>{
+ let calls=0;
+ const planner=createBridgeDiscovery({apiKey:'test',provider:'grok',maxCallsPerRun:1,fetchImpl:async()=>{
+  calls++;
+  return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({plans:[{id:'0',bridge:'Photo coverage',queries:['photographers at cycling races']}]})}}]}),{status:200});
+ }});
+ const first=await planner.generatePlans([{id:'0',interestA:'photography',interestB:'cycling'}]);
+ const second=await planner.generateQueries({interestA:'boxing',interestB:'video editing'});
+ assert.equal(first[0].mode,'grok');
+ assert.equal(second.mode,'lexical_fallback');
+ assert.equal(calls,1);
+ assert.equal(planner.getStats().providerCalls,1);
+ assert.match(planner.getStats().queryFallbackReasons.at(-1),/provider_call_cap_reached/);
+});
