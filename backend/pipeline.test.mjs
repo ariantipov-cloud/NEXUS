@@ -8,6 +8,16 @@ test('pipeline runs intent, retrieval, deterministic filters, then AI rerank',as
  const out=await runNexusSearch({query:'cycling club Nha Trang',intelligence,providers});
  assert.equal(out.results.length,1); assert.equal(out.results[0].url,'https://x.test/1'); assert.equal(calls[0],1); assert.equal(out.discoveryAngles[0],'beginner rides');
 });
+test('pipeline carries deduplicated publisher evidence into normalized observations',async()=>{
+ const intelligence={model:'test',understandQuery:async()=>({data:{category:'general',sourceScope:'all',dateFilter:'none',location:null,discoveryAngles:[]}}),rerankCandidates:async({candidates})=>({ranked:candidates.map(c=>({id:c.id,relevance:.95}))})};
+ const providers=[{name:'publisher-a',search:async()=>[{title:'Cycling club opens new route',body:'First report',url:'https://example.test/route'}]},{name:'publisher-b',search:async()=>[{title:'Cycling club opens new route',body:'Independent report',url:'https://example.test/route?utm_source=publisher-b'}]}];
+ const out=await runNexusSearch({query:'cycling club',intelligence,providers});
+ assert.equal(out.results.length,1);
+ assert.equal(out.observations.length,1);
+ assert.deepEqual(out.observations[0].provenance.sourceEvidence.map(x=>x.provider),['publisher-a','publisher-b']);
+ assert.equal(out.observations[0].provenance.sourceEvidence[1].snippet,'Independent report');
+});
+
 test('pipeline expands using a profile angle without dropping original anchors',async()=>{
  const seen=[]; const intelligence={model:'test',understandQuery:async()=>({data:{category:'general',sourceScope:'all',dateFilter:'none',location:null,discoveryAngles:[{topic:'beginner rides'}]}}),rerankCandidates:async({candidates})=>({ranked:candidates.map(c=>({id:c.id,relevance:.9}))})};
  const providers=[{name:'web',search:async q=>{seen.push(q);return[];}}]; await runNexusSearch({query:'cycling club',intelligence,providers}); assert.ok(seen.includes('cycling club beginner rides'));
