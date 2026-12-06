@@ -46,6 +46,7 @@ function extractLocations(raw){
  const addPhrase=value=>{
   const parts=String(value??'').split(/\\s+(?:and|or|и|или)\\s+|[,;]\\s*/iu);
   for(const part of parts){
+   if(LOCATION_ALIASES.some(alias=>alias.re.test(part)))continue;
    const words=part.trim().split(/\\s+/u),location=[];
    for(const word of words){const token=word.toLocaleLowerCase().replace(/[.!?]+$/u,'');if(GENERIC_LOCATION_STOP.has(token))break;location.push(word.replace(/[.!?]+$/u,''));}
    if(location.length&&location.length<=3){
