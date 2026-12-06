@@ -9,8 +9,8 @@ function lexicalFallback(a,b,candidates){
  }).filter(row=>row.leftCoverage>=1&&row.rightCoverage>=1&&row._bridgeEvidence.matched)
   .map(({_bridgeMatched,_bridgeEvidence,...row})=>({...row,bridgeMode:'lexical_fallback',bridgeReason:'Both interests are evidenced in the same source statement: '+_bridgeMatched.left.join(', ')+' / '+_bridgeMatched.right.join(', ')}));
 }
-export function createBridgeDiscovery({apiKey='',baseUrl='https://api.groq.com/openai/v1',model='openai/gpt-oss-20b',provider='groq',maxCallsPerRun=4,fetchImpl=fetch,timeoutMs=12000}={}){
- const stats={provider,providerCalls:0,queryGroqSuccess:0,queryFallback:0,queryDeterministicPlans:0,judgeGroqSuccess:0,judgeFallback:0,judgeNoCandidates:0,judgeCandidatesSubmitted:0,judgeCandidatesFallback:0,judgeCandidatesEvaluated:0,judgeCandidatesAccepted:0,queryFallbackReasons:[],judgeFallbackReasons:[]};
+export function createBridgeDiscovery({apiKey='',baseUrl='https://api.groq.com/openai/v1',model='openai/gpt-oss-20b',provider='groq',maxCallsPerRun=4,fetchImpl=fetch,timeoutMs=12000,budgetStore=null,estimatedCallUnits=5000,inputMicroUsdPer1kTokens=2000,outputMicroUsdPer1kTokens=6000}={}){
+ const stats={provider,providerCalls:0,providerSuccess:0,providerSpendMicroUsd:0,budgetReservations:0,budgetRejected:0,queryGroqSuccess:0,queryFallback:0,queryDeterministicPlans:0,judgeGroqSuccess:0,judgeFallback:0,judgeNoCandidates:0,judgeCandidatesSubmitted:0,judgeCandidatesFallback:0,judgeCandidatesEvaluated:0,judgeCandidatesAccepted:0,queryFallbackReasons:[],judgeFallbackReasons:[]};
  let providerCooldownUntil=0;
  const isProviderCoolingDown=()=>Date.now()<providerCooldownUntil;
  const activateProviderCooldown=error=>{
@@ -20,22 +20,48 @@ export function createBridgeDiscovery({apiKey='',baseUrl='https://api.groq.com/o
   const seconds=Math.max(60,Math.min(86400,Number.isFinite(retry)?retry:0));
   providerCooldownUntil=Math.max(providerCooldownUntil,Date.now()+seconds*1000);
  };
- async function ask(messages){
+ async function ask(messages,{userId='nexus-worker',operation='bridge_ai'}={}){
   if(isProviderCoolingDown())throw new Error(provider==='groq'?'groq_cooldown_active':'provider_cooldown_active');
+  if(stats.providerCalls>=Math.max(0,Number(maxCallsPerRun)||0))throw new Error('provider_call_cap_reached');
+  let reservation=null,upstreamSucceeded=false;
+  const estimate=Math.max(1,Number(estimatedCallUnits)||5000);
+  const settle=async(usage=null)=>{
+   if(!reservation)return;
+   const input=Number(usage?.prompt_tokens??usage?.input_tokens??0),output=Number(usage?.completion_tokens??usage?.output_tokens??0);
+   const actual=input+output>0?Math.max(1,Math.ceil((input*inputMicroUsdPer1kTokens+output*outputMicroUsdPer1kTokens)/1000)):estimate;
+   const result=await budgetStore.settle(reservation,{actualUnits:actual});
+   stats.providerSpendMicroUsd+=actual;
+   if(result?.overBudget)stats.budgetOverrun=true;
+   reservation=null;
+  };
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeoutMs);
   try{
-   if(stats.providerCalls>=Math.max(0,Number(maxCallsPerRun)||0))throw new Error('provider_call_cap_reached');
-  stats.providerCalls++;
-  const response=await fetchImpl(baseUrl.replace(/\/+$/,'')+'/chat/completions',{
+   if(budgetStore){
+    reservation=await budgetStore.reserve({userId:String(userId),operation,estimatedUnits:estimate});
+    if(!reservation){stats.budgetRejected++;throw new Error('provider_budget_exhausted');}
+    stats.budgetReservations++;
+   }
+   stats.providerCalls++;
+   const response=await fetchImpl(baseUrl.replace(/\/+$/,'')+'/chat/completions',{
     method:'POST',
     headers:{authorization:'Bearer '+apiKey,'content-type':'application/json'},
     body:JSON.stringify({model,temperature:0.1,max_tokens:160,response_format:{type:'json_object'},messages}),
     signal:controller.signal
    });
    if(!response.ok){const detail=await response.text();const meta=['retry-after','x-ratelimit-limit-requests','x-ratelimit-remaining-requests','x-ratelimit-limit-tokens','x-ratelimit-remaining-tokens','x-ratelimit-reset-requests','x-ratelimit-reset-tokens'].map(key=>{const value=response.headers?.get?.(key);return value?key+'='+value:null;}).filter(Boolean).join(' ');const error=new Error(provider+'_http_'+response.status+' '+detail.replace(/\\s+/g,' ').slice(0,240)+' '+meta);activateProviderCooldown(error);throw error;}
-   const data=await response.json(),content=data.choices?.[0]?.message?.content;
+   upstreamSucceeded=true;
+   const payload=await response.json(),content=payload.choices?.[0]?.message?.content;
    if(typeof content!=='string')throw new Error(provider+'_empty_content');
-   return JSON.parse(content.replace(/^\x60\x60\x60(?:json)?\s*/i,'').replace(/\s*\x60\x60\x60$/,''));
+   const data=JSON.parse(content.replace(/^\x60\x60\x60(?:json)?\s*/i,'').replace(/\s*\x60\x60\x60$/,''));
+   await settle(payload.usage);
+   stats.providerSuccess++;
+   return {data,usage:payload.usage??null};
+  }catch(error){
+   if(reservation){
+    if(upstreamSucceeded){try{await settle(null);}catch{}}
+    else{try{await budgetStore.release(reservation);reservation=null;}catch{}}
+   }
+   throw error;
   }finally{clearTimeout(timer);}
  }
  return {
@@ -46,15 +72,15 @@ export function createBridgeDiscovery({apiKey='',baseUrl='https://api.groq.com/o
     return{id:String(pair.id),interestA,interestB,bridge:interestA+' × '+interestB,queries:[core,core+' workshop event community project'],mode:'deterministic'};
    });
   },
-  async generatePlans(pairs=[]){
+  async generatePlans(pairs=[],{userId='nexus-worker'}={}){
    const fallback=pair=>({id:String(pair.id),interestA:clean(pair.interestA),interestB:clean(pair.interestB),bridge:'Intersection of two user interests',queries:[clean(pair.interestA)+' '+clean(pair.interestB)],mode:'lexical_fallback'});
    if(!pairs.length)return [];
    if(!apiKey){stats.queryFallback++;stats.queryFallbackReasons.push('missing_api_key');return pairs.map(fallback);}
    try{
-    const data=await ask([
+    const {data}=await ask([
      {role:'system',content:'You are NEXUS opportunity-bridge generator. For each supplied pair, discover plausible non-obvious relationships across any subject area. Consider mechanisms, shared entities, dependencies, complementary capabilities, unmet needs, causal or temporal links, and signals that may connect distant fields. Do not force results into a predefined set of industries or opportunity types. Do not invent a specific event, offer, person or fact. Return JSON only: {plans:[{id:string,bridge:string,queries:string[]}]}. Preserve the language of each interest pair. Produce at most two concise search queries per pair that express a testable relationship or mechanism, not just the two words concatenated. Keep every supplied id exactly.'},
      {role:'user',content:JSON.stringify({pairs:pairs.map(p=>({id:String(p.id),interestA:p.interestA,interestB:p.interestB,location:p.location??null}))})}
-    ]);
+    ],{userId,operation:'bridge_plan'});
     const rows=Array.isArray(data.plans)?data.plans:[];
     const byId=new Map(rows.map(row=>[String(row.id),row]));
     const plans=pairs.map(pair=>{
@@ -67,7 +93,7 @@ export function createBridgeDiscovery({apiKey='',baseUrl='https://api.groq.com/o
     return plans;
    }catch(error){stats.queryFallback++;stats.queryFallbackReasons.push(String(error).slice(0,500));return pairs.map(fallback);}
   },
-  async judgeBatch(groups=[]){
+  async judgeBatch(groups=[],{userId='nexus-worker'}={}){
    const candidates=[],seen=new Set(),queues=groups.map(group=>(group.candidates??[]).map(candidate=>({group,candidate})));
    const maxDepth=Math.max(0,...queues.map(queue=>queue.length));
    // Round-robin keeps early interest pairs from monopolizing the bounded AI evidence budget.
@@ -94,10 +120,10 @@ export function createBridgeDiscovery({apiKey='',baseUrl='https://api.groq.com/o
    stats.judgeCandidatesSubmitted+=candidates.length;
    try{
     const compact=candidates.map(item=>({id:item.id,interestA:item.interestA,interestB:item.interestB,bridge:item.bridge,title:clean(item.candidate.title).slice(0,160),snippet:clean(item.candidate.snippet??item.candidate.body).slice(0,220),url:item.candidate.url}));
-    const data=await ask([
+    const {data}=await ask([
      {role:'system',content:'You are a strict evidence-based relevance judge for NEXUS. For each candidate, decide whether its title/snippet provides direct evidence connecting BOTH interests in that candidate’s pair. A merely imaginable connection, a single-interest match, incidental word overlap, generic directory, address result, unrelated listing, SEO bait or vague page is irrelevant. Never infer details absent from the source. Return JSON only: {results:[{id:string,relevant:boolean,score:number,reason:string}]}. Use score 0..1 and a short source-grounded reason. Keep ids exactly.'},
      {role:'user',content:JSON.stringify({candidates:compact})}
-    ]);
+    ],{userId,operation:'bridge_judge'});
     const allowed=new Set(candidates.map(item=>item.id)),rows=Array.isArray(data.results)?data.results:[];
     stats.judgeGroqSuccess++;
     const accepted=rows.filter(row=>allowed.has(String(row.id))&&row.relevant===true&&clamp(row.score)>=0.72&&clean(row.reason).length>=10)
