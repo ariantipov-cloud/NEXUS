@@ -38,11 +38,29 @@ export function createBridgeDiscovery({apiKey='',baseUrl='https://api.groq.com/o
  const stats={provider,providerCalls:0,providerSuccess:0,providerSpendMicroUsd:0,budgetReservations:0,budgetRejected:0,queryGroqSuccess:0,queryFallback:0,queryDeterministicPlans:0,judgeGroqSuccess:0,judgeFallback:0,judgeNoCandidates:0,judgeCandidatesSubmitted:0,judgeCandidatesFallback:0,judgeCandidatesEvaluated:0,judgeCandidatesAccepted:0,queryProviderSuccess:0,judgeProviderSuccess:0,queryFallbackReasons:[],judgeFallbackReasons:[]};
  let providerCooldownUntil=0;
  const isProviderCoolingDown=()=>Date.now()<providerCooldownUntil;
- const activateProviderCooldown=error=>{
+ const parseResetSeconds=value=>{
+  const text=String(value??'').trim().toLowerCase();
+  if(!text)return 0;
+  if(/^\d+(?:\.\d+)?$/.test(text))return Number(text);
+  const units=[...text.matchAll(/(\d+(?:\.\d+)?)(ms|s|m|h)/g)];
+  return units.reduce((sum,match)=>sum+Number(match[1])*({ms:.001,s:1,m:60,h:3600}[match[2]]),0);
+ };
+ const classifyRateLimit=message=>{
+  const text=String(message??'').toLowerCase();
+  if(/tokens per minute|token per minute|tpm|rate_limit_exceeded.*tokens/.test(text))return'tpm';
+  if(/tokens per day|token per day|tpd|daily token/.test(text))return'tpd';
+  if(/requests per day|request per day|rpd|daily request/.test(text))return'rpd';
+  if(/requests per minute|request per minute|rpm|too many requests/.test(text))return'rpm';
+  return'unknown';
+ };
+ const activateProviderCooldown=(error,resetSeconds=0)=>{
   const message=String(error??'');
   if(!/http_429/.test(message))return;
   const retry=Number(message.match(/retry-after[=: ]+(\d+)/i)?.[1]??0);
-  const seconds=Math.max(60,Math.min(86400,Number.isFinite(retry)?retry:0));
+  const seconds=Math.max(5,Math.min(86400,resetSeconds||retry||60));
+  stats.rateLimitCount=(stats.rateLimitCount??0)+1;
+  stats.rateLimitLastType=classifyRateLimit(message);
+  stats.rateLimitLastCooldownSeconds=seconds;
   providerCooldownUntil=Math.max(providerCooldownUntil,Date.now()+seconds*1000);
  };
  async function ask(messages,{userId='nexus-worker',operation='bridge_ai'}={}){
@@ -73,7 +91,15 @@ export function createBridgeDiscovery({apiKey='',baseUrl='https://api.groq.com/o
     body:JSON.stringify({model,temperature:0.1,max_tokens:512,response_format:{type:'json_object'},messages}),
     signal:controller.signal
    });
-   if(!response.ok){const detail=await response.text();const meta=['retry-after','x-ratelimit-limit-requests','x-ratelimit-remaining-requests','x-ratelimit-limit-tokens','x-ratelimit-remaining-tokens','x-ratelimit-reset-requests','x-ratelimit-reset-tokens'].map(key=>{const value=response.headers?.get?.(key);return value?key+'='+value:null;}).filter(Boolean).join(' ');const error=new Error(provider+'_http_'+response.status+' '+detail.replace(/\\s+/g,' ').slice(0,240)+' '+meta);activateProviderCooldown(error);throw error;}
+   if(!response.ok){
+    const detail=await response.text();
+    const header=key=>response.headers?.get?.(key)??'';
+    const meta=['retry-after','x-ratelimit-limit-requests','x-ratelimit-remaining-requests','x-ratelimit-limit-tokens','x-ratelimit-remaining-tokens','x-ratelimit-reset-requests','x-ratelimit-reset-tokens'].map(key=>{const value=header(key);return value?key+'='+value:null;}).filter(Boolean).join(' ');
+    let bodyType='';try{const parsed=JSON.parse(detail);bodyType=[parsed?.error?.type,parsed?.error?.code,parsed?.error?.message,parsed?.message].filter(Boolean).join(' ');}catch{}
+    const error=new Error(provider+'_http_'+response.status+' '+String(detail+' '+bodyType).replace(/\\s+/g,' ').slice(0,240)+' '+meta);
+    const reset=Math.max(parseResetSeconds(header('x-ratelimit-reset-tokens')),parseResetSeconds(header('x-ratelimit-reset-requests')),parseResetSeconds(header('retry-after')));
+    activateProviderCooldown(error,reset);throw error;
+   }
    upstreamSucceeded=true;
    const payload=await response.json(),content=payload.choices?.[0]?.message?.content;
    if(typeof content!=='string')throw new Error(provider+'_empty_content');
