@@ -16,7 +16,7 @@ negative reports are excluded from demand/supply extraction while remaining atta
 as counter-evidence. It separately counts demand proof,
 feasibility proof, publisher domains, and independent supporting/contradicting
 source families. Explicit publisher-family metadata (publisherFamily, publisherGroup,
-publisherOwner, parentPublisher, sourceFamily, or sourceNetwork) consolidates known
+publisherOwner, parentPublisher, sourceFamily, sourceNetwork, originalPublisher, syndicationSource, sourceOwner, or publisherNetworkId) consolidates known
 related outlets. Exact copies with the same sufficiently long normalized title and body
 are fingerprinted and count as one corroborating item even when hosted on different
 domains. Missing source identity is not promoted to independent corroboration.

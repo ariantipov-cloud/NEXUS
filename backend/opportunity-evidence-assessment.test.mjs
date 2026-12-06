@@ -82,3 +82,16 @@ test('cross-domain mirrors from one publisher family cannot validate an opportun
  assert.notEqual(result.status,'actionable');
  assert.equal(result.validated,false);
 });
+
+
+test('upstream syndication metadata consolidates domains even without matching text',()=>{
+ const rows=[
+  {id:'a',publisherDomain:'wire-a.example',originalPublisher:'origin.example',title:'Demand for industrial cooling grows',paidPilot:true},
+  {id:'b',publisherDomain:'wire-b.example',syndicationSource:'origin.example',title:'Customers sign contracts for cooling systems',paidPilot:true},
+  {id:'c',publisherDomain:'buyer.example',title:'Buyer confirms a paid deployment',paidPilot:true}
+ ];
+ const result=assessOpportunityEvidence({signalIds:rows.map(x=>x.id)},rows);
+ assert.equal(result.sourceDomainCount,3);
+ assert.equal(result.independentSourceCount,2);
+ assert.equal(result.supportingSourceCount,2);
+});
