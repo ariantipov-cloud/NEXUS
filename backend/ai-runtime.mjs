@@ -26,18 +26,18 @@ function schemaPrompt(kind,payload){
 export function createOpenAICompatibleIntelligence({baseUrl='http://127.0.0.1:11434/v1',apiKey='',model,fetchImpl=fetch,timeoutMs=30000}={}){
  if(!model)throw new Error('NEXUS_AI_MODEL is required for compatible AI adapter');
  const endpoint=`${baseUrl.replace(/\/+$/,'')}/chat/completions`;
- async function ask(kind,payload){
-  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeoutMs);
+ async function ask(kind,payload,externalSignal=null){
+  const controller=new AbortController(),abort=()=>controller.abort(externalSignal?.reason);if(externalSignal?.aborted)abort();else externalSignal?.addEventListener('abort',abort,{once:true});const timer=setTimeout(()=>controller.abort(),timeoutMs);
   try{
    const response=await fetchImpl(endpoint,{method:'POST',headers:{'Content-Type':'application/json',...(apiKey?{Authorization:`Bearer ${apiKey}`}:{})},body:JSON.stringify({model,temperature:0.1,response_format:{type:'json_object'},messages:[{role:'system',content:'You are NEXUS, a careful personal opportunity-discovery intelligence engine. Output valid JSON only.'},{role:'user',content:schemaPrompt(kind,payload)}]}),signal:controller.signal});
    if(!response.ok)throw new Error(`AI endpoint HTTP ${response.status}`);
    const data=await response.json(),content=data.choices?.[0]?.message?.content;
    return {data:parseJsonContent(content),usage:data.usage??null,responseId:data.id??null};
-  }finally{clearTimeout(timer);}
+  }finally{clearTimeout(timer);externalSignal?.removeEventListener('abort',abort);}
  }
- return {model,provider:'openai-compatible',async understandQuery(args){const result=await ask('intent',args);return {...result,data:validateIntent(result.data)};},async rerankCandidates({query,intent,profile={},candidates=[]}){
+ return {model,provider:'openai-compatible',async understandQuery(args){const result=await ask('intent',args,args?.signal);return {...result,data:validateIntent(result.data)};},async rerankCandidates({query,intent,profile={},candidates=[]}){
   const compact=candidates.slice(0,40).map((c,i)=>({id:String(c.id??i),title:c.title,body:String(c.body??'').slice(0,1000),url:c.url,provider:c.provider,publishedAt:c.publishedAt,location:c.location,category:c.category}));
-  const result=await ask('ranking',{query,intent,profile,candidates:compact});
+  const result=await ask('ranking',{query,intent,profile,candidates:compact},arguments[0]?.signal);
   return {...result,ranked:validateRanking(result.data,new Set(compact.map(c=>c.id)))};
  }};
 }
@@ -53,13 +53,15 @@ export function createResilientIntelligence({free,local=null,paid=null,mode='fre
   for(const adapter of candidates){
    const isPaid=adapter===paid;let reservation=null,upstreamSucceeded=false;
    try{
+    if(args?.signal?.aborted)throw args.signal.reason??new Error('Search aborted');
     if(isPaid){reservation=await budgetStore.reserve({userId,operation:method,estimatedUnits:estimateUnits(method,args)});if(!reservation)continue;}
+    if(args?.signal?.aborted)throw args.signal.reason??new Error('Search aborted');
     const result=await adapter[method](args);
     if(isPaid)upstreamSucceeded=true;
     if(isPaid)await budgetStore.settle(reservation,{actualUnits:estimateActualUnits(method,args,result)});
     active.set(method,adapter.provider??adapter.model??(isPaid?'paid':'free'));
     return {...result,runtime:{provider:adapter.provider??adapter.model??(isPaid?'paid':'free'),fallback:adapter!==candidates[0]}};
-   }catch(error){lastError=error;onError({provider:adapter.provider??adapter.model??'unknown',method,message:String(error?.message??error)});if(isPaid&&reservation&&!upstreamSucceeded){try{await budgetStore.release(reservation);}catch{}}}
+   }catch(error){if(args?.signal?.aborted){if(isPaid&&reservation&&!upstreamSucceeded){try{await budgetStore.release(reservation);}catch{}}throw error;}lastError=error;onError({provider:adapter.provider??adapter.model??'unknown',method,message:String(error?.message??error)});if(isPaid&&reservation&&!upstreamSucceeded){try{await budgetStore.release(reservation);}catch{}}}
   }
   if(lastError)throw lastError;throw new Error(`No available NEXUS AI adapter for ${method}`);
  }
