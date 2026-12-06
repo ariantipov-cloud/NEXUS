@@ -66,3 +66,11 @@ test('expired and invalidated opportunities are demoted regardless of stale raw 
  assert.ok(expired.rankScore<fresh.rankScore);
  assert.ok(invalidated.rankScore<expired.rankScore);
 });
+
+test('profile relevance provides a small bounded ranking lift without replacing evidence quality',()=>{
+ const relevant=rankOpportunity({...base,signalIds:['a'],status:'emerging'},{signals:[{...signals[0],id:'a',profileRelevance:.9}],now:Date.parse('2026-12-06')});
+ const neutral=rankOpportunity({...base,signalIds:['a'],status:'emerging'},{signals:[{...signals[0],id:'a',profileRelevance:0}],now:Date.parse('2026-12-06')});
+ assert.ok(relevant.rankScore>neutral.rankScore);
+ assert.equal(relevant.rankBreakdown.components.profileRelevance,.9);
+ assert.equal(relevant.rankBreakdown.popularityMetricsUsed,false);
+});
