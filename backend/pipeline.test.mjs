@@ -77,3 +77,5 @@ test('saved active intentions from authenticated profile context participate in 
  assert.equal(out.results[0].personalMatch.matchedIntentions.length,1);
  assert.match(out.results[0].personalMatch.explanations.join(' '),/Find a bicycle repair course/);
 });
+
+test('pipeline does not start AI or retrieval after request cancellation',async()=>{let aiCalls=0,providerCalls=0;const controller=new AbortController();controller.abort(new Error('client disconnected'));const intelligence={understandQuery:async()=>{aiCalls++;return{data:{}};},rerankCandidates:async()=>({ranked:[]})};const providers=[{name:'web',search:async()=>{providerCalls++;return[];}}];await assert.rejects(runNexusSearch({query:'global technology',intelligence,providers,signal:controller.signal}),/client disconnected/);assert.equal(aiCalls,0);assert.equal(providerCalls,0);});
