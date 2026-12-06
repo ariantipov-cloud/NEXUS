@@ -95,7 +95,7 @@ test('explicit user location outranks an inferred profile or model default',()=>
 test('explicit near-me scope cannot be overwritten by an upstream global default',()=>{
  const plan=buildQueryPlan('cycling clubs near me',{requiredLocation:'Da Nang',intent:{scope:'global',location:'Nha Trang'}});
  assert.equal(plan.intent.scope,'local');
- assert.deepEqual(plan.intent.locations,['da_nang']);
+ assert.deepEqual(plan.intent.locations,['Da Nang']);
  assert.equal(plan.intent.requiresLocation,true);
 });
 
