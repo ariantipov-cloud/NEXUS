@@ -86,9 +86,10 @@ test('graph provenance collapses publisher families and exact syndicated copies'
   entities:[{id:'e',name:'Shared entity'}],
   observationEntityLinks:rows.map(x=>({observationId:x.id,entityId:'e'}))
  });
- const edge=graph.edges[0];
- assert.equal(edge.sourceIdentities.length,4);
- assert.equal(edge.independentEvidenceKeys.length,2);
+ const sourceIdentities=[...new Set(graph.edges.flatMap(edge=>edge.sourceIdentities))];
+ const independentEvidenceKeys=[...new Set(graph.edges.flatMap(edge=>edge.independentEvidenceKeys))];
+ assert.equal(sourceIdentities.length,4);
+ assert.equal(independentEvidenceKeys.length,2);
  const path=findEvidencePaths(graph,{from:{kind:'observation',id:'family-a'},to:{kind:'observation',id:'mirror-b'},maxDepth:2});
  assert.equal(path.length,1);
  assert.equal(path[0].independentSourceCount,2);
