@@ -147,7 +147,7 @@ export async function searchProviders({plan,providers,limitPerVariant=8,timeoutM
     const results=received.filter(row=>row&&typeof row==='object'&&!Array.isArray(row)&&safeHttpUrl(row.url??row.canonicalUrl)&&(String(row.title??'').trim()||String(row.body??row.description??'').trim()));
     return {provider:provider.name,query:variant.query,results,rejectedCount:received.length-results.length};
    }catch(error){return {provider:provider.name,query:variant.query,results:[],rejectedCount:0,error:{name:error.name,message:error.message,status:error.status??null}};}
-   finally{if(timer)clearTimeout(timer);}
+   finally{if(timer)clearTimeout(timer);signal?.removeEventListener('abort',abortExternal);}
   })());}
  }
  const batches=await Promise.all(tasks);
