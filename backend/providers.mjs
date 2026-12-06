@@ -82,12 +82,12 @@ export function createHackerNewsProvider({fetchImpl=fetch,timeoutMs=9000}={}){
  */
 export function createOsmProvider({fetchImpl=fetch,timeoutMs=15000,radiusMeters=5000,maxElements=60,cacheTtlMs=15*60*1000,minIntervalMs=1000,nominatimUrl='https://nominatim.openstreetmap.org/search',overpassUrl='https://overpass-api.de/api/interpreter',userAgent='NEXUS/0.1'}={}){
  const cache=new Map(); let lastRequestAt=0;
- const pause=async()=>{const wait=Math.max(0,minIntervalMs-(Date.now()-lastRequestAt));if(wait)await new Promise(r=>setTimeout(r,wait));lastRequestAt=Date.now();};
+ const pause=async(signal=null)=>{const wait=Math.max(0,minIntervalMs-(Date.now()-lastRequestAt));if(signal?.aborted)throw signal.reason??new ProviderError('osm','request_aborted');if(wait)await new Promise((resolve,reject)=>{const timer=setTimeout(done,wait);function cleanup(){clearTimeout(timer);signal?.removeEventListener('abort',abort);}function done(){cleanup();lastRequestAt=Date.now();resolve();}function abort(){cleanup();reject(signal.reason??new ProviderError('osm','request_aborted'));}signal?.addEventListener('abort',abort,{once:true});});else lastRequestAt=Date.now();};
  const getJson=async(url,init={},signal=null)=>requestJson(fetchImpl,url,{...init,headers:{'User-Agent':userAgent,Accept:'application/json',...(init.headers??{})}},'osm',timeoutMs,signal);
  const geocode=async(location,signal=null)=>{
   const key='geo:'+location.toLowerCase();
   const cached=cache.get(key);if(cached&&cached.expires>Date.now())return cached.value;
-  if(signal?.aborted)throw new ProviderError('osm','request_aborted');await pause();const url=new URL(nominatimUrl);url.searchParams.set('q',location);url.searchParams.set('format','jsonv2');url.searchParams.set('limit','1');
+  if(signal?.aborted)throw new ProviderError('osm','request_aborted');await pause(signal);const url=new URL(nominatimUrl);url.searchParams.set('q',location);url.searchParams.set('format','jsonv2');url.searchParams.set('limit','1');
   const rows=await getJson(url.toString(),{},signal);const row=rows?.[0];
   if(!row||!Number.isFinite(Number(row.lat))||!Number.isFinite(Number(row.lon)))return null;
   const value={lat:Number(row.lat),lon:Number(row.lon),label:clean(row.display_name??location).split(',').slice(0,3).join(', ')};
@@ -103,7 +103,7 @@ export function createOsmProvider({fetchImpl=fetch,timeoutMs=15000,radiusMeters=
   const q=`[out:json][timeout:15];(nwr(around:${radius},${center.lat},${center.lon})[tourism];nwr(around:${radius},${center.lat},${center.lon})[leisure];nwr(around:${radius},${center.lat},${center.lon})[amenity];nwr(around:${radius},${center.lat},${center.lon})[natural];nwr(around:${radius},${center.lat},${center.lon})[route]; );out center ${count};`;
   const key='pois:'+place.toLowerCase()+':'+radius;let rows=cache.get(key);
   if(rows&&rows.expires>Date.now())return rows.value.slice(0,limit);
-  await pause();const data=await getJson(overpassUrl,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({data:q}).toString()},signal);
+  await pause(signal);const data=await getJson(overpassUrl,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({data:q}).toString()},signal);
   const results=(data.elements??[]).map(el=>{
    const tags=el.tags??{},name=clean(tags.name??tags.brand??tags.operator??'');
    if(!name)return null;
@@ -142,7 +142,8 @@ export async function searchProviders({plan,providers,limitPerVariant=8,timeoutM
     const freshness=dateFilter==='48h'?'pd':dateFilter==='7d'?'pw':dateFilter==='30d'?'pm':null;
     const providerOptions={signal:controller.signal,limit:limitPerVariant,topic:plan.intent?.category==='news'?'news':'general',days,freshness,category:plan.intent?.category??'general',locations:plan.intent?.locations??[],language:plan.language??'und',sourceScope:plan.intent?.sourceScope??'all'};
     const timeout=new Promise((_,rej)=>{timer=setTimeout(()=>{controller.abort(new Error('Provider orchestration timed out'));rej(new ProviderError(provider.name,'orchestrator_timeout'));},timeoutMs);});
-    if(signal?.aborted)throw new ProviderError(provider.name,'request_aborted');const received=await Promise.race([provider.search(variant.query,providerOptions),timeout]);
+    const cancelled=new Promise((_,rej)=>{if(signal?.aborted){controller.abort(signal.reason);rej(signal.reason??new ProviderError(provider.name,'request_aborted'));return;}const onAbort=()=>{controller.abort(signal.reason);rej(signal.reason??new ProviderError(provider.name,'request_aborted'));};signal?.addEventListener('abort',onAbort,{once:true});controller.signal.addEventListener('abort',()=>signal?.removeEventListener('abort',onAbort),{once:true});});
+    const received=await Promise.race([provider.search(variant.query,providerOptions),timeout,cancelled]);
     if(!Array.isArray(received))throw new ProviderError(provider.name,'invalid_provider_response');
     const results=received.filter(row=>row&&typeof row==='object'&&!Array.isArray(row)&&safeHttpUrl(row.url??row.canonicalUrl)&&(String(row.title??'').trim()||String(row.body??row.description??'').trim()));
     return {provider:provider.name,query:variant.query,results,rejectedCount:received.length-results.length};
