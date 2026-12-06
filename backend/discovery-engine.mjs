@@ -24,7 +24,7 @@ const idOf=(c,i)=>text(c.id)||canonical(c.canonicalUrl??c.url)||(sourceOf(c)+':'
 function profileSignals(profile={},intentions=[]){
  const active=[...(Array.isArray(profile.activeIntentions)?profile.activeIntentions:[]),...(Array.isArray(profile.intentions)?profile.intentions:[]),...(Array.isArray(intentions)?intentions:[])].filter(x=>typeof x==='string'||!x?.status||x.status==='active');
  const interests=Array.isArray(profile.interests)?profile.interests:[],exclusions=Array.isArray(profile.exclusions)?profile.exclusions:[];
- return {interests:interests.map(x=>typeof x==='string'?x:x?.name??x?.title??'').filter(Boolean),exclusions:exclusions.map(x=>typeof x==='string'?x:x?.name??x?.title??'').filter(Boolean),active};
+ return {interests:interests.map(x=>typeof x==='string'?x:x?.name??x?.title??'').filter(Boolean),exclusions:exclusions.map(x=>typeof x==='string'?x:x?.name??x?.title??'').filter(Boolean),active,location:profile.location??null};
 }
 function overlapGroup(candidate,interest){
  const content=[candidate.title,candidate.body,candidate.summary,candidate.description,candidate.category,candidate.tags].flat().filter(Boolean).join(' ');
@@ -139,4 +139,5 @@ export function createDiscoveryEngine({enrichers=[],scorers=[],clusterThreshold=
   return {items:items.slice(0,Number.isFinite(Number(limit))?Math.max(1,Math.min(100,Math.floor(Number(limit)))):20),diagnostics:{inputCount:inputRows.length,invalidCandidateCount,afterEnrichment:enriched.length,afterDeduplication:dedup.items.length,duplicateCount:dedup.duplicateCount,clusters:clusters.length,discoveries:items.length,emergingTrends:items.filter(x=>x.temporal.eligibleForEmergingTrend).length,adapterErrors,elapsedMs:Date.now()-started,engineVersion:'1.0.0'}};
  }};
 }
-export {personalMatch as matchDiscoveryCandidate,deduplicate as deduplicateCandidates,makeClusters as clusterRelatedCandidates};
+export function matchDiscoveryCandidate(candidate,profile={},intentions=[]){return personalMatch(candidate,profileSignals(profile,intentions));}
+export {deduplicate as deduplicateCandidates,makeClusters as clusterRelatedCandidates};
