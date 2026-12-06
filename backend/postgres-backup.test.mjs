@@ -4,7 +4,7 @@ import {EventEmitter} from 'node:events';
 import {mkdtemp,rm,writeFile,readFile,stat} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {createPostgresBackup} from './postgres-backup.mjs';
+import {createPostgresBackup,runDailyPostgresBackup} from './postgres-backup.mjs';
 
 function fakeSpawn({dump=Buffer.from('PGDMP-test-archive'),dumpExit=0,restoreExit=0}={}){
  const calls=[];
@@ -80,4 +80,34 @@ test('PostgreSQL backup does not upload when archive validation fails',async()=>
   }),/pg_restore_failed_1/);
   assert.equal(uploads,0);
  }finally{await rm(root,{recursive:true,force:true});}
+});
+
+
+test('daily backup uploads once to R2 and skips when today's object already exists',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'nexus-daily-backup-test-'));
+ const {spawn}=fakeSpawn();
+ let exists=false,uploaded=0,locked=false,unlocked=false;
+ const client={query:async(sql)=>{if(sql.includes('pg_try_advisory_lock'))return{rows:[{locked:true}]};if(sql.includes('pg_advisory_unlock')){unlocked=true;return{rows:[]};}return{rows:[]};}};
+ const env={DATABASE_URL:'postgres://user:pass@localhost/db',R2_ACCOUNT_ID:'account',R2_ACCESS_KEY_ID:'access',R2_SECRET_ACCESS_KEY:'secret',R2_BUCKET_NAME:'nexus-backups',R2_ENDPOINT:'https://account.r2.cloudflarestorage.com'};
+ const storageFactory=()=>({hasObject:async()=>exists,putObject:async()=>{uploaded++;exists=true;return{};},destroy:()=>{}});
+ const toolchain={available:true,pgDump:true,pgRestore:true};
+ try{
+  const first=await runDailyPostgresBackup({client,env,now:new Date('2026-12-07T00:00:00Z'),spawn,workingDirectory:root,toolchain,storageFactory});
+  assert.equal(first.status,'uploaded');
+  assert.equal(first.key,'postgres/daily/nexus-2026-12-07.dump');
+  assert.ok(first.bytes>0);
+  assert.equal(uploaded,1);
+  assert.equal(unlocked,true);
+  unlocked=false;
+  const second=await runDailyPostgresBackup({client,env,now:new Date('2026-12-07T00:30:00Z'),spawn,workingDirectory:root,toolchain,storageFactory});
+  assert.equal(second.status,'already_backed_up');
+  assert.equal(uploaded,1);
+  assert.equal(unlocked,true);
+ }finally{await rm(root,{recursive:true,force:true});}
+});
+
+test('daily backup refuses to run when the pg toolchain is unavailable',async()=>{
+ const client={query:async()=>({rows:[{locked:true}]})};
+ const result=await runDailyPostgresBackup({client,env:{DATABASE_URL:'postgres://localhost/db',R2_ACCOUNT_ID:'a',R2_ACCESS_KEY_ID:'b',R2_SECRET_ACCESS_KEY:'c',R2_BUCKET_NAME:'d',R2_ENDPOINT:'https://example.test'},toolchain:{available:false,pgDump:false,pgRestore:false}});
+ assert.equal(result.status,'toolchain_unavailable');
 });
