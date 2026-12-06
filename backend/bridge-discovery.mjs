@@ -46,7 +46,7 @@ export function createBridgeDiscovery({apiKey='',baseUrl='https://api.groq.com/o
   return units.reduce((sum,match)=>sum+Number(match[1])*({ms:.001,s:1,m:60,h:3600}[match[2]]),0);
  };
  const classifyRateLimit=message=>{
-  const text=String(message??'').toLowerCase();
+  const text=String(message??'').toLowerCase().replace(/[_-]+/g,' ');
   if(/tokens per minute|token per minute|tpm|rate_limit_exceeded.*tokens/.test(text))return'tpm';
   if(/tokens per day|token per day|tpd|daily token/.test(text))return'tpd';
   if(/requests per day|request per day|rpd|daily request/.test(text))return'rpd';
