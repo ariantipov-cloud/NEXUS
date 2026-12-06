@@ -1,5 +1,5 @@
 import pg from 'pg';
-import {loadMigrations,planMigrations,assertBackupConfirmed,applyMigrations} from './migrate.mjs';
+import {loadMigrations,planMigrations,assertBackupConfirmed,assertMigrationExecutionEnabled,applyMigrations} from './migrate.mjs';
 import {createBridgeDiscovery} from './bridge-discovery.mjs';
 import {normalizedTokens} from './text-normalization.mjs';
 import {interestCoverage,interestBridgeEvidence} from './interest-semantics.mjs';
@@ -196,7 +196,7 @@ async function run(){
   runId=started.rows[0].id;
   if(!ENABLED){await client.query("UPDATE nexus_worker_runs SET status='disabled',finished_at=NOW(),details=$2 WHERE id=$1",[runId,JSON.stringify({reason:'NEXUS_WORKER_ENABLED is not true'})]);console.log('NEXUS_WORKER disabled by configuration');return;}
   if(process.env.NEXUS_APPLY_MIGRATIONS==='true'){
-   if(process.env.NEXUS_BACKUP_CONFIRMED!=='true')throw new Error('migration_blocked_backup_confirmation_required');
+   assertMigrationExecutionEnabled({applyFlag:process.env.NEXUS_APPLY_MIGRATIONS,backupFlag:process.env.NEXUS_BACKUP_CONFIRMED});
    const migrations=await loadMigrations();
    const migrationPlan=await planMigrations(client,migrations);
    assertBackupConfirmed(migrationPlan,true);
