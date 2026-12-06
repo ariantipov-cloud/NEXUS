@@ -92,7 +92,7 @@ export function assessOpportunityEvidence(candidate,signals=[]){
  const independentKeys=buildIndependentKeys(items);
  const independentById=new Map(items.map((item,index)=>[item.id,independentKeys[index]]));
  const independentCount=unique(independentKeys).length;
- const supportingSources=unique(supporting.map(x=>independentById.get(x.id)).filter(Boolean)),contradictingSources=unique(contradicting.map(x=>independentById.get(x.id)).filter(Boolean));
+ const supportingSources=unique(supporting.map(x=>independentById.get(x.id)??x.sourceFamily??x.source).filter(Boolean)),contradictingSources=unique(contradicting.map(x=>independentById.get(x.id)??x.sourceFamily??x.source).filter(Boolean));
  const domainSupportingSources=unique(supporting.map(x=>x.source).filter(x=>x&&x!=='unknown')),domainContradictingSources=unique(contradicting.map(x=>x.source).filter(x=>x&&x!=='unknown'));
  const mean=items.length?items.reduce((n,x)=>n+x.strength,0)/items.length:0;
  const supportScore=supporting.length?clamp(supporting.reduce((n,x)=>n+x.strength,0)/supporting.length*Math.min(1,supportingSources.length/2)):0;
