@@ -133,3 +133,9 @@ test('language detection recognizes major writing systems without defaulting unk
  assert.equal(buildQueryPlan('emerging battery recycling markets').language,'en');
  assert.equal(buildQueryPlan('12345 !!!').language,'und');
 });
+
+test('language detection distinguishes Chinese, Thai and Hebrew scripts',()=>{
+ assert.equal(buildQueryPlan('中国电池回收市场').language,'zh');
+ assert.equal(buildQueryPlan('เทคโนโลยีพลังงานสะอาด').language,'th');
+ assert.equal(buildQueryPlan('טכנולוגיות אגירת אנרגיה').language,'he');
+});
