@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {loadMigrations,planMigrations,preflightMigrationDependencies} from './migrate.mjs';
+import {loadMigrations,planMigrations,preflightMigrationDependencies,assertBackupConfirmed} from './migrate.mjs';
 
 test('migration loader sorts numbered SQL files and computes stable SHA-256 checksums',async()=>{
  const migrations=await loadMigrations();
@@ -27,4 +27,12 @@ test('migration plan refuses changed checksums for previously applied migrations
  const migrations=[{name:'001_first.sql',checksum:'a'.repeat(64)}];
  const client={async query(sql){if(sql.includes('to_regclass'))return{rows:[{users:'users',interests:'interests',table_name:'nexus_schema_migrations'}]};if(sql.includes('SELECT name,checksum'))return{rows:[{name:'001_first.sql',checksum:'c'.repeat(64)}]};throw new Error('Unexpected write');}};
  await assert.rejects(()=>planMigrations(client,migrations),/checksum mismatch/);
+});
+
+
+test('migration runner refuses schema changes until a restorable backup is confirmed',()=>{
+ const plan=[{name:'001_nexus_discovery_core.sql',status:'pending'},{name:'003_rate_limits.sql',status:'pending'}];
+ assert.throws(()=>assertBackupConfirmed(plan,false),/verify a restorable database backup first/);
+ assert.equal(assertBackupConfirmed(plan,true),true);
+ assert.equal(assertBackupConfirmed([{name:'003_rate_limits.sql',status:'applied'}],false),true);
 });
