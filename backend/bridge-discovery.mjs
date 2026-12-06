@@ -12,12 +12,26 @@ export function hasSemanticConflict(topic,text){
  const t=String(topic??''),s=String(text??'');
  return SEMANTIC_OPPOSITES.some(({a,b})=>(a.test(t)&&b.test(s)&&!a.test(s))||(b.test(t)&&a.test(s)&&!b.test(s)));
 }
-function lexicalFallback(a,b,candidates){
+
+const LOCAL_PHYSICAL_OFFER=/(?:\\b(?:tour|excursion|hotel|hostel|restaurant|cafe|bar|ticket|venue|resort|spa|taxi|transfer|rental|booking|guided|sightseeing)\\b|экскурс|тур\\b|отел|хостел|ресторан|кафе|билет|площадк|мероприят|концерт|аренд|прокат|трансфер|гид\\b|достопримечатель)/iu;
+const locationTokens=value=>String(value??'').split(',')[0].normalize('NFKC').toLocaleLowerCase().match(/[\\p{L}\\p{N}]{2,}/gu)??[];
+/** Reject a physical local offer unless its evidence explicitly names the user's permitted coarse city. */
+export function isLocalOfferLocationMismatch(location,candidate={}){
+ if(!location)return false;
+ const text=[candidate.title,candidate.snippet,candidate.body,candidate.description].filter(Boolean).join(' ').normalize('NFKC');
+ if(!LOCAL_PHYSICAL_OFFER.test(text))return false;
+ const city=locationTokens(location);
+ if(!city.length)return false;
+ const haystack=text.toLocaleLowerCase();
+ return !city.every(token=>haystack.includes(token));
+}
+
+function lexicalFallback(a,b,candidates,location=null){
  return candidates.map(candidate=>{
   const text=[candidate.title,candidate.snippet,candidate.body].filter(Boolean).join(' ');
   const left=interestCoverage(a,text),right=interestCoverage(b,text),bridge=interestBridgeEvidence(a,b,[candidate.title,candidate.snippet,candidate.body].filter(Boolean));
   return {...candidate,leftCoverage:left.coverage,rightCoverage:right.coverage,bridgeScore:clamp((left.coverage+right.coverage)/2),_bridgeMatched:{left:left.matchedTerms,right:right.matchedTerms},_bridgeEvidence:bridge};
- }).filter(row=>row.leftCoverage>=1&&row.rightCoverage>=1&&row._bridgeEvidence.matched&&!hasSemanticConflict(a,[row.title,row.snippet,row.body].filter(Boolean).join(' '))&&!hasSemanticConflict(b,[row.title,row.snippet,row.body].filter(Boolean).join(' ')))
+ }).filter(row=>row.leftCoverage>=1&&row.rightCoverage>=1&&row._bridgeEvidence.matched&&!hasSemanticConflict(a,[row.title,row.snippet,row.body].filter(Boolean).join(' '))&&!hasSemanticConflict(b,[row.title,row.snippet,row.body].filter(Boolean).join(' '))&&!isLocalOfferLocationMismatch(location,row))
   .map(({_bridgeMatched,_bridgeEvidence,...row})=>({...row,bridgeMode:'lexical_fallback',bridgeReason:'Both interests are evidenced in the same source statement: '+_bridgeMatched.left.join(', ')+' / '+_bridgeMatched.right.join(', ')}));
 }
 export function createBridgeDiscovery({apiKey='',baseUrl='https://api.groq.com/openai/v1',model='openai/gpt-oss-20b',provider='groq',maxCallsPerRun=4,fetchImpl=fetch,timeoutMs=25000,budgetStore=null,estimatedCallUnits=5000,inputMicroUsdPer1kTokens=2000,outputMicroUsdPer1kTokens=6000}={}){
@@ -121,7 +135,7 @@ export function createBridgeDiscovery({apiKey='',baseUrl='https://api.groq.com/o
    }
    const fallback=()=>{
     const inputCount=groups.reduce((count,group)=>count+(group.candidates??[]).length,0);
-    const rows=groups.flatMap(group=>lexicalFallback(group.interestA,group.interestB,group.candidates??[]).map(candidate=>({...candidate,pairId:String(group.id)})));
+    const rows=groups.flatMap(group=>lexicalFallback(group.interestA,group.interestB,group.candidates??[],group.location??null).map(candidate=>({...candidate,pairId:String(group.id)})));
     stats.judgeCandidatesFallback+=inputCount;stats.judgeCandidatesEvaluated+=inputCount;stats.judgeCandidatesAccepted+=rows.length;
     return rows;
    };
@@ -137,7 +151,7 @@ export function createBridgeDiscovery({apiKey='',baseUrl='https://api.groq.com/o
     ],{userId,operation:'bridge_judge'});
     const allowed=new Set(candidates.map(item=>item.id)),rows=Array.isArray(data.results)?data.results:[];
     stats.judgeProviderSuccess++;if(provider==='groq')stats.judgeGroqSuccess++;
-    const accepted=rows.filter(row=>{if(!allowed.has(String(row.id))||row.relevant!==true||clamp(row.score)<0.72||clean(row.reason).length<10)return false;const item=candidates[Number(row.id)],text=[item.candidate.title,item.candidate.snippet,item.candidate.body].filter(Boolean).join(' ');return !hasSemanticConflict(item.interestA,text)&&!hasSemanticConflict(item.interestB,text);})
+    const accepted=rows.filter(row=>{if(!allowed.has(String(row.id))||row.relevant!==true||clamp(row.score)<0.72||clean(row.reason).length<10)return false;const item=candidates[Number(row.id)],text=[item.candidate.title,item.candidate.snippet,item.candidate.body].filter(Boolean).join(' ');return !hasSemanticConflict(item.interestA,text)&&!hasSemanticConflict(item.interestB,text)&&!isLocalOfferLocationMismatch(item.location,item.candidate);})
      .map(row=>{const item=candidates[Number(row.id)];return{...item.candidate,pairId:item.pairId,bridge:item.bridge,bridgeScore:clamp(row.score),bridgeMode:provider,bridgeReason:clean(row.reason).slice(0,400)};});
     stats.judgeCandidatesEvaluated+=candidates.length;stats.judgeCandidatesAccepted+=accepted.length;
     return accepted;
