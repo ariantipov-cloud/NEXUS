@@ -31,6 +31,12 @@ test('Telegram-only query never calls web providers',async()=>{
  const providers=[{name:'brave',search:async()=>{webCalls++;return[];}},{name:'telegram',search:async()=>{tgCalls++;return[];}}];
  await searchProviders({plan,providers}); assert.equal(webCalls,0); assert.equal(tgCalls,plan.execution.length);
 });
+test('web-only query never calls Telegram providers',async()=>{
+ let webCalls=0,tgCalls=0;const plan=buildQueryPlan('сайты о велоклубах в Нячанге',{intent:{sourceScope:'web'}});
+ await searchProviders({plan,providers:[{name:'brave',search:async()=>{webCalls++;return[];}},{name:'telegram',search:async()=>{tgCalls++;return[];}}]});
+ assert.equal(webCalls,plan.execution.length);assert.equal(tgCalls,0);
+});
+
 test('provider failure is isolated and reported',async()=>{
  const plan=buildQueryPlan('family pottery workshop');
  const out=await searchProviders({plan,providers:[{name:'broken',search:async()=>{throw Error('down');}},{name:'ok',search:async()=>[{title:'x',url:'https://x.test'}]}]});
