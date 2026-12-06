@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {extractOpportunitySignals} from './opportunity-gap-detector.mjs';
-import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,saveCoreObservation,ensureSchema,extractAndPersistKnowledge,buildProfileInterestRows,resolveProfileLocation,buildOpportunitySignalBatch,loadOpportunityContext,persistOpportunityObservations,loadOpportunityKnowledgeGraph,loadOpportunityKnowledgeSignals} from './railway-worker.mjs';
+import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,saveCoreObservation,ensureSchema,extractAndPersistKnowledge,buildProfileInterestRows,resolveProfileLocation,buildOpportunitySignalBatch,loadOpportunityContext,persistOpportunityObservations,loadOpportunityKnowledgeGraph,loadOpportunityKnowledgeSignals,mergeOpportunitySignalHistory} from './railway-worker.mjs';
 
 test('overlap requires evidence from the actual interest terms',()=>{
  assert.equal(overlap('photography','Photography workshop for beginners').coverage,1);
@@ -373,4 +373,13 @@ test('worker reloads tenant-scoped historical knowledge observations as engine s
 test('historical knowledge signal loader degrades without a tenant observation repository',async()=>{
  assert.deepEqual(await loadOpportunityKnowledgeSignals(null,'tenant-42'),[]);
  assert.deepEqual(await loadOpportunityKnowledgeSignals({},'tenant-42'),[]);
+});
+
+
+test('opportunity engine signal history merges old observations and deduplicates current IDs',()=>{
+ const current=[{id:'same',title:'Current version'},{id:'fresh',title:'Fresh'}];
+ const historical=[{id:'same',title:'Historical duplicate'},{id:'older-a',title:'Older A'},{id:'older-b',title:'Older B'}];
+ const merged=mergeOpportunitySignalHistory(current,historical);
+ assert.deepEqual(merged.map(x=>x.id),['same','fresh','older-a','older-b']);
+ assert.equal(merged[0].title,'Current version','current batch wins duplicate IDs');
 });
