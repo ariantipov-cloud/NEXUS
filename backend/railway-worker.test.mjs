@@ -75,6 +75,30 @@ test('core observation ingest stores normalized evidence without guessing fixed 
  assert.equal(captured.params[5],'2026-12-05T12:00:00.000Z');
 });
 
+test('core observation persists bounded structured evidence needed by later discovery cycles',async()=>{
+ let captured=null;
+ const client={query:async(sql,params)=>{captured={sql,params};return{rows:[{id:'structured-observation'}]};}};
+ await saveCoreObservation(client,{
+  url:'https://evidence.test/story',title:'Paid pilot confirms demand',provider:'research',
+  domains:['tourism','software'],demandSignals:['unmet_need'],supplySignals:['technology'],
+  evidencePolarity:'contradicting',publisherFamily:'media-group',
+  paidPilot:true,customerInterview:{participants:9,repeatedProblem:true,problemStatement:'Repeated buyer issue'},
+  workingPrototype:{name:'Support API',status:'deployed',verified:true},
+  temporal:{weakSignalScore:.8,trendStrength:.7},
+  privateUserNote:'must never persist arbitrary fields'
+ });
+ const metadata=JSON.parse(captured.params[6]);
+ assert.deepEqual(metadata.domains,['tourism','software']);
+ assert.deepEqual(metadata.demandSignals,['unmet_need']);
+ assert.deepEqual(metadata.supplySignals,['technology']);
+ assert.equal(metadata.evidencePolarity,'contradicting');
+ assert.equal(metadata.publisherFamily,'media-group');
+ assert.equal(metadata.customerInterview.participants,9);
+ assert.equal(metadata.workingPrototype.status,'deployed');
+ assert.equal(metadata.temporal.weakSignalScore,.8);
+ assert.equal(metadata.privateUserNote,undefined);
+});
+
 test('bridge expansion remains domain-neutral and does not inject a topic template',()=>{
  assert.equal(buildBridgeExpansionQuery('Велосипеды','Горы Нячанг'),'Велосипеды Горы Нячанг');
  assert.equal(buildBridgeExpansionQuery('Квантовые батареи','Музыкальные фестивали'),'Квантовые батареи Музыкальные фестивали');
