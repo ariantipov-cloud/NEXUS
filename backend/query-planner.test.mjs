@@ -28,3 +28,14 @@ test('ranking deduplicates equivalent URLs across host aliases and tracking para
  ]);
  assert.equal(rows.length,1);
 });
+
+test('tomorrow event searches retain future events instead of applying a past freshness filter',()=>{
+ const now=Date.parse('2026-12-06T12:00:00Z'),plan=buildQueryPlan('cycling events tomorrow');
+ assert.equal(plan.intent.dateFilter,'future_48h');
+ const future=evaluateCandidateConstraints(plan,{title:'Cycling events',body:'Group ride',eventAt:'2026-12-07T09:00:00Z'},now);
+ const past=evaluateCandidateConstraints(plan,{title:'Cycling events',body:'Group ride',eventAt:'2026-12-05T09:00:00Z'},now);
+ const missing=evaluateCandidateConstraints(plan,{title:'Cycling events',body:'Group ride'},now);
+ assert.equal(future.accepted,true);assert.equal(future.date,'pass');
+ assert.equal(past.accepted,false);assert.equal(past.date,'reject');
+ assert.equal(missing.accepted,false);assert.equal(missing.date,'unknown');
+});
