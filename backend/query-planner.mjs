@@ -73,9 +73,11 @@ export function buildQueryPlan(raw,{maxVariants=3,semanticVariants=[],intent:ups
  if(!original)return {original,language:'und',anchors:[],variants:[],execution:[],intent:detectIntent('')};
  const language=detectLanguage(original);
  const inferred=detectIntent(original);
- const suppliedLocations=requiredLocation ? [requiredLocation] :
-   (upstreamIntent?.location ? [upstreamIntent.location] :
-    (Array.isArray(upstreamIntent?.locations) ? upstreamIntent.locations : []));
+ // An explicit place in the user's query outranks any inferred profile/default location.
+ const suppliedLocations=inferred.locations.length?inferred.locations:
+   (requiredLocation ? [requiredLocation] :
+    (upstreamIntent?.location ? [upstreamIntent.location] :
+     (Array.isArray(upstreamIntent?.locations) ? upstreamIntent.locations : [])));
  const normalizedLocations=suppliedLocations.map(value=>{
   const rawValue=String(value).trim();
   const alias=LOCATION_ALIASES.find(x=>x.key===rawValue || x.re.test(rawValue));
