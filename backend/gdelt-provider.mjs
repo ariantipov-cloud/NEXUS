@@ -26,9 +26,9 @@ export function createGdeltProvider({fetchImpl=fetch,timeoutMs=10000,minInterval
    const controller=new AbortController(),abort=()=>controller.abort(signal?.reason);
    if(signal?.aborted)abort();else signal?.addEventListener('abort',abort,{once:true});
    const timer=setTimeout(()=>controller.abort(new Error('GDELT request timed out')),timeoutMs);
+   lastRequestAt=clock();
    try{
     const r=await fetchImpl(url,{headers:{accept:'application/json'},redirect:'error',signal:controller.signal});
-    lastRequestAt=clock();
     if(r.status===429)throw new ProviderError('gdelt','rate_limited',429);
     if(!r.ok)throw new ProviderError('gdelt','HTTP '+r.status,r.status);
     const type=r.headers?.get?.('content-type')??'';
