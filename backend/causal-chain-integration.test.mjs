@@ -27,3 +27,9 @@ test('causal event chain requires independent publishers and a supported mechani
  const candidates=generateOpportunityCandidates({signals:samePublisher});
  assert.equal(candidates.some(item=>item.hasCausalChain),false);
 });
+
+test('causal chain rejects distinct domains from the same publisher family',()=>{
+ const syndicated=base.map((row,index)=>({...row,publisherDomain:['wire-a.example','wire-b.example','wire-c.example'][index],publisherFamily:'global-wire-network'}));
+ const candidates=generateOpportunityCandidates({signals:syndicated});
+ assert.equal(candidates.some(item=>item.hasCausalChain),false);
+});
