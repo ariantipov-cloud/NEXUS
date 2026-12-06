@@ -23,7 +23,7 @@ test('formulates buyer, problem, solution, timing, commercial evidence and valid
 });
 test('does not invent a buyer, pricing or a solution when the signals do not support them',()=>{
  const thesis=formulateOpportunityThesis({signalIds:['x'],domains:['aviation']},[{id:'x',provider:'feed',title:'Airport terminal renovation begins'}],{now});
- assert.match(thesis.buyer.value,/авиации/);
+ assert.match(thesis.buyer.value,/aviation/);
  assert.equal(thesis.buyer.basis,'domain_level_inference');
  assert.equal(thesis.solution.value,null);
  assert.equal(thesis.commercialModel.revenueModel.basis,'commercial_hypothesis_not_observed');
@@ -55,7 +55,7 @@ test('early Russian opportunity hypotheses avoid synthetic English capability bo
  assert.match(thesis.oneLine,/Гипотеза на стыке/);
  assert.doesNotMatch(thesis.oneLine,/Combine available capabilities|Evidence indicates demand signals/);
  assert.match(thesis.oneLine,/Нужны подтверждения/);
- assert.match(thesis.buyer.value,/Организации в сфере/);
+ assert.match(thesis.buyer.value,/Организации в смежных отраслях/);
  assert.match(thesis.problem.value,/Наблюдаются признаки спроса/);
  assert.match(thesis.solution.value,/Доступные возможности/);
  assert.doesNotMatch([thesis.buyer.value,thesis.problem.value,thesis.solution.value].join(' '),/Organizations operating|Evidence indicates|Combine available capabilities/);
