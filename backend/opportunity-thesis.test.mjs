@@ -22,7 +22,7 @@ test('formulates buyer, problem, solution, timing, commercial evidence and valid
  assert.ok(thesis.guardrails.length>=3);
 });
 test('does not invent a buyer, pricing or a solution when the signals do not support them',()=>{
- const thesis=formulateOpportunityThesis({signalIds:['x'],domains:['aviation']},[{id:'x',provider:'feed',title:'Airport terminal renovation begins'}],{now});
+ const thesis=formulateOpportunityThesis({signalIds:['x'],domains:['aviation'],language:'ru'},[{id:'x',provider:'feed',title:'Airport terminal renovation begins'}],{now});
  assert.match(thesis.buyer.value,/авиации/);
  assert.equal(thesis.buyer.basis,'domain_level_inference');
  assert.equal(thesis.solution.value,null);
