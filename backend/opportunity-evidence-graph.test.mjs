@@ -31,3 +31,14 @@ test('evidence graph does not invent edges for unknown signal IDs',()=>{
  assert.equal(graph.summary.observationCount,0);
  assert.equal(graph.edges.length,0);
 });
+
+
+test('evidence graph normalizes www host aliases and scalar domain metadata',()=>{
+ const graph=buildOpportunityEvidenceGraph({signalIds:['a','b']},{signals:[
+  {id:'a',url:'https://www.publisher.example/story',domains:'energy'},
+  {id:'b',url:'https://publisher.example/another-story',categories:'markets'}
+ ]});
+ assert.equal(graph.summary.publisherFamilyCount,1);
+ assert.ok(graph.nodes.some(node=>node.type==='domain'&&node.id==='domain:energy'));
+ assert.ok(graph.nodes.some(node=>node.type==='domain'&&node.id==='domain:markets'));
+});
