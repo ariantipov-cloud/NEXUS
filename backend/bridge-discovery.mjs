@@ -1,12 +1,23 @@
 import {interestCoverage,interestBridgeEvidence} from './interest-semantics.mjs';
 const clamp=(n,min=0,max=1)=>Math.max(min,Math.min(max,Number(n)||0));
 const clean=s=>String(s??'').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim();
+const SEMANTIC_OPPOSITES=[
+ {a:/рассвет|восход|sunrise|dawn/i,b:/закат|sunset|dusk/i},
+ {a:/купить|покупк|buy|purchase/i,b:/продать|продаж|sell|sale/i},
+ {a:/бесплат|free/i,b:/платн|paid/i},
+ {a:/рост|увелич|growth|increase|rising/i,b:/паден|сниж|decline|decrease|falling/i},
+ {a:/север|north/i,b:/юг|south/i}
+];
+export function hasSemanticConflict(topic,text){
+ const t=String(topic??''),s=String(text??'');
+ return SEMANTIC_OPPOSITES.some(({a,b})=>(a.test(t)&&b.test(s)&&!a.test(s))||(b.test(t)&&a.test(s)&&!b.test(s)));
+}
 function lexicalFallback(a,b,candidates){
  return candidates.map(candidate=>{
   const text=[candidate.title,candidate.snippet,candidate.body].filter(Boolean).join(' ');
   const left=interestCoverage(a,text),right=interestCoverage(b,text),bridge=interestBridgeEvidence(a,b,[candidate.title,candidate.snippet,candidate.body].filter(Boolean));
   return {...candidate,leftCoverage:left.coverage,rightCoverage:right.coverage,bridgeScore:clamp((left.coverage+right.coverage)/2),_bridgeMatched:{left:left.matchedTerms,right:right.matchedTerms},_bridgeEvidence:bridge};
- }).filter(row=>row.leftCoverage>=1&&row.rightCoverage>=1&&row._bridgeEvidence.matched)
+ }).filter(row=>row.leftCoverage>=1&&row.rightCoverage>=1&&row._bridgeEvidence.matched&&!hasSemanticConflict(a,[row.title,row.snippet,row.body].filter(Boolean).join(' '))&&!hasSemanticConflict(b,[row.title,row.snippet,row.body].filter(Boolean).join(' ')))
   .map(({_bridgeMatched,_bridgeEvidence,...row})=>({...row,bridgeMode:'lexical_fallback',bridgeReason:'Both interests are evidenced in the same source statement: '+_bridgeMatched.left.join(', ')+' / '+_bridgeMatched.right.join(', ')}));
 }
 export function createBridgeDiscovery({apiKey='',baseUrl='https://api.groq.com/openai/v1',model='openai/gpt-oss-20b',provider='groq',maxCallsPerRun=4,fetchImpl=fetch,timeoutMs=25000,budgetStore=null,estimatedCallUnits=5000,inputMicroUsdPer1kTokens=2000,outputMicroUsdPer1kTokens=6000}={}){
@@ -121,12 +132,12 @@ export function createBridgeDiscovery({apiKey='',baseUrl='https://api.groq.com/o
    try{
     const compact=candidates.map(item=>({id:item.id,interestA:item.interestA,interestB:item.interestB,bridge:item.bridge,title:clean(item.candidate.title).slice(0,160),snippet:clean(item.candidate.snippet??item.candidate.body).slice(0,220),url:item.candidate.url}));
     const {data}=await ask([
-     {role:'system',content:'You are a strict evidence-based relevance judge for NEXUS. For each candidate, decide whether its title/snippet provides direct evidence connecting BOTH interests in that candidate’s pair. A merely imaginable connection, a single-interest match, incidental word overlap, generic directory, address result, unrelated listing, SEO bait or vague page is irrelevant. Never infer details absent from the source. Return JSON only: {results:[{id:string,relevant:boolean,score:number,reason:string}]}. Use score 0..1 and a short source-grounded reason. Keep ids exactly.'},
+     {role:'system',content:'You are a strict evidence-based relevance judge for NEXUS. For each candidate, decide whether its title/snippet provides direct evidence connecting BOTH interests in that candidate’s pair. Verify the exact meaning of each interest, not just a nearby topic. Explicit opposites are different concepts: sunrise is not sunset, buying is not selling, free is not paid, growth is not decline, north is not south. Reject a candidate when it only describes the opposite of an interest, even if the other interest matches. A merely imaginable connection, a single-interest match, incidental word overlap, generic directory, address result, unrelated listing, SEO bait or vague page is irrelevant. Never infer details absent from the source. Return JSON only: {results:[{id:string,relevant:boolean,score:number,reason:string}]}. Use score 0..1 and a short source-grounded reason. Keep ids exactly.'},
      {role:'user',content:JSON.stringify({candidates:compact})}
     ],{userId,operation:'bridge_judge'});
     const allowed=new Set(candidates.map(item=>item.id)),rows=Array.isArray(data.results)?data.results:[];
     stats.judgeProviderSuccess++;if(provider==='groq')stats.judgeGroqSuccess++;
-    const accepted=rows.filter(row=>allowed.has(String(row.id))&&row.relevant===true&&clamp(row.score)>=0.72&&clean(row.reason).length>=10)
+    const accepted=rows.filter(row=>{if(!allowed.has(String(row.id))||row.relevant!==true||clamp(row.score)<0.72||clean(row.reason).length<10)return false;const item=candidates[Number(row.id)],text=[item.candidate.title,item.candidate.snippet,item.candidate.body].filter(Boolean).join(' ');return !hasSemanticConflict(item.interestA,text)&&!hasSemanticConflict(item.interestB,text);})
      .map(row=>{const item=candidates[Number(row.id)];return{...item.candidate,pairId:item.pairId,bridge:item.bridge,bridgeScore:clamp(row.score),bridgeMode:provider,bridgeReason:clean(row.reason).slice(0,400)};});
     stats.judgeCandidatesEvaluated+=candidates.length;stats.judgeCandidatesAccepted+=accepted.length;
     return accepted;
@@ -151,12 +162,12 @@ export function createBridgeDiscovery({apiKey='',baseUrl='https://api.groq.com/o
    if(!compact.length){stats.judgeNoCandidates++;return [];}
    try{
     const {data}=await ask([
-     {role:'system',content:'You are a strict evidence-based relevance judge for NEXUS. A candidate is relevant only when its title/snippet provides direct evidence connecting BOTH user interests. A merely imaginable connection, a single-interest match, incidental word overlap, generic directory, address result, unrelated listing, SEO bait or vague page is irrelevant. Never infer details absent from the source. Return JSON only: {results:[{id:string,relevant:boolean,score:number,reason:string}]}. Use score 0..1 and a short source-grounded reason.'},
+     {role:'system',content:'You are a strict evidence-based relevance judge for NEXUS. A candidate is relevant only when its title/snippet provides direct evidence connecting BOTH user interests. Verify the exact meaning of each interest, not just a nearby topic. Explicit opposites are different concepts: sunrise is not sunset, buying is not selling, free is not paid, growth is not decline, north is not south. Reject a candidate when it only describes the opposite of an interest, even if the other interest matches. A merely imaginable connection, a single-interest match, incidental word overlap, generic directory, address result, unrelated listing, SEO bait or vague page is irrelevant. Never infer details absent from the source. Return JSON only: {results:[{id:string,relevant:boolean,score:number,reason:string}]}. Use score 0..1 and a short source-grounded reason.'},
      {role:'user',content:JSON.stringify({interestA,interestB,candidates:compact})}
     ],{userId,operation:'bridge_judge_single'});
     const allowed=new Set(compact.map(c=>c.id)),rows=Array.isArray(data.results)?data.results:[];
     stats.judgeProviderSuccess++;if(provider==='groq')stats.judgeGroqSuccess++;
-    return rows.filter(x=>allowed.has(String(x.id))&&x.relevant===true&&clamp(x.score)>=0.72&&clean(x.reason).length>=10)
+    return rows.filter(x=>{if(!allowed.has(String(x.id))||x.relevant!==true||clamp(x.score)<0.72||clean(x.reason).length<10)return false;const candidate=candidates[Number(x.id)],text=[candidate.title,candidate.snippet,candidate.body].filter(Boolean).join(' ');return !hasSemanticConflict(interestA,text)&&!hasSemanticConflict(interestB,text);})
      .map(x=>({...candidates[Number(x.id)],bridgeScore:clamp(x.score),bridgeMode:provider,bridgeReason:clean(x.reason).slice(0,400)}));
    }catch(error){stats.judgeFallback++;stats.judgeFallbackReasons.push(String(error).slice(0,180));return lexicalFallback(interestA,interestB,candidates);}
   },
