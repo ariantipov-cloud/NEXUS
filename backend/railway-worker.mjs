@@ -1,4 +1,5 @@
 import pg from 'pg';
+import {loadMigrations,planMigrations,assertBackupConfirmed,applyMigrations} from './migrate.mjs';
 import {createBridgeDiscovery} from './bridge-discovery.mjs';
 import {normalizedTokens} from './text-normalization.mjs';
 import {interestCoverage,interestBridgeEvidence} from './interest-semantics.mjs';
@@ -194,6 +195,14 @@ async function run(){
   const started=await client.query("INSERT INTO nexus_worker_runs(status,started_at) VALUES('running',NOW()) RETURNING id");
   runId=started.rows[0].id;
   if(!ENABLED){await client.query("UPDATE nexus_worker_runs SET status='disabled',finished_at=NOW(),details=$2 WHERE id=$1",[runId,JSON.stringify({reason:'NEXUS_WORKER_ENABLED is not true'})]);console.log('NEXUS_WORKER disabled by configuration');return;}
+  if(process.env.NEXUS_APPLY_MIGRATIONS==='true'){
+   if(process.env.NEXUS_BACKUP_CONFIRMED!=='true')throw new Error('migration_blocked_backup_confirmation_required');
+   const migrations=await loadMigrations();
+   const migrationPlan=await planMigrations(client,migrations);
+   assertBackupConfirmed(migrationPlan,true);
+   const migrationResult=await applyMigrations(client,migrations);
+   console.log('NEXUS_SCHEMA_MIGRATIONS '+JSON.stringify({applied:migrationResult.applied,pendingBefore:migrationPlan.filter(item=>item.status==='pending').length}));
+  }
   if(!DATABASE_URL||!API_URL||!INTERNAL_TOKEN)throw new Error('missing_required_configuration');
   let coreObservationAvailable=false,knowledgeSchemaAvailable=false;
   try{const schema=await client.query("SELECT to_regclass('nexus_observations') AS table_name");coreObservationAvailable=Boolean(schema.rows[0]?.table_name);}catch{}
