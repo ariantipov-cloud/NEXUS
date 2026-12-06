@@ -132,7 +132,8 @@ export function createTelegramProvider(searchFn){
 export async function searchProviders({plan,providers,limitPerVariant=8,timeoutMs=10000}){
  const tasks=[],providerCalls=new Map();
  for(const variant of plan.execution??[]){
-  const eligible=providers.filter(p=>(plan.intent?.sourceScope!=='telegram'||p.name==='telegram')&&(!Number.isSafeInteger(p.maxQueriesPerRun)||(providerCalls.get(p.name)??0)<p.maxQueriesPerRun));
+  const scope=plan.intent?.sourceScope??'all';
+  const eligible=providers.filter(p=>(scope==='telegram'?p.name==='telegram':scope==='web'?p.name!=='telegram':true)&&(!Number.isSafeInteger(p.maxQueriesPerRun)||(providerCalls.get(p.name)??0)<p.maxQueriesPerRun));
   for(const provider of eligible){providerCalls.set(provider.name,(providerCalls.get(provider.name)??0)+1);tasks.push((async()=>{
    let timer;
    try{
