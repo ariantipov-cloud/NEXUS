@@ -342,3 +342,47 @@ test('stale evidence cannot remain validated or actionable',()=>{
  assert.equal(result.validated,false);
  assert.equal(result.actionable,false);
 });
+
+
+test('opportunity engine uses persisted knowledge-graph evidence to connect semantically distinct demand and supply signals',async()=>{
+ const buyer={id:'buyer-observation',provider:'hotel-operators',publisherDomain:'buyers.example',url:'https://buyers.example/problem',publishedAt:new Date(now-2*86400000).toISOString(),title:'Independent hotels struggle with costly multilingual guest communication',summary:'Operators report repeated manual translation work and unmet customer support needs.',domains:['tourism'],demandSignals:['unmet_need','manual_work'],needs:['multilingual guest support']};
+ const capability={id:'capability-observation',provider:'software-lab',publisherDomain:'builders.example',url:'https://builders.example/api',publishedAt:new Date(now-1*86400000).toISOString(),title:'A low-cost neural language API launches for real-time service workflows',summary:'A deployed API provides automated language conversion for business applications.',domains:['software'],supplySignals:['technology','capability'],capabilities:['real-time language conversion']};
+ const graph={
+  entities:[
+   {id:'buyer-entity',type:'organization',name:'Independent hotel operators',evidenceObservationIds:[buyer.id]},
+   {id:'capability-entity',type:'technology',name:'Language conversion API',evidenceObservationIds:[capability.id]}
+  ],
+  relationships:[{id:'graph-edge',fromEntityId:'buyer-entity',toEntityId:'capability-entity',type:'addresses_need',confidence:.91,evidenceObservationIds:[buyer.id,capability.id]}]
+ };
+ const candidates=generateOpportunityCandidates({signals:[buyer,capability],knowledgeGraph:graph});
+ assert.ok(candidates.some(x=>x.kind==='cross_domain'&&x.subtype==='knowledge_graph_bridge'&&x.graphConnections?.some(edge=>edge.id==='graph-edge')));
+ const result=await createOpportunityEngine({minScore:0}).discover({signals:[buyer,capability],knowledgeGraph:graph,profile:{interests:['tourism','software']},now});
+ assert.ok(result.diagnostics.candidateCount>0,'graph-backed cross-domain candidate reaches validation');
+});
+
+
+test('cross-cycle evidence combines historical buyer observations with a current capability signal',async()=>{
+ const historicalBuyer={id:'cycle-1-buyer',provider:'hotel-operators',publisherDomain:'buyers-cycle.example',url:'https://buyers-cycle.example/problem',publishedAt:new Date(now-5*86400000).toISOString(),title:'Independent hotels report costly multilingual guest communication',summary:'Operators repeatedly translate guest requests manually and cannot afford existing support tools.',domains:['tourism'],demandSignals:['unmet_need','cost_pressure'],customerInterview:{participants:9,repeatedProblem:true,problemStatement:'Manual multilingual support is a repeated operating cost'}};
+ const currentCapability={id:'cycle-2-capability',provider:'software-lab',publisherDomain:'builders-cycle.example',url:'https://builders-cycle.example/launch',publishedAt:new Date(now-1*86400000).toISOString(),title:'A deployed language API automates multilingual customer communication',summary:'A working production API converts guest messages for service teams.',domains:['software'],supplySignals:['technology','capability'],workingPrototype:{name:'Language API',status:'deployed',verified:true}};
+ const graph={entities:[
+  {id:'cycle-buyer',type:'organization',name:'Independent hotels',evidenceObservationIds:[historicalBuyer.id]},
+  {id:'cycle-capability',type:'technology',name:'Language API',evidenceObservationIds:[currentCapability.id]}
+ ],relationships:[{id:'cycle-bridge',fromEntityId:'cycle-buyer',toEntityId:'cycle-capability',type:'addresses_need',confidence:.94,evidenceObservationIds:[historicalBuyer.id,currentCapability.id]}]};
+ const combined=[currentCapability,historicalBuyer];
+ const candidates=generateOpportunityCandidates({signals:combined,knowledgeGraph:graph});
+ const bridge=candidates.find(x=>x.kind==='cross_domain'&&x.subtype==='knowledge_graph_bridge');
+ assert.ok(bridge,'a current signal must connect to evidence retained from an earlier cycle');
+ assert.ok(bridge.signalIds.includes(historicalBuyer.id));
+ assert.ok(bridge.signalIds.includes(currentCapability.id));
+ const result=await createOpportunityEngine({minScore:0}).discover({signals:combined,knowledgeGraph:graph,now});
+ assert.ok(result.items.some(x=>x.signalIds.includes(historicalBuyer.id)&&x.signalIds.includes(currentCapability.id)));
+});
+
+test('repeated identical discovery runs preserve opportunity fingerprints and IDs',async()=>{
+ const engine=createOpportunityEngine({minScore:0});
+ const input={signals:[demand,supply],profile:{interests:['tourism','software']},now,limit:20};
+ const first=await engine.discover(input),second=await engine.discover(input);
+ const identity=rows=>rows.items.map(x=>({fingerprint:x.fingerprint,id:x.id})).sort((a,b)=>a.fingerprint.localeCompare(b.fingerprint));
+ assert.deepEqual(identity(second),identity(first));
+ assert.equal(new Set(first.items.map(x=>x.fingerprint)).size,first.items.length,'one run must not emit duplicate opportunity fingerprints');
+});

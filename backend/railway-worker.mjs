@@ -201,6 +201,31 @@ export async function loadOpportunityKnowledgeGraph(repository,userId,{entityLim
  const graph=await repository.listGraph(String(userId),{entityLimit,relationshipLimit});
  return{entities:Array.isArray(graph?.entities)?graph.entities:[],relationships:Array.isArray(graph?.relationships)?graph.relationships:[],available:graph?.available!==false};
 }
+export function mergeOpportunitySignalHistory(currentSignals=[],historicalSignals=[]){
+ const current=Array.isArray(currentSignals)?currentSignals:[],historical=Array.isArray(historicalSignals)?historicalSignals:[];
+ const seenIds=new Set(),seenUrls=new Set(),merged=[];
+ const add=(row)=>{
+  if(!row?.id)return;
+  const id=String(row.id),url=canonicalUrl(row.url??row.canonicalUrl??row.signalUrl);
+  if(seenIds.has(id)||(url&&seenUrls.has(url)))return;
+  seenIds.add(id);if(url)seenUrls.add(url);merged.push(row);
+ };
+ // Current search data is fresher and keeps its canonical core-observation ID.
+ for(const row of current)add(row);
+ // Older knowledge-graph observations may have a different ID for the same URL.
+ // URL identity prevents counting one publication twice across the two stores.
+ for(const row of historical)add(row);
+ return merged;
+}
+export async function loadOpportunityKnowledgeSignals(repository,userId,{limit=150}={}){
+ if(!repository||typeof repository.listObservations!=='function')return[];
+ const observations=await repository.listObservations(String(userId),{limit:Math.max(1,Math.min(200,Number(limit)||150))});
+ return (Array.isArray(observations)?observations:[]).filter(row=>row?.id&&row?.kind==='observation').map(row=>{
+  const url=row.provenance?.canonicalUrl??row.provenance?.url??null;
+  let publisherDomain=null;try{publisherDomain=url?new URL(url).hostname.replace(/^www\\./u,''):null;}catch{}
+  return{id:String(row.id),provider:row.provider??'knowledge_graph',source:row.provider??'knowledge_graph',url,title:row.content?.title??'',summary:row.content?.body??'',body:row.content?.body??'',description:row.content?.body??'',publishedAt:row.temporal?.publishedAt??row.temporal?.observedAt??null,publisherDomain,domains:[],knowledgeObservation:true,qualityScore:row.quality?.score??null};
+ });
+}
 export async function persistOpportunityObservations(client,rows=[],{limit=150}={}){
  const byUrl=new Map();
  for(const row of Array.isArray(rows)?rows:[]){
@@ -307,7 +332,7 @@ async function run(){
   }
   const users=[...userMap.values()].sort((a,b)=>Number(Boolean(b.profile))-Number(Boolean(a.profile))).slice(0,MAX_USERS);
   let userCount=0,interestCount=0,skippedInterests=0,knowledgeExtractionBatches=0,knowledgeBudgetExhausted=0,knowledgeObservations=0,knowledgeEntities=0,knowledgeRelationships=0,knowledgeExtractionErrors=[],individualQueries=0,individualResults=0,synergyQueries=0,synergyResults=0,bridgePlans=0,bridgeCandidatesPrepared=0,bridgeJudged=0,bridgeAccepted=0,bridgeAcceptedAI=0,bridgeAcceptedFallback=0,coreObservationWrites=0,coreObservationErrors=[],saved=0,errors=[],pairDiagnostics=[],bridgeAcceptedSamples=[];
-  let opportunityRuns=0,opportunitySignalsScanned=0,opportunityCandidates=0,opportunityItems=0,opportunityPersisted=0,opportunityValidated=0,opportunityActionable=0,opportunitySamples=[],opportunityErrors=[];
+  let opportunityRuns=0,opportunitySignalsScanned=0,opportunityCandidates=0,opportunityItems=0,opportunityPersisted=0,opportunityValidated=0,opportunityActionable=0,opportunityGraphLoads=0,opportunityGraphEntities=0,opportunityGraphRelationships=0,opportunityHistoricalSignalsLoaded=0,opportunitySamples=[],opportunityErrors=[];
   for(const user of users){
    const legacyInterests=hasDemoInterests&&user.legacyId?await client.query('SELECT id,topic,TRUE AS legacy FROM nexus_demo_interests WHERE user_id=$1 ORDER BY id LIMIT $2',[user.legacyId,MAX_INTERESTS]):{rows:[]};
    const profileInterests=buildProfileInterestRows(user.profile??{},user.intentions??[]);
@@ -405,12 +430,18 @@ async function run(){
       }
      }
      let opportunityGraph={entities:[],relationships:[],available:false};
+     let historicalKnowledgeSignals=[];
      if(knowledgeSchemaAvailable){
-      try{opportunityGraph=await loadOpportunityKnowledgeGraph(createPostgresKnowledgeRepository(pool),String(user.id));}
+      const knowledgeRepository=createPostgresKnowledgeRepository(pool);
+      try{opportunityGraph=await loadOpportunityKnowledgeGraph(knowledgeRepository,String(user.id));opportunityGraphLoads+=opportunityGraph.available?1:0;opportunityGraphEntities+=opportunityGraph.entities.length;opportunityGraphRelationships+=opportunityGraph.relationships.length;}
       catch(error){opportunityErrors.push({userId:String(user.id),stage:'load_knowledge_graph',error:String(error).slice(0,240)});}
+      try{historicalKnowledgeSignals=await loadOpportunityKnowledgeSignals(knowledgeRepository,String(user.id),{limit:150});}
+      catch(error){opportunityErrors.push({userId:String(user.id),stage:'load_historical_knowledge_signals',error:String(error).slice(0,240)});}
      }
-     const result=await createOpportunityEngine({defaultLimit:10,minScore:.2}).discover({signals:opportunitySignals,profile:user.profile??{},knowledgeGraph:opportunityGraph,...opportunityContext,now:Date.now(),limit:10});
-     opportunityRuns++;opportunitySignalsScanned+=opportunitySignals.length;opportunityCandidates+=result.diagnostics.candidateCount;opportunityItems+=result.items.length;opportunityValidated+=result.diagnostics.validated;opportunityActionable+=result.diagnostics.actionable;
+     const engineSignals=mergeOpportunitySignalHistory(opportunitySignals,historicalKnowledgeSignals);
+     opportunityHistoricalSignalsLoaded+=engineSignals.length-opportunitySignals.length;
+     const result=await createOpportunityEngine({defaultLimit:10,minScore:.2}).discover({signals:engineSignals,profile:user.profile??{},knowledgeGraph:opportunityGraph,...opportunityContext,now:Date.now(),limit:10});
+     opportunityRuns++;opportunitySignalsScanned+=engineSignals.length;opportunityCandidates+=result.diagnostics.candidateCount;opportunityItems+=result.items.length;opportunityValidated+=result.diagnostics.validated;opportunityActionable+=result.diagnostics.actionable;
      if(schemaRow.opportunities&&schemaRow.opportunity_evidence){
       const opportunityRepository=createPostgresRepositories(client).opportunities;
       for(const item of result.items){
@@ -437,7 +468,7 @@ async function run(){
   try{backupExecution=await runDailyPostgresBackup({client,toolchain:backupToolchain});}
   catch(error){backupExecution={status:'failed',error:String(error?.message??error).slice(0,240)};}
   const backupConfiguration={databaseConfigured:Boolean(DATABASE_URL),r2Configured:['R2_ACCOUNT_ID','R2_ACCESS_KEY_ID','R2_SECRET_ACCESS_KEY','R2_BUCKET_NAME','R2_ENDPOINT'].every(name=>Boolean(process.env[name])),toolchain:backupToolchain,execution:backupExecution,backupExecuted:['uploaded_and_verified','existing_backup_verified','already_backed_up_verified'].includes(backupExecution.status)};
-  const details={backup:backupConfiguration,users:userCount,interests:interestCount,bridgeProvider:INTELLIGENCE_PROVIDER,bridgeModel:INTELLIGENCE_MODEL,bridgeCallCap:Number(process.env.NEXUS_AI_MAX_CALLS_PER_RUN??4),aiBudgetConfigured:AI_BUDGET_CONFIGURED,aiDailyBudgetMicroUsd:AI_DAILY_BUDGET_UNITS,aiMonthlyBudgetMicroUsd:AI_MONTHLY_BUDGET_UNITS,skippedInterests,knowledgeExtractionEnabled:KNOWLEDGE_EXTRACTION_ENABLED,knowledgeBudgetConfigured:KNOWLEDGE_BUDGET_CONFIGURED,knowledgeSchemaAvailable,knowledgeExtractionBatches,knowledgeBudgetExhausted,knowledgeObservations,knowledgeEntities,knowledgeRelationships,knowledgeExtractionErrors:knowledgeExtractionErrors.slice(0,10),opportunityEngine:{persistenceAvailable:Boolean(schemaRow.opportunities&&schemaRow.opportunity_evidence),persistenceSchema:{opportunities:Boolean(schemaRow.opportunities),evidence:Boolean(schemaRow.opportunity_evidence)},runs:opportunityRuns,signalsScanned:opportunitySignalsScanned,candidates:opportunityCandidates,opportunities:opportunityItems,persisted:opportunityPersisted,validated:opportunityValidated,actionable:opportunityActionable,samples:opportunitySamples,errors:opportunityErrors.slice(0,10)},individualQueries,individualResults,synergyQueries,synergyResults,bridgePlans,bridgeCandidatesPrepared,bridgeJudged,bridgeAccepted,bridgeAcceptedAI,bridgeAcceptedFallback,bridgeAcceptedSamples,coreObservationAvailable,coreObservationWrites,coreObservationErrors:coreObservationErrors.slice(0,10),bridgeStats:bridgeDiscovery.getStats(),pairDiagnostics:pairDiagnostics.slice(0,MAX_PAIRS),saved,errors:errors.slice(0,30)};
+  const details={backup:backupConfiguration,users:userCount,interests:interestCount,bridgeProvider:INTELLIGENCE_PROVIDER,bridgeModel:INTELLIGENCE_MODEL,bridgeCallCap:Number(process.env.NEXUS_AI_MAX_CALLS_PER_RUN??4),aiBudgetConfigured:AI_BUDGET_CONFIGURED,aiDailyBudgetMicroUsd:AI_DAILY_BUDGET_UNITS,aiMonthlyBudgetMicroUsd:AI_MONTHLY_BUDGET_UNITS,skippedInterests,knowledgeExtractionEnabled:KNOWLEDGE_EXTRACTION_ENABLED,knowledgeBudgetConfigured:KNOWLEDGE_BUDGET_CONFIGURED,knowledgeSchemaAvailable,knowledgeExtractionBatches,knowledgeBudgetExhausted,knowledgeObservations,knowledgeEntities,knowledgeRelationships,knowledgeExtractionErrors:knowledgeExtractionErrors.slice(0,10),opportunityEngine:{persistenceAvailable:Boolean(schemaRow.opportunities&&schemaRow.opportunity_evidence),knowledgeGraph:{schemaAvailable:knowledgeSchemaAvailable,loadedUsers:opportunityGraphLoads,entities:opportunityGraphEntities,relationships:opportunityGraphRelationships,historicalSignalsLoaded:opportunityHistoricalSignalsLoaded},persistenceSchema:{opportunities:Boolean(schemaRow.opportunities),evidence:Boolean(schemaRow.opportunity_evidence)},runs:opportunityRuns,signalsScanned:opportunitySignalsScanned,candidates:opportunityCandidates,opportunities:opportunityItems,persisted:opportunityPersisted,validated:opportunityValidated,actionable:opportunityActionable,samples:opportunitySamples,errors:opportunityErrors.slice(0,10)},individualQueries,individualResults,synergyQueries,synergyResults,bridgePlans,bridgeCandidatesPrepared,bridgeJudged,bridgeAccepted,bridgeAcceptedAI,bridgeAcceptedFallback,bridgeAcceptedSamples,coreObservationAvailable,coreObservationWrites,coreObservationErrors:coreObservationErrors.slice(0,10),bridgeStats:bridgeDiscovery.getStats(),pairDiagnostics:pairDiagnostics.slice(0,MAX_PAIRS),saved,errors:errors.slice(0,30)};
   await client.query("UPDATE nexus_worker_runs SET status=$2,finished_at=NOW(),details=$3 WHERE id=$1",[runId,errors.length?'partial':'success',JSON.stringify(details)]);
   console.log('NEXUS_WORKER completed '+JSON.stringify(details));
  }catch(error){

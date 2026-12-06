@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {extractOpportunitySignals} from './opportunity-gap-detector.mjs';
-import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,saveCoreObservation,ensureSchema,extractAndPersistKnowledge,buildProfileInterestRows,resolveProfileLocation,buildOpportunitySignalBatch,loadOpportunityContext,persistOpportunityObservations,loadOpportunityKnowledgeGraph} from './railway-worker.mjs';
+import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,saveCoreObservation,ensureSchema,extractAndPersistKnowledge,buildProfileInterestRows,resolveProfileLocation,buildOpportunitySignalBatch,loadOpportunityContext,persistOpportunityObservations,loadOpportunityKnowledgeGraph,loadOpportunityKnowledgeSignals,mergeOpportunitySignalHistory} from './railway-worker.mjs';
 
 test('overlap requires evidence from the actual interest terms',()=>{
  assert.equal(overlap('photography','Photography workshop for beginners').coverage,1);
@@ -350,4 +350,51 @@ test('opportunity graph loader safely degrades when graph repository is unavaila
  assert.deepEqual(await loadOpportunityKnowledgeGraph(null,'tenant-a'),{entities:[],relationships:[],available:false});
  const result=await loadOpportunityKnowledgeGraph({listGraph:async()=>({entities:null,relationships:null,available:false})},'tenant-a');
  assert.deepEqual(result,{entities:[],relationships:[],available:false});
+});
+
+test('worker reloads tenant-scoped historical knowledge observations as engine signals',async()=>{
+ let called=null;
+ const repository={listObservations:async(userId,options)=>{called={userId,options};return[
+  {id:'historical-1',kind:'observation',provider:'industry-report',content:{title:'Operators report recurring unmet demand',body:'A repeated operational problem.'},temporal:{publishedAt:'2026-12-01T00:00:00.000Z'},provenance:{url:'https://buyers.example/report'},quality:{score:.8}},
+  {id:'historical-2',kind:'observation',provider:'vendor-news',content:{title:'A deployed capability becomes available',body:'A verified solution.'},temporal:{publishedAt:'2026-12-02T00:00:00.000Z'},provenance:{canonicalUrl:'https://builders.example/launch'}},
+  {id:'ignored',kind:'entity',name:'Not an observation'}
+ ];}};
+ const rows=await loadOpportunityKnowledgeSignals(repository,'tenant-42',{limit:80});
+ assert.deepEqual(called,{userId:'tenant-42',options:{limit:80}});
+ assert.equal(rows.length,2);
+ assert.equal(rows[0].id,'historical-1');
+ assert.equal(rows[0].title,'Operators report recurring unmet demand');
+ assert.equal(rows[0].publisherDomain,'buyers.example');
+ assert.equal(rows[1].url,'https://builders.example/launch');
+ assert.equal(rows[1].publisherDomain,'builders.example');
+ assert.equal(rows[1].knowledgeObservation,true);
+});
+
+test('historical knowledge signal loader degrades without a tenant observation repository',async()=>{
+ assert.deepEqual(await loadOpportunityKnowledgeSignals(null,'tenant-42'),[]);
+ assert.deepEqual(await loadOpportunityKnowledgeSignals({},'tenant-42'),[]);
+});
+
+
+test('opportunity engine signal history merges old observations and deduplicates current IDs',()=>{
+ const current=[{id:'same',title:'Current version'},{id:'fresh',title:'Fresh'}];
+ const historical=[{id:'same',title:'Historical duplicate'},{id:'older-a',title:'Older A'},{id:'older-b',title:'Older B'}];
+ const merged=mergeOpportunitySignalHistory(current,historical);
+ assert.deepEqual(merged.map(x=>x.id),['same','fresh','older-a','older-b']);
+ assert.equal(merged[0].title,'Current version','current batch wins duplicate IDs');
+});
+
+test('opportunity engine signal history deduplicates canonical URLs across UUID and graph IDs',()=>{
+ const current=[
+  {id:'core-uuid-1',url:'https://example.test/story?utm_source=current',title:'Fresh current publication'},
+  {id:'core-uuid-2',url:'https://example.test/new',title:'Another current publication'}
+ ];
+ const historical=[
+  {id:'graph-hash-1',url:'https://www.example.test/story#section',title:'Older graph copy'},
+  {id:'graph-hash-2',url:'https://example.test/old',title:'Historical publication'},
+  {id:'graph-hash-3',url:'https://example.test/new?utm_campaign=archive',title:'Duplicate of current second'}
+ ];
+ const merged=mergeOpportunitySignalHistory(current,historical);
+ assert.deepEqual(merged.map(x=>x.id),['core-uuid-1','core-uuid-2','graph-hash-2']);
+ assert.equal(merged[0].title,'Fresh current publication','current signal wins across different ID systems');
 });
