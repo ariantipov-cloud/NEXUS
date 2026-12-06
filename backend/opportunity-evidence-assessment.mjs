@@ -22,7 +22,7 @@ const buildIndependentKeys=items=>{
  return keys.map(list=>list.length?find(list[0]):null);
 };
 const POSITIVE=/(growth|demand|shortage|waitlist|revenue|funding|launch|adoption|need|purchase|paid pilot|signed contract|booked|customers? pay|спрос|рост|дефицит|выручк|инвестиц|запуск|внедрен|нужд|покуп|оплат|контракт)/iu;
-const NEGATIVE=/(failed|shut down|closed|cancelled|no demand|unprofitable|discontinued|rejected|low adoption|опроверг|закрыл|закрыт|отмен|не востреб|убыт|провал|нет спроса|низк.*спрос)/iu;
+const NEGATIVE=/(failed|shut down|closed|cancelled|no demand|no need|no customers?|no buyers?|not needed|not interested|unnecessary|demand (?:fell|declined)|unprofitable|discontinued|rejected|low adoption|опроверг|закрыл|закрыт|отмен|не востреб|убыт|провал|нет спроса|нет необходимости|не нужно|не требуется|нет клиентов|нет покупателей|спрос снизил)/iu;
 const BARRIERS=/(regulatory|regulation|compliance|licen[cs]e|integration barrier|security risk|privacy risk|capital intensive|high cost|procurement barrier|distribution barrier|shortage of skills|законодательн|регулятор|лиценз|интеграц.*барьер|риск безопасност|конфиденциаль|дорогостоящ|высок.*затрат|закупочн.*барьер|нехватк.*специалист)/iu;
 function explicitPolarity(row){
  const value=String(row.evidencePolarity??row.polarity??row.stance??row.evidenceRole??'').toLowerCase();
@@ -35,12 +35,12 @@ function hasEvidenceValue(value){
  if(typeof value==='number')return Number.isFinite(value)&&value>0;
  if(typeof value==='string')return value.trim().length>0;
  if(Array.isArray(value))return value.length>0;
- if(typeof value==='object')return Object.keys(value).length>0;
+ if(typeof value==='object')return Object.values(value).some(hasEvidenceValue);
  return value===true;
 }
 function hasAnyEvidence(row,keys){return keys.some(key=>hasEvidenceValue(row[key]));}
 function directDemand(row){return hasAnyEvidence(row,['customerInterview','customer_interview','waitlistCount','purchaseCount','paidPilot','signedContract','revenue','willingnessToPay','conversionRate','retentionRate','repeatUsage']);}
-function directFeasibility(row){return hasAnyEvidence(row,['workingPrototype','paidPilot','pilotResult','deploymentCount','activeUsers','integrationComplete','capability','technology','solution']);}
+function directFeasibility(row){return hasAnyEvidence(row,['workingPrototype','paidPilot','pilotResult','deploymentCount','activeUsers','integrationComplete']);}
 function directCommercial(row){return hasAnyEvidence(row,['purchaseCount','paidPilot','signedContract','revenue','willingnessToPay','conversionRate','retentionRate','repeatUsage']);}
 export function assessOpportunityEvidence(candidate,signals=[]){
  const byId=new Map(signals.map(x=>[String(x.id),x]));
