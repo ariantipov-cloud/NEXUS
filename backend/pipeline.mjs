@@ -44,7 +44,7 @@ export async function runNexusSearch({query,profile={},activeIntent=null,intelli
  let judged={ranked:[],usage:null};
  if(deterministic.length){
   try{judged=await intelligence.rerankCandidates({query,intent,profile,signal,candidates:deterministic.map((c,i)=>({...c,id:String(i)}))});}
-  catch(error){judged={ranked:[],usage:null,error:String(error?.message??error)};}
+  catch(error){if(signal?.aborted)throw signal.reason??error;judged={ranked:[],usage:null,error:String(error?.message??error)};}
  }
  const byId=new Map(deterministic.map((c,i)=>[String(i),c]));
  const aiRows=(judged.ranked??[]).filter(r=>byId.has(String(r.id))&&Number(r.relevance)>=0.35);
