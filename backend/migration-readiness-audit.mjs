@@ -55,7 +55,7 @@ export async function auditMigrationReadiness(client){
   const missingConstraints=(requirements.constraints??[]).filter(name=>!constraints.has(name));
   const missingExtensions=(requirements.extensions??[]).filter(name=>!extensions.has(name));
   const missingCount=missingTables.length+missingColumns.length+missingIndexes.length+missingConstraints.length+missingExtensions.length;
-  const expectedCount=(requirements.tables??[]).length+Object.values(requirements.columns??{}).reduce((n,x)=>n+x.length,0)+(requirements.indexes??[]).length+(requirements.constraints??[]).length+(requirements.extensions??[]).length;
+  const expectedCount=(requirements.tables??[]).length+[...requiredColumns.values()].reduce((n,x)=>n+x.length,0)+(requirements.indexes??[]).length+(requirements.constraints??[]).length+(requirements.extensions??[]).length;
   const presentCount=expectedCount-missingCount;
   const status=presentCount===0?'absent':missingCount===0?'complete':'partial';
   return{name,status,checks:{tables:requirements.tables??[],columns:requirements.columns??{},indexes:requirements.indexes??[],constraints:requirements.constraints??[],extensions:requirements.extensions??[]},missing:{tables:missingTables,columns:missingColumns,indexes:missingIndexes,constraints:missingConstraints,extensions:missingExtensions}};
