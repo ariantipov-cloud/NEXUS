@@ -311,10 +311,21 @@ async function run(){
       try{knowledgeGraph=await createPostgresKnowledgeRepository(pool).listGraph(String(user.id),{entityLimit:500,relationshipLimit:1000});}
       catch(error){opportunityErrors.push({userId:String(user.id),stage:'load_knowledge_graph',error:String(error).slice(0,240)});}
      }
-     const result=await createOpportunityEngine({defaultLimit:10,minScore:.2}).discover({signals:opportunitySignals,profile:user.profile??{},knowledgeGraph,feedbackEvents:[],priorOpportunities:[],now:Date.now(),limit:10});
+     let opportunityRepository=null,priorOpportunities=[],feedbackEvents=[],previousLifecycleStates={};
+     if(schemaRow.opportunities&&schemaRow.opportunity_evidence){
+      try{
+       opportunityRepository=createPostgresRepositories(client).opportunities;
+       [priorOpportunities,feedbackEvents]=await Promise.all([
+        opportunityRepository.listForUser(String(user.id),{limit:100}),
+        opportunityRepository.listFeedback(String(user.id),{limit:500})
+       ]);
+       previousLifecycleStates=Object.fromEntries(priorOpportunities.filter(item=>item?.fingerprint).map(item=>[item.fingerprint,item.dimensions?.lifecycle?.state??null]));
+      }catch(error){opportunityErrors.push({userId:String(user.id),stage:'load_opportunity_history',error:String(error).slice(0,240)});}
+     }
+     const result=await createOpportunityEngine({defaultLimit:10,minScore:.2}).discover({signals:opportunitySignals,profile:user.profile??{},knowledgeGraph,feedbackEvents,priorOpportunities,previousLifecycleStates,now:Date.now(),limit:10});
      opportunityRuns++;opportunitySignalsScanned+=opportunitySignals.length;opportunityCandidates+=result.diagnostics.candidateCount;opportunityItems+=result.items.length;opportunityValidated+=result.diagnostics.validated;opportunityActionable+=result.diagnostics.actionable;
      if(schemaRow.opportunities&&schemaRow.opportunity_evidence){
-      const opportunityRepository=createPostgresRepositories(client).opportunities;
+      opportunityRepository=opportunityRepository??createPostgresRepositories(client).opportunities;
       for(const item of result.items){
        try{
         await opportunityRepository.upsert(String(user.id),{fingerprint:String(item.fingerprint??item.id),title:String(item.title??item.thesis?.oneLine??'Untitled opportunity').slice(0,500),status:String(item.status??'detected'),score:Number(item.score??item.rankScore??0),confidence:Number(item.confidence??0),risk:Number(item.risk??1),kind:String(item.kind??'emerging_opportunity'),subtype:String(item.subtype??'general'),dimensions:item.dimensions??{},hypothesis:item.hypothesis??{},evidence:Array.isArray(item.evidence)?item.evidence:[],domains:Array.isArray(item.domains)?item.domains:[],nextActions:Array.isArray(item.nextActions)?item.nextActions:[]});
