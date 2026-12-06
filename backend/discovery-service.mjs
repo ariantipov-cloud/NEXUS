@@ -5,6 +5,7 @@ import {createOpportunityEngine} from './opportunity-engine.mjs';
 import {normalizeFeedback} from './feedback.mjs';
 function requireUser(userId){if(typeof userId!=='string'||!userId.trim())throw new TypeError('Authenticated userId is required');return userId;}
 const OPPORTUNITY_FEEDBACK=new Set(['useful','not_relevant','already_seen','save','dismiss','validated','actionable','invalidated']);
+const OPPORTUNITY_FEEDBACK_REASONS=new Set(['demand','buyer','evidence','feasibility','timing','novelty','market','commercial','risk','competition']);
 export function createDiscoveryService({profiles,intentions,observations,matches,feedback,knowledge=null,opportunities=null,engine=createDiscoveryEngine(),opportunityEngine=createOpportunityEngine()}){
  if(!profiles||!intentions||!observations||!matches||!feedback)throw new TypeError('All repositories are required');
  return {
@@ -13,6 +14,7 @@ export function createDiscoveryService({profiles,intentions,observations,matches
   async addIntention(userId,input){requireUser(userId);const intention=createIntention({...input,userId});return intentions.insert(userId,intention);},
   async updateIntentionStatus(userId,intentionId,status){requireUser(userId);if(!['active','paused','completed','archived'].includes(status))throw new TypeError('Invalid intention status');const existing=await intentions.get(userId,intentionId);if(!existing)throw new Error('Intention not found');return intentions.update(userId,intentionId,{status});},
   async listOpportunities(userId,{limit=20,status=null}={}){requireUser(userId);if(!opportunities?.listForUser)return [];const allowed=['detected','emerging','validated','actionable','developing','expired','invalidated'];if(status!==null&&!allowed.includes(status))throw new TypeError('Invalid opportunity status');return opportunities.listForUser(userId,{limit,status});},
+  async getOpportunity(userId,opportunityId){requireUser(userId);if(!opportunities?.getForUser)throw new Error('Opportunity history is unavailable');const item=await opportunities.getForUser(userId,String(opportunityId??''));if(!item)throw new Error('Opportunity not found for this user');return item;},
   async discover(userId,{limit=20,opportunityLimit=10}={}){
    requireUser(userId);const profile=await profiles.get(userId),learningAllowed=profile?.privacy?.allowProfileLearning!==false;
    const [activeIntentions,recent,knowledgeGraph,feedbackEvents,opportunityFeedback,previousOpportunities]=await Promise.all([
@@ -41,7 +43,10 @@ export function createDiscoveryService({profiles,intentions,observations,matches
    requireUser(userId);if(!opportunities?.getForUser||!opportunities?.recordFeedback)throw new Error('Opportunity feedback is unavailable');
    if(!OPPORTUNITY_FEEDBACK.has(input?.type))throw new TypeError('Unsupported opportunity feedback type');
    const owned=await opportunities.getForUser(userId,String(input.opportunityId??''));if(!owned)throw new Error('Opportunity not found for this user');
-   const features=[owned.kind,owned.subtype,...(owned.domains??[])].filter(Boolean);
+   if(input.reasons!==undefined&&!Array.isArray(input.reasons))throw new TypeError('Opportunity feedback reasons must be an array');
+   const reasons=Array.isArray(input.reasons)?[...new Set(input.reasons)]:[];
+   if(reasons.length>8||reasons.some(x=>!OPPORTUNITY_FEEDBACK_REASONS.has(x)))throw new TypeError('Unsupported opportunity feedback reason');
+   const features=[owned.kind,owned.subtype,...(owned.domains??[]),...reasons.map(x=>'reason:'+x)].filter(Boolean);
    return opportunities.recordFeedback(userId,owned.id,{type:input.type,features,note:String(input.note??'').trim().slice(0,500)});
   }
  };
