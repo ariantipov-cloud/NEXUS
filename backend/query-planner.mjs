@@ -4,7 +4,7 @@
  */
 const STOP = new Set((
  'в во на по для с со из к ко у о об от до при и или а но за под над между около '+
- 'the a an in on at for to of with from by and or is are was were be this that '+
+ 'the a an in on at near around for to of with from by and or is are was were be this that '+
  'найди найти покажи поиск ищу мне пожалуйста канал каналы телеграм telegram latest recent'
 ).split(/\s+/));
 const TEMPORAL = new Set(('сегодня завтра вчера сейчас сегодня вечером сегодня утром на выходных выходные этой неделе на этой неделе в этом месяце за месяц последние 30 дней today tomorrow yesterday tonight this weekend this week this month last month past 30 days').split(/\s+/));
