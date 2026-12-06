@@ -39,7 +39,7 @@ test('opportunity upsert creates tenant-scoped normalized links only for canonic
  assert.deepEqual(link.params[4],[.95,.8]);
  assert.match(link.sql,/SET evidence_role=EXCLUDED.evidence_role,confidence=EXCLUDED.confidence/);
  assert.equal(result.evidenceLinkCount,2);
- assert.match(link.sql,/FROM nexus_observations obs WHERE obs.id=ANY\(\$3::uuid\[\]\)/);
+ assert.match(link.sql,/JOIN nexus_observations obs ON obs.id=src.observation_id/);
 });
 
 test('opportunity upsert skips normalized evidence query when no canonical IDs exist',async()=>{
