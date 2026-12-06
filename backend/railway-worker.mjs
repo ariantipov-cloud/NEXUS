@@ -145,6 +145,15 @@ export async function saveCoreObservation(client,{url,title='',snippet='',provid
  const result=await client.query(sql,[canonical,String(provider)+':'+host,String(provider).slice(0,120),String(title??'').slice(0,500),String(snippet??'').slice(0,3000),published,JSON.stringify(metadata)]);
  return result.rows[0]?.id??null;
 }
+export async function loadOpportunityContext(repository,userId){
+ if(!repository||typeof repository.listForUser!=='function'||typeof repository.listFeedback!=='function')throw new TypeError('Opportunity repository with history methods is required');
+ const [priorOpportunities,feedbackEvents]=await Promise.all([
+  repository.listForUser(String(userId),{limit:100}),
+  repository.listFeedback(String(userId),{limit:500})
+ ]);
+ const previousLifecycleStates=Object.fromEntries((priorOpportunities??[]).filter(item=>item?.fingerprint).map(item=>[item.fingerprint,item.dimensions?.lifecycle??null]));
+ return {priorOpportunities:priorOpportunities??[],feedbackEvents:feedbackEvents??[],previousLifecycleStates};
+}
 export function buildOpportunitySignalBatch(rows=[],{limit=150}={}){
  const byUrl=new Map();
  for(const row of Array.isArray(rows)?rows:[]){
@@ -316,12 +325,7 @@ async function run(){
      if(schemaRow.opportunities&&schemaRow.opportunity_evidence){
       try{
        const opportunityRepositories=createPostgresRepositories(client).opportunities;
-       const [priorOpportunities,feedbackEvents]=await Promise.all([
-        opportunityRepositories.listForUser(String(user.id),{limit:100}),
-        opportunityRepositories.listFeedback(String(user.id),{limit:500})
-       ]);
-       const previousLifecycleStates=Object.fromEntries(priorOpportunities.filter(item=>item.fingerprint).map(item=>[item.fingerprint,item.dimensions?.lifecycle??null]));
-       opportunityContext={priorOpportunities,feedbackEvents,previousLifecycleStates};
+       opportunityContext=await loadOpportunityContext(opportunityRepositories,String(user.id));
       }catch(error){
        opportunityErrors.push({userId:String(user.id),stage:'load_learning_context',error:String(error).slice(0,240)});
       }
