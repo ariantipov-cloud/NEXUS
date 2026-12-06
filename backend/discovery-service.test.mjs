@@ -96,9 +96,10 @@ test('opportunity engine results are persisted and opportunity feedback is tenan
  assert.equal(saved.userId,'tenant-a');
  assert.equal(out.opportunities[0].recordId,'db-opportunity-1');
  assert.equal(out.opportunities[0].id,'db-opportunity-1');
- const event=await service.recordOpportunityFeedback('tenant-a',{opportunityId:'db-opportunity-1',type:'validated'});
+ const event=await service.recordOpportunityFeedback('tenant-a',{opportunityId:'db-opportunity-1',type:'validated',reasons:['evidence','buyer']});
  assert.equal(event.userId,'tenant-a');
- assert.deepEqual(recorded.event.features,['market_gap','demand_gap','tourism']);
+ assert.deepEqual(recorded.event.features,['market_gap','demand_gap','tourism','reason:evidence','reason:buyer']);
+ await assert.rejects(()=>service.recordOpportunityFeedback('tenant-a',{opportunityId:'db-opportunity-1',type:'useful',reasons:['invalid']}),/Unsupported opportunity feedback reason/);
  await assert.rejects(()=>service.recordOpportunityFeedback('tenant-b',{opportunityId:'db-opportunity-1',type:'useful'}),/Opportunity not found/);
 });
 test('opportunity learning opt-out prevents opportunity feedback reads',async()=>{
@@ -165,4 +166,17 @@ test('discovery service carries prior lifecycle snapshots and prior opportunitie
  await service.discover('lifecycle-user');
  assert.equal(previous['stable-opportunity'],'dormant');
  assert.equal(prior[0].fingerprint,'stable-opportunity');
+});
+
+test('discovery service retrieves one opportunity within the authenticated tenant',async()=>{
+ let scope=null;
+ const item={id:'opp_123456',rankScore:.81,thesis:{oneLine:'Test thesis'}};
+ const service=createDiscoveryService({profiles:{},intentions:{},observations:{},matches:{},feedback:{},opportunities:{getForUser:async(userId,id)=>{scope={userId,id};return item;}}});
+ const result=await service.getOpportunity('tenant-a','opp_123456');
+ assert.equal(scope.userId,'tenant-a');
+ assert.equal(scope.id,'opp_123456');
+ assert.equal(result.rankScore,.81);
+ await assert.rejects(()=>service.getOpportunity('','opp_123456'),/Authenticated userId/);
+ const isolated=createDiscoveryService({profiles:{},intentions:{},observations:{},matches:{},feedback:{},opportunities:{getForUser:async(userId,id)=>userId==='tenant-a'?item:null}});
+ await assert.rejects(()=>isolated.getOpportunity('tenant-b','opp_123456'),/Opportunity not found for this user/);
 });
