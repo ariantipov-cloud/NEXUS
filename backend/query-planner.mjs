@@ -54,6 +54,8 @@ function detectLanguage(raw){
  let winner='und',winnerCount=0;
  for(const [language,pattern] of scripts){const n=count(pattern);if(n>winnerCount){winner=language;winnerCount=n;}}
  if(winnerCount>=Math.max(2,letters.length*.2))return winner;
+ const hanCount=count(/[\\u4e00-\\u9fff]/gu);
+ if(hanCount>=Math.max(2,letters.length*.5))return 'zh';
  const cyrillic=letters.filter(x=>/[\u0400-\u052f]/u.test(x)).length;
  const latin=letters.filter(x=>/[a-z]/iu.test(x)).length;
  if(cyrillic>latin){
