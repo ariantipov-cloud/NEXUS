@@ -290,3 +290,18 @@ test('actionability requires a commercial commitment rather than an inferred pri
  assert.equal(result.actionable,false);
  assert.equal(result.dimensions.commercialProofSourceCount,0);
 });
+
+test('technology labels alone do not count as operational feasibility evidence',()=>{
+ const unprovenSupply={...supply,workingPrototype:undefined,capability:'AI translation',technology:'LLM API',solution:'support automation'};
+ const candidate={kind:'market_gap',subtype:'cost_gap',signalIds:[demand.id,unprovenSupply.id],domains:['tourism','software'],demandTypes:['unmet_need'],supplyTypes:['technology'],compatibility:.9,structured:true};
+ const result=validateOpportunity(candidate,{signals:[demand,unprovenSupply],now});
+ assert.equal(result.dimensions.directFeasibilitySourceCount,0);
+ assert.equal(result.validated,false);
+});
+test('empty customer interview objects and zero counts do not qualify as direct demand',()=>{
+ const emptyDemand={...demand,customerInterview:{participants:0,repeatedProblem:false},waitlistCount:0,purchaseCount:0};
+ const candidate={kind:'market_gap',subtype:'cost_gap',signalIds:[emptyDemand.id,supply.id],domains:['tourism','software'],demandTypes:['unmet_need'],supplyTypes:['technology'],compatibility:.9,structured:true};
+ const result=validateOpportunity(candidate,{signals:[emptyDemand,supply],now});
+ assert.equal(result.dimensions.directDemandSourceCount,0);
+ assert.equal(result.validated,false);
+});
