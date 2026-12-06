@@ -181,6 +181,8 @@ test('validation requires independent supporting evidence and exposes contradict
  assert.equal(result.evidenceAssessment.contradicting[0].id,'contra-c');
  assert.ok(result.dimensions.barrierCount>=0);
  assert.ok(result.risk>0);
+ assert.equal(result.validated,false,'contradiction-heavy evidence must invalidate the opportunity');
+ assert.equal(result.status,'invalidated');
 });
 test('one supporting publisher plus neutral mentions cannot be validated as corroborated',()=>{
  const rows=[
