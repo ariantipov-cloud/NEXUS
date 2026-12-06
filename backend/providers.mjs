@@ -32,9 +32,11 @@ async function requestJson(fetchImpl,url,init,provider,timeoutMs){
 }
 export function createBraveProvider({apiKey,fetchImpl=fetch,timeoutMs=9000,country='ALL',searchLang='ru'}={}){
  if(!apiKey)throw new Error('Brave API key is required');
- return {name:'brave',async search(query,{limit=10,freshness=null}={}){
+ return {name:'brave',async search(query,{limit=10,freshness=null,language=null}={}){
   const url='https://api.search.brave.com/res/v1/web/search';
-  const body={q:query,count:Math.min(20,Math.max(1,limit)),country,search_lang:searchLang,extra_snippets:true,text_decorations:false};
+  const requestedLanguage=String(language??'').trim().toLowerCase().split(/[-_]/)[0];
+  const effectiveLanguage=/^[a-z]{2}$/.test(requestedLanguage)?requestedLanguage:searchLang;
+  const body={q:query,count:Math.min(20,Math.max(1,limit)),country,search_lang:effectiveLanguage,extra_snippets:true,text_decorations:false};
   if(freshness)body.freshness=freshness;
   const data=await requestJson(fetchImpl,url,{method:'POST',headers:{'Content-Type':'application/json','X-Subscription-Token':apiKey},body:JSON.stringify(body)},'brave',timeoutMs);
   return (data.web?.results??[]).map(r=>normalizeCandidate('brave',{title:r.title,url:r.url,description:[r.description,...(r.extra_snippets??[])].filter(Boolean).join(' '),publishedAt:r.page_age??r.age??null}));
@@ -145,10 +147,22 @@ export async function searchProviders({plan,providers,limitPerVariant=8,timeoutM
   })());}
  }
  const batches=await Promise.all(tasks);
- const seen=new Set(),results=[];
+ const byIdentity=new Map(),results=[];
  for(const batch of batches)for(const row of batch.results){
   const key=row.canonicalUrl||canonicalize(row.url)||`${row.title}|${row.body}`;
-  if(!key||seen.has(key))continue; seen.add(key); results.push({...row,matchedQuery:batch.query});
+  if(!key)continue;
+  const sourceEvidence={provider:batch.provider,matchedQuery:batch.query,url:row.url??null,title:String(row.title??'').slice(0,1000)||null,snippet:String(row.body??'').slice(0,1000)||null,publishedAt:row.publishedAt??null};
+  const existingIndex=byIdentity.get(key);
+  if(existingIndex!==undefined){
+   const existing=results[existingIndex];
+   const evidenceKey=JSON.stringify(sourceEvidence);
+   if(!existing.sourceProvenance.some(item=>JSON.stringify(item)===evidenceKey))existing.sourceProvenance.push(sourceEvidence);
+   if(!existing.sourceProviders.includes(batch.provider))existing.sourceProviders.push(batch.provider);
+   if(!existing.matchedQueries.includes(batch.query))existing.matchedQueries.push(batch.query);
+   continue;
+  }
+  byIdentity.set(key,results.length);
+  results.push({...row,matchedQuery:batch.query,matchedQueries:[batch.query],sourceProviders:[batch.provider],sourceProvenance:[sourceEvidence]});
  }
  return {results,providerRuns:batches.map(({provider,query,results,error})=>({provider,query,count:results.length,error:error??null}))};
 }
