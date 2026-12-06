@@ -1,0 +1,30 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {loadMigrations,planMigrations,preflightMigrationDependencies} from './migrate.mjs';
+
+test('migration loader sorts numbered SQL files and computes stable SHA-256 checksums',async()=>{
+ const migrations=await loadMigrations();
+ assert.equal(migrations.length,11);
+ assert.deepEqual(migrations.map(x=>x.name),[...migrations.map(x=>x.name)].sort((a,b)=>a.localeCompare(b,'en')));
+ assert.ok(migrations.every(x=>/^[a-f0-9]{64}$/.test(x.checksum)&&x.sql.length>0));
+});
+
+test('preflight refuses migration 002 before any write when legacy prerequisites are absent',async()=>{
+ const client={async query(sql){if(sql.includes('to_regclass'))return{rows:[{users:null,interests:null}]};throw new Error('Unexpected write');}};
+ await assert.rejects(()=>preflightMigrationDependencies(client,[{name:'002_discovery_worker.sql'}]),/No migrations were applied/);
+});
+
+test('migration plan is read-only and reports pending migrations',async()=>{
+ const migrations=[{name:'001_first.sql',checksum:'a'.repeat(64)},{name:'002_second.sql',checksum:'b'.repeat(64)}];
+ const statements=[];
+ const client={async query(sql){statements.push(sql);if(sql.includes('to_regclass'))return{rows:[{users:'nexus_demo_users',interests:'nexus_demo_interests',table_name:null}]};return{rows:[]};}};
+ const plan=await planMigrations(client,migrations);
+ assert.deepEqual(plan.map(x=>x.status),['pending','pending']);
+ assert.equal(statements.some(sql=>/^\\s*(CREATE|INSERT|UPDATE|DELETE|ALTER)/i.test(sql)),false);
+});
+
+test('migration plan refuses changed checksums for previously applied migrations',async()=>{
+ const migrations=[{name:'001_first.sql',checksum:'a'.repeat(64)}];
+ const client={async query(sql){if(sql.includes('to_regclass'))return{rows:[{users:'users',interests:'interests',table_name:'nexus_schema_migrations'}]};if(sql.includes('SELECT name,checksum'))return{rows:[{name:'001_first.sql',checksum:'c'.repeat(64)}]};throw new Error('Unexpected write');}};
+ await assert.rejects(()=>planMigrations(client,migrations),/checksum mismatch/);
+});
