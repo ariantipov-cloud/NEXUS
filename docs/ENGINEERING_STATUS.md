@@ -143,3 +143,13 @@ The benchmark is synthetic regression coverage only. It is not evidence of live-
 - Temporal signal constellations now use the same entity identity evidence to connect observations whose source text is in different languages. Entity-backed motifs are retained separately from lexical motifs and keep their supporting observation IDs, source diversity and active days.
 - Added regression tests for localized aliases, stable external IDs, entity type collisions, and a Japanese/English/German cross-language signal cluster.
 - Verification is pending the full backend CI run. These are development-branch changes only; no production API cutover, migration, paid provider activation, or deployment was performed.
+
+
+## Evidence-backed causal event chains — 2026-12-06
+- Causal hypothesis matching now accepts typed, verified entity aliases, canonical IDs, and type-scoped external identifiers. This allows cross-language observations to be associated without guessing translations.
+- Geographic entities are excluded from causal entity matching. A shared city/country can provide context but cannot create an event relationship.
+- The opportunity candidate generator now composes causal edges into bounded event-chain candidates only when at least three observations, at least two publisher identities, and a source-stated or plausible mechanism hypothesis are present.
+- Every chain retains the underlying causal edges, confidence assessments, contradiction status, source evidence and falsification checks. The output explicitly marks causalityProven=false; temporal order and entity overlap are not treated as proof.
+- Added integration tests for a multilingual three-source event chain and rejection of same-publisher repetition.
+- A prior complete CI run passed tests, syntax, deterministic benchmarks, and PostgreSQL/API integration smoke before this causal-chain integration. The new commits still require a fresh full CI run before verification.
+- Development branch only. No production Search API cutover, production migration, paid provider activation, or deployment was performed.
