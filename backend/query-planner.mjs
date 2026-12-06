@@ -66,7 +66,8 @@ function detectIntent(raw){
  const event=/афиша|мероприят|концерт|выставк|мастер.?класс|куда сходить|things to do|events|meetup|встречи/.test(q);
  const telegram=/telegram|телеграм|телеграме|канал|каналы|группа в тг/.test(q);
  const locations=extractLocations(raw);
- return {category:transaction?'classifieds':event?'local_events':'general',sourceScope:telegram?'telegram':'all',dateFilter:extractDate(raw),locations,requiresLocation:locations.length>0};
+ const localScope=/(?:\\bnear me\\b|\\bnearby\\b|\\baround me\\b|\\bclose to me\\b|рядом со мной|поблизости|рядом со мной|рядом$)/iu.test(q);
+ return {category:transaction?'classifieds':event?'local_events':'general',sourceScope:telegram?'telegram':'all',dateFilter:extractDate(raw),scope:localScope?'local':'global',locations,requiresLocation:locations.length>0||localScope};
 }
 export function buildQueryPlan(raw,{maxVariants=3,semanticVariants=[],intent:upstreamIntent=null,requiredLocation=null}={}){
  const original=String(raw??'').trim().replace(/\s+/g,' ');
@@ -74,10 +75,12 @@ export function buildQueryPlan(raw,{maxVariants=3,semanticVariants=[],intent:ups
  const language=detectLanguage(original);
  const inferred=detectIntent(original);
  // An explicit place in the user's query outranks any inferred profile/default location.
- const suppliedLocations=inferred.locations.length?inferred.locations:
-   (requiredLocation ? [requiredLocation] :
-    (upstreamIntent?.location ? [upstreamIntent.location] :
-     (Array.isArray(upstreamIntent?.locations) ? upstreamIntent.locations : [])));
+ const explicitLocalScope=inferred.scope==='local'||upstreamIntent?.useUserLocation===true||upstreamIntent?.scope==='local';
+ // A profile/current location is context, never an implicit global-search filter.
+ const contextualLocations=explicitLocalScope
+   ? (requiredLocation ? [requiredLocation] : upstreamIntent?.location ? [upstreamIntent.location] : Array.isArray(upstreamIntent?.locations) ? upstreamIntent.locations : [])
+   : [];
+ const suppliedLocations=inferred.locations.length?inferred.locations:contextualLocations;
  const normalizedLocations=suppliedLocations.map(value=>{
   const rawValue=String(value).trim();
   const alias=LOCATION_ALIASES.find(x=>x.key===rawValue || x.re.test(rawValue));
