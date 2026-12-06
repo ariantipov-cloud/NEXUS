@@ -65,3 +65,22 @@ test('a single untyped shared entity is not sufficient because it may only be ge
  const right={id:'r',title:'Coral reef restoration',entities:['Nha Trang']};
  assert.equal(linkObservationEvidence(left,right).linked,false);
 });
+
+test('cross-language aliases and stable external identifiers connect the same typed entity',()=>{
+ const left={id:'ja',title:'蓄電池の新技術',entities:[{type:'technology',name:'蓄電池',aliases:['battery storage'],externalIds:{wikidata:'Q12345'}}]};
+ const right={id:'en',title:'Battery storage breakthrough',entities:[{type:'technology',name:'Battery storage',aliases:['蓄電池'],externalIds:{wikidata:'Q12345'}}]};
+ const link=linkObservationEvidence(left,right);
+ assert.equal(link.linked,true);
+ assert.equal(link.kind,'shared_entity');
+ assert.ok(link.sharedEntities.length>=1);
+});
+test('entity aliases remain type-scoped and cannot link unrelated entity classes',()=>{
+ const left={id:'a',title:'Mercury research',entities:[{type:'planet',name:'Mercury',aliases:['Mercury']}]};
+ const right={id:'b',title:'Mercury software update',entities:[{type:'product',name:'Mercury',aliases:['Mercury']}]};
+ assert.equal(linkObservationEvidence(left,right).linked,false);
+});
+test('canonical entity identity works even when localized names and aliases differ',()=>{
+ const left={id:'a',title:'Japanese company announcement',entities:[{type:'organization',name:'株式会社サンプル',canonicalId:'org:sample-global'}]};
+ const right={id:'b',title:'Sample Global expands',entities:[{type:'organization',name:'Sample Global',canonicalId:'org:sample-global'}]};
+ assert.equal(linkObservationEvidence(left,right).kind,'shared_entity');
+});

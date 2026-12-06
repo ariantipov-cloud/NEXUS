@@ -36,7 +36,7 @@ test('records Groq judge failures instead of hiding fallback mode',async()=>{
 
 test('batch bridge planning uses one Groq request for multiple pairs',async()=>{
  let calls=0;
- const planner=createBridgeDiscovery({apiKey:'test',fetchImpl:async(_url,init)=>{calls++;const body=JSON.parse(init.body);assert.equal(body.max_tokens,4096);assert.equal(body.messages[1].content.includes('photography'),true);return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({plans:[
+ const planner=createBridgeDiscovery({apiKey:'test',fetchImpl:async(_url,init)=>{calls++;const body=JSON.parse(init.body);assert.equal(body.max_tokens,512);assert.equal(body.messages[1].content.includes('photography'),true);return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({plans:[
   {id:'0',bridge:'Photographers cover cycling events',queries:['photographers at cycling races']},
   {id:'1',bridge:'Boxing media projects',queries:['boxing gym video production']}
  ]})}}]}),{status:200});}});
@@ -267,4 +267,21 @@ test('batch bridge judge receives coarse user location and guards against remote
  assert.equal(userPayload.candidates[0].location,'Nha Trang, Vietnam');
  assert.match(system,/different city, region or country/);
  assert.equal(rows.length,0);
+});
+
+test('rate-limit telemetry classifies TPM, RPD and honors provider reset headers',async()=>{
+ const cases=[
+  {body:{error:{type:'tokens per minute rate limit exceeded'}},headers:{'x-ratelimit-reset-tokens':'2m'},type:'tpm',cooldown:120},
+  {body:{error:{code:'requests_per_day_exceeded'}},headers:{'x-ratelimit-reset-requests':'1h'},type:'rpd',cooldown:3600},
+  {body:{error:{message:'daily token limit reached'}},headers:{'retry-after':'300'},type:'tpd',cooldown:300}
+ ];
+ for(const item of cases){
+  const planner=createBridgeDiscovery({apiKey:'test',fetchImpl:async()=>new Response(JSON.stringify(item.body),{status:429,headers:item.headers})});
+  await planner.generatePlans([{id:'0',interestA:'photography',interestB:'cycling'}]);
+  const stats=planner.getStats();
+  assert.equal(stats.rateLimitLastType,item.type);
+  assert.equal(stats.rateLimitLastCooldownSeconds,item.cooldown);
+  assert.equal(stats.rateLimitCount,1);
+  assert.ok(stats.queryFallbackReasons.some(x=>/http_429/.test(x)));
+ }
 });

@@ -77,3 +77,10 @@ test('unsafe URL host is never accepted as a publisher identity',()=>{
  const row=normalizeObservation({id:'unsafe-publisher',provider:'aggregator',title:'Evidence without a usable URL',url:'javascript:alert(1)'});
  assert.equal(row.publisherDomain,'aggregator');
 });
+
+test('alternate publisher provenance contributes to discovery source diversity',()=>{
+ const {items}=normalizeEvidenceBatch([{id:'primary',provider:'brave',url:'https://primary.example/story',title:'Shared story',provenance:{sourceEvidence:[{provider:'rss',url:'https://secondary.example/story',publisherDomain:'secondary.example',title:'Shared story'}]}}]);
+ assert.equal(items.length,1);
+ assert.deepEqual(items[0].alternatePublisherDomains,['secondary.example']);
+ assert.deepEqual(items[0].alternateSources,['rss']);
+});
