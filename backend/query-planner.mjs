@@ -148,8 +148,11 @@ export function evaluateCandidateConstraints(plan,candidate={},now=Date.now()){
   else{date='unknown';reasons.push('date_window_unknown');}
  }
  if(intent.category&&intent.category!=='general'){
-  const got=String(candidate.category??'').toLowerCase();
-  category=got?(got===String(intent.category).toLowerCase()?'pass':'reject'):'unknown';
+  const got=String(candidate.category??'').toLowerCase().replace(/[ -]+/g,'_');
+  const expected=String(intent.category).toLowerCase().replace(/[ -]+/g,'_');
+  const aliases={local_events:new Set(['local_events','local_event','events','event','meetup','meetups','concert','concerts']),classifieds:new Set(['classifieds','classified','marketplace','listing','listings','for_sale','real_estate'])};
+  const compatible=aliases[expected]??new Set([expected]);
+  category=got?(compatible.has(got)?'pass':'reject'):'unknown';
   if(category==='reject')reasons.push('category_mismatch');
  }
  return {accepted:reasons.length===0,source,date,category,reasons};
