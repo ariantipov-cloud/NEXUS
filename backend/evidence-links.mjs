@@ -15,7 +15,7 @@ const entityEvidence=row=>{
   if(canonical)typed.add('canonical:'+type+':'+canonical);
   for(const [namespace,value] of Object.entries(entity.externalIds??entity.external_ids??{})){
    const ns=clean(namespace),id=clean(value);
-   if(ns&&id)typed.add('external:'+ns+':'+id);
+   if(ns&&id)typed.add('external:'+type+':'+ns+':'+id);
   }
  }
  return{typed,untyped};
