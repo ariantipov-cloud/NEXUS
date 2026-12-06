@@ -37,7 +37,7 @@ const MAX_INTERESTS=8;
 const MAX_PAIRS=Number(process.env.NEXUS_WORKER_MAX_PAIRS??6);
 const pool=new Pool({connectionString:DATABASE_URL,ssl:process.env.PGSSLMODE==='disable'?false:{rejectUnauthorized:false},max:2,connectionTimeoutMillis:10000,idleTimeoutMillis:10000});
 const aiBudgetStore=AI_BUDGET_CONFIGURED?createPostgresProviderBudgetStore(pool,{dailyLimitUnits:AI_DAILY_BUDGET_UNITS,monthlyLimitUnits:AI_MONTHLY_BUDGET_UNITS}):null;
-const bridgeDiscovery=createBridgeDiscovery({apiKey:INTELLIGENCE_API_KEY,baseUrl:INTELLIGENCE_BASE_URL,model:INTELLIGENCE_MODEL,provider:INTELLIGENCE_PROVIDER,maxCallsPerRun:Number(process.env.NEXUS_AI_MAX_CALLS_PER_RUN??4),timeoutMs:Number(process.env.NEXUS_AI_TIMEOUT_MS??25000),budgetStore:aiBudgetStore,estimatedCallUnits:AI_ESTIMATED_CALL_UNITS,inputMicroUsdPer1kTokens:AI_INPUT_RATE,outputMicroUsdPer1kTokens:AI_OUTPUT_RATE});
+const bridgeDiscovery=createBridgeDiscovery({apiKey:INTELLIGENCE_API_KEY,baseUrl:INTELLIGENCE_BASE_URL,model:INTELLIGENCE_MODEL,provider:INTELLIGENCE_PROVIDER,maxCallsPerRun:Number(process.env.NEXUS_AI_MAX_CALLS_PER_RUN??4),timeoutMs:Number(process.env.NEXUS_AI_TIMEOUT_MS??45000),budgetStore:aiBudgetStore,estimatedCallUnits:AI_ESTIMATED_CALL_UNITS,inputMicroUsdPer1kTokens:AI_INPUT_RATE,outputMicroUsdPer1kTokens:AI_OUTPUT_RATE});
 const knowledgeBudgetStore=KNOWLEDGE_EXTRACTION_ENABLED?createPostgresProviderBudgetStore(pool,{dailyLimitUnits:KNOWLEDGE_DAILY_BUDGET_UNITS,monthlyLimitUnits:KNOWLEDGE_MONTHLY_BUDGET_UNITS}):null;
 
 const tokens=value=>normalizedTokens(value);
