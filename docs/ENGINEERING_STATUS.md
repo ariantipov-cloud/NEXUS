@@ -162,3 +162,13 @@ The benchmark is synthetic regression coverage only. It is not evidence of live-
 - The first CI run after adding the causal ranking component exposed a calibration regression: a previously priority-ranked commercial-proof fixture fell to investigate. The ranking formula was adjusted to preserve the existing commercial/evidence weights and add causal coherence as a bounded incremental component instead of taking weight away from established dimensions.
 - Verification: the candidate-deduplication/causal-chain iteration passed the full backend CI, syntax checks, deterministic benchmarks and PostgreSQL/API integration smoke. The later ranking iteration exposed the calibration regression above; the fix has been committed but a fresh CI run for that exact fix is still pending. Do not mark the ranking iteration verified until it passes.
 - Development branch only. No production Search API cutover, production migration, paid provider activation, or production rollout was performed.
+
+
+## Source independence and temporal acceleration hardening — 2026-12-06
+- Critical false-independence path fixed in causal-chain candidate generation: distinct domains are no longer treated as independent publishers when they share publisher-family/network/owner/syndication metadata. Candidate generation now uses the same publisher identity normalization as evidence normalization and the causal hypothesis engine.
+- Added regression coverage for three different outlet domains belonging to one publisher family; this must not produce a multi-source causal chain.
+- Critical temporal scoring weakness addressed: weak-signal acceleration no longer compares the first and second halves of an arbitrary-sized cluster by raw article count. It now compares equal 14-day windows anchored to the newest observation and counts distinct publisher-family independence keys in each window. When no baseline window exists, acceleration is neutral (0.5), not fabricated growth.
+- The constellation output now includes the acceleration window size, independent-source counts and baseline-availability flag for explainability.
+- Added regression coverage where multiple recent articles from one publisher family must count as one independent source, even when domains differ.
+- Verification status: code and tests committed to the development branch. GitHub workflow runs for the newest commits have not yet been surfaced by the connector, so these latest changes are pending CI verification. Earlier causal-chain integration passed its full CI run; the subsequent ranking calibration regression was corrected but likewise awaits a fresh green run.
+- No production deployment, migration, provider spend, or production cutover.
