@@ -324,3 +324,18 @@ test('substantive interview and deployed prototype evidence pass direct evidence
  assert.equal(result.dimensions.directFeasibilitySourceCount,1);
  assert.ok(result.validated);
 });
+
+test('stale evidence cannot remain validated or actionable',()=>{
+ const oldNow=Date.parse('2026-12-05T12:00:00Z');
+ const staleAt=new Date(oldNow-210*86400000).toISOString();
+ const signals=[
+  {id:'stale-buyer',publisherDomain:'buyer-stale.example',publishedAt:staleAt,title:'Small hotels need multilingual guest support',domains:['tourism'],demandSignals:['unmet_need'],customerInterview:{participants:8,repeatedProblem:true,problemStatement:'Repeated costly guest support problem'},entities:['guest support']},
+  {id:'stale-solution',publisherDomain:'vendor-stale.example',publishedAt:staleAt,title:'Translation API software enables multilingual guest support',domains:['software'],supplySignals:['technology'],workingPrototype:{status:'deployed',name:'Translation API',verified:true},entities:['guest support']},
+  {id:'stale-market',publisherDomain:'market-stale.example',publishedAt:staleAt,title:'Demand for multilingual guest support is growing',domains:['tourism'],entities:['guest support']}
+ ];
+ const candidate={kind:'market_gap',subtype:'multi_source_intersection',signalIds:signals.map(x=>x.id),domains:['tourism','software'],demandTypes:['unmet_need'],supplyTypes:['technology'],hasDemand:true,hasSupply:true,structured:true,compatibility:.9,evidence:signals.map(x=>({id:x.id}))};
+ const result=validateOpportunity(candidate,{signals,now:oldNow});
+ assert.equal(result.status,'expired');
+ assert.equal(result.validated,false);
+ assert.equal(result.actionable,false);
+});
