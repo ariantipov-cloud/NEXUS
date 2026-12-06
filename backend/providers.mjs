@@ -84,11 +84,11 @@ export function createOsmProvider({fetchImpl=fetch,timeoutMs=15000,radiusMeters=
  const cache=new Map(); let lastRequestAt=0;
  const pause=async()=>{const wait=Math.max(0,minIntervalMs-(Date.now()-lastRequestAt));if(wait)await new Promise(r=>setTimeout(r,wait));lastRequestAt=Date.now();};
  const getJson=async(url,init={},signal=null)=>requestJson(fetchImpl,url,{...init,headers:{'User-Agent':userAgent,Accept:'application/json',...(init.headers??{})}},'osm',timeoutMs,signal);
- const geocode=async location=>{
+ const geocode=async(location,signal=null)=>{
   const key='geo:'+location.toLowerCase();
   const cached=cache.get(key);if(cached&&cached.expires>Date.now())return cached.value;
-  await pause();const url=new URL(nominatimUrl);url.searchParams.set('q',location);url.searchParams.set('format','jsonv2');url.searchParams.set('limit','1');
-  const rows=await getJson(url.toString());const row=rows?.[0];
+  if(signal?.aborted)throw new ProviderError('osm','request_aborted');await pause();const url=new URL(nominatimUrl);url.searchParams.set('q',location);url.searchParams.set('format','jsonv2');url.searchParams.set('limit','1');
+  const rows=await getJson(url.toString(),{},signal);const row=rows?.[0];
   if(!row||!Number.isFinite(Number(row.lat))||!Number.isFinite(Number(row.lon)))return null;
   const value={lat:Number(row.lat),lon:Number(row.lon),label:clean(row.display_name??location).split(',').slice(0,3).join(', ')};
   cache.set(key,{value,expires:Date.now()+cacheTtlMs});return value;
@@ -97,7 +97,7 @@ export function createOsmProvider({fetchImpl=fetch,timeoutMs=15000,radiusMeters=
   const location=Array.isArray(locations)?locations.find(x=>typeof x==='string'&&x.trim()):null;
   if(!location)return [];
   const place=String(location).replace(/[_-]+/g,' ').trim();if(!place)return [];
-  if(signal?.aborted)throw new ProviderError('osm','request_aborted');const center=await geocode(place);if(!center)return [];
+  if(signal?.aborted)throw new ProviderError('osm','request_aborted');const center=await geocode(place,signal);if(!center)return [];
   const radius=Math.min(10000,Math.max(500,Number(radiusMeters)||5000));
   const count=Math.min(100,Math.max(1,Number(maxElements)||60));
   const q=`[out:json][timeout:15];(nwr(around:${radius},${center.lat},${center.lon})[tourism];nwr(around:${radius},${center.lat},${center.lon})[leisure];nwr(around:${radius},${center.lat},${center.lon})[amenity];nwr(around:${radius},${center.lat},${center.lon})[natural];nwr(around:${radius},${center.lat},${center.lon})[route]; );out center ${count};`;
