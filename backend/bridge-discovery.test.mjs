@@ -268,3 +268,20 @@ test('batch bridge judge receives coarse user location and guards against remote
  assert.match(system,/different city, region or country/);
  assert.equal(rows.length,0);
 });
+
+test('rate-limit telemetry classifies TPM, RPD and honors provider reset headers',async()=>{
+ const cases=[
+  {body:{error:{type:'tokens per minute rate limit exceeded'}},headers:{'x-ratelimit-reset-tokens':'2m'},type:'tpm',cooldown:120},
+  {body:{error:{code:'requests_per_day_exceeded'}},headers:{'x-ratelimit-reset-requests':'1h'},type:'rpd',cooldown:3600},
+  {body:{error:{message:'daily token limit reached'}},headers:{'retry-after':'300'},type:'tpd',cooldown:300}
+ ];
+ for(const item of cases){
+  const planner=createBridgeDiscovery({apiKey:'test',fetchImpl:async()=>new Response(JSON.stringify(item.body),{status:429,headers:item.headers})});
+  await planner.generatePlans([{id:'0',interestA:'photography',interestB:'cycling'}]);
+  const stats=planner.getStats();
+  assert.equal(stats.rateLimitLastType,item.type);
+  assert.equal(stats.rateLimitLastCooldownSeconds,item.cooldown);
+  assert.equal(stats.rateLimitCount,1);
+  assert.ok(stats.queryFallbackReasons.some(x=>/http_429/.test(x)));
+ }
+});
