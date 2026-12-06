@@ -383,3 +383,18 @@ test('opportunity engine signal history merges old observations and deduplicates
  assert.deepEqual(merged.map(x=>x.id),['same','fresh','older-a','older-b']);
  assert.equal(merged[0].title,'Current version','current batch wins duplicate IDs');
 });
+
+test('opportunity engine signal history deduplicates canonical URLs across UUID and graph IDs',()=>{
+ const current=[
+  {id:'core-uuid-1',url:'https://example.test/story?utm_source=current',title:'Fresh current publication'},
+  {id:'core-uuid-2',url:'https://example.test/new',title:'Another current publication'}
+ ];
+ const historical=[
+  {id:'graph-hash-1',url:'https://www.example.test/story#section',title:'Older graph copy'},
+  {id:'graph-hash-2',url:'https://example.test/old',title:'Historical publication'},
+  {id:'graph-hash-3',url:'https://example.test/new?ref=archive',title:'Duplicate of current second'}
+ ];
+ const merged=mergeOpportunitySignalHistory(current,historical);
+ assert.deepEqual(merged.map(x=>x.id),['core-uuid-1','core-uuid-2','graph-hash-2']);
+ assert.equal(merged[0].title,'Fresh current publication','current signal wins across different ID systems');
+});
