@@ -255,3 +255,16 @@ test('batch AI judge cannot override an explicit semantic contradiction',async()
  assert.equal(planner.getStats().judgeProviderSuccess,1);
  assert.equal(planner.getStats().judgeCandidatesAccepted,0);
 });
+
+
+test('batch bridge judge receives coarse user location and guards against remote local listings',async()=>{
+ let system='',userPayload=null;
+ const planner=createBridgeDiscovery({apiKey:'test',fetchImpl:async(_url,init)=>{
+  const body=JSON.parse(init.body);system=body.messages[0].content;userPayload=JSON.parse(body.messages[1].content);
+  return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({results:[{id:'0',relevant:false,score:0.2,reason:'Rome is outside the supplied local area.'}]})}}]}),{status:200});
+ }});
+ const rows=await planner.judgeBatch([{id:'p',interestA:'Рассветы',interestB:'Экскурсии',bridge:'Рассветные экскурсии',location:'Nha Trang, Vietnam',candidates:[{title:'Экскурсия на рассвете в Риме',snippet:'Rome dawn walking tour',url:'https://example.test/rome'}]}]);
+ assert.equal(userPayload.candidates[0].location,'Nha Trang, Vietnam');
+ assert.match(system,/different city, region or country/);
+ assert.equal(rows.length,0);
+});
