@@ -76,7 +76,13 @@ export function formulateOpportunityThesis(candidate,signals=[],{now=Date.now()}
  if(!geography.length)missing.push('initial target geography');
  return {
   version:'opportunity-thesis-v1',
-  oneLine:hasNeed&&hasOffer&&hasBuyer?'Test whether '+solution.value+' can solve '+problem.value+' for '+buyer.value+'.':'Potential opportunity across '+compact(candidate.domains??[],3).join(' × ')+': key commercial components remain unverified.',
+  oneLine:hasNeed&&hasOffer&&hasBuyer
+   ? (rows.some(row=>/[А-Яа-яЁё]/u.test([row.title,row.summary,row.body].join(' ')))
+      ? 'Проверить, может ли '+solution.value+' решить проблему «'+problem.value+'» для '+buyer.value+'.'
+      : 'Test whether '+solution.value+' can solve '+problem.value+' for '+buyer.value+'.')
+   : (rows.some(row=>/[А-Яа-яЁё]/u.test([row.title,row.summary,row.body].join(' ')))
+      ? 'Гипотеза на стыке '+compact(candidate.domains??[],3).join(' × ')+'. Нужны подтверждения конкретной проблемы, решения и покупателя.'
+      : 'Hypothesis across '+compact(candidate.domains??[],3).join(' × ')+'. A specific problem, solution and buyer still need evidence.'),
   buyer:{...buyer,endUser:user,geography:compact(geography,5)},
   problem,solution,valueMechanism,
   whyNow:timing,
