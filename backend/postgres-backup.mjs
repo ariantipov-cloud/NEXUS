@@ -2,7 +2,7 @@ import {spawn as nodeSpawn} from 'node:child_process';
 import {mkdtemp,readFile,rm,stat} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {HeadObjectCommand} from '@aws-sdk/client-s3';
+import {S3Client,HeadObjectCommand,PutObjectCommand} from '@aws-sdk/client-s3';
 
 const dateKey=(date)=>date.toISOString().slice(0,10);
 
@@ -60,4 +60,53 @@ export async function hasDailyBackup({client,bucket,key}={}){
  if(!client||!bucket||!key)throw new Error('backup_check_missing_configuration');
  try{await client.send(new HeadObjectCommand({Bucket:bucket,Key:key}));return true;}
  catch(error){if(error?.$metadata?.httpStatusCode===404||error?.name==='NotFound'||error?.name==='NoSuchKey')return false;throw error;}
+}
+
+
+export function createR2BackupStorage(env=process.env){
+ const required=['R2_ACCOUNT_ID','R2_ACCESS_KEY_ID','R2_SECRET_ACCESS_KEY','R2_BUCKET_NAME','R2_ENDPOINT'];
+ const missing=required.filter(name=>!env[name]);
+ if(missing.length)throw new Error('backup_missing_R2_configuration:'+missing.join(','));
+ const bucket=env.R2_BUCKET_NAME;
+ const client=new S3Client({
+  region:'auto',
+  endpoint:env.R2_ENDPOINT||('https://'+env.R2_ACCOUNT_ID+'.r2.cloudflarestorage.com'),
+  forcePathStyle:true,
+  credentials:{accessKeyId:env.R2_ACCESS_KEY_ID,secretAccessKey:env.R2_SECRET_ACCESS_KEY}
+ });
+ return {
+  hasObject:key=>hasDailyBackup({client,bucket,key}),
+  putObject:({key,body,contentType})=>client.send(new PutObjectCommand({Bucket:bucket,Key:key,Body:body,ContentType:contentType})),
+  destroy:()=>client.destroy()
+ };
+}
+
+export async function runDailyPostgresBackup({
+ client,env=process.env,now=new Date(),spawn=nodeSpawn,workingDirectory=tmpdir(),
+ toolchain=null,storageFactory=createR2BackupStorage
+}={}){
+ if(!client||typeof client.query!=='function')throw new Error('backup_missing_postgres_client');
+ if(!env.DATABASE_URL)return{status:'not_configured',reason:'database_url_missing'};
+ const r2Names=['R2_ACCOUNT_ID','R2_ACCESS_KEY_ID','R2_SECRET_ACCESS_KEY','R2_BUCKET_NAME','R2_ENDPOINT'];
+ const missingR2=r2Names.filter(name=>!env[name]);
+ if(missingR2.length)return{status:'not_configured',reason:'r2_configuration_missing',missing:missingR2};
+ const available=toolchain??await checkPostgresBackupTools({spawn});
+ if(!available.available)return{status:'toolchain_unavailable',toolchain:available};
+ const lock=await client.query("SELECT pg_try_advisory_lock(hashtext('nexus-postgres-daily-backup')) AS locked");
+ if(!lock.rows?.[0]?.locked)return{status:'skipped_locked'};
+ let storage;
+ try{
+  storage=storageFactory(env);
+  const key='postgres/daily/nexus-'+dateKey(now)+'.dump';
+  if(await storage.hasObject(key))return{status:'already_backed_up',key};
+  const result=await createPostgresBackup({
+   databaseUrl:env.DATABASE_URL,
+   storage:{putObject:({key:objectKey,body,contentType})=>storage.putObject({key:objectKey,body,contentType})},
+   now,spawn,workingDirectory
+  });
+  return{status:'uploaded',key:result.key,bytes:result.bytes};
+ }finally{
+  try{storage?.destroy?.();}catch{}
+  await client.query("SELECT pg_advisory_unlock(hashtext('nexus-postgres-daily-backup'))").catch(()=>{});
+ }
 }
