@@ -25,3 +25,7 @@ Do not run `migrate:apply` against production until:
 4. The application deployment and migration window are coordinated.
 
 After migrations, verify `assertNexusSchema`, tenant-isolation tests, API health, and worker ingestion before exposing the new API to users.
+
+## Current production blocker (verified 2026-12-06)
+
+The Railway Postgres service currently reports point-in-time recovery disabled and no volume backup schedules. Do not apply the migration set to that production database until a restorable backup is available and verified. This is a release gate, not a cosmetic warning.
