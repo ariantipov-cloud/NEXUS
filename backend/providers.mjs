@@ -31,13 +31,13 @@ async function requestJson(fetchImpl,url,init,provider,timeoutMs){
   throw new ProviderError(provider,e.name==='AbortError'?'request_timeout':String(e.message??e));
  }finally{clearTimeout(timer);}
 }
-export function createBraveProvider({apiKey,fetchImpl=fetch,timeoutMs=9000,country='ALL',searchLang='ru'}={}){
+export function createBraveProvider({apiKey,fetchImpl=fetch,timeoutMs=9000,country='ALL',searchLang=null}={}){
  if(!apiKey)throw new Error('Brave API key is required');
  return {name:'brave',async search(query,{limit=10,freshness=null,language=null}={}){
   const url='https://api.search.brave.com/res/v1/web/search';
   const requestedLanguage=String(language??'').trim().toLowerCase().split(/[-_]/)[0];
-  const effectiveLanguage=/^[a-z]{2}$/.test(requestedLanguage)?requestedLanguage:searchLang;
-  const body={q:query,count:Math.min(20,Math.max(1,limit)),country,search_lang:effectiveLanguage,extra_snippets:true,text_decorations:false};
+  const effectiveLanguage=/^[a-z]{2}$/.test(requestedLanguage)&&requestedLanguage!=='un'?requestedLanguage:searchLang;
+  const body={q:query,count:Math.min(20,Math.max(1,limit)),country,...(effectiveLanguage?{search_lang:effectiveLanguage}:{}),extra_snippets:true,text_decorations:false};
   if(freshness)body.freshness=freshness;
   const data=await requestJson(fetchImpl,url,{method:'POST',headers:{'Content-Type':'application/json','X-Subscription-Token':apiKey},body:JSON.stringify(body)},'brave',timeoutMs);
   return (data.web?.results??[]).map(r=>normalizeCandidate('brave',{title:r.title,url:r.url,description:[r.description,...(r.extra_snippets??[])].filter(Boolean).join(' '),publishedAt:r.page_age??r.age??null}));
