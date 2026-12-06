@@ -135,12 +135,19 @@ export async function saveCoreObservation(client,{url,title='',snippet='',provid
 function canonicalUrl(raw){
  try{const u=new URL(raw);if(!['http:','https:'].includes(u.protocol))return null;u.hash='';u.hostname=u.hostname.toLowerCase().replace(/^www\./,'');if((u.protocol==='https:'&&u.port==='443')||(u.protocol==='http:'&&u.port==='80'))u.port='';for(const k of [...u.searchParams.keys()])if(/^(utm_|fbclid|gclid|ref$)/i.test(k))u.searchParams.delete(k);u.searchParams.sort();return u.toString().replace(/\/$/,'');}catch{return null;}
 }
+let searchShapeLogged=false;
 async function search(query){
  const url=API_URL+'/api/search?q='+encodeURIComponent(query);
  const response=await fetch(url,{headers:{'x-nexus-internal-token':INTERNAL_TOKEN,'accept':'application/json'},signal:AbortSignal.timeout(45000)});
  if(!response.ok){const detail=(await response.text()).replace(/\\s+/g,' ').slice(0,220);throw new Error('search_api_http_'+response.status+(detail?' '+detail:''));}
  const data=await response.json();
- return Array.isArray(data.results)?data.results:[];
+ const results=Array.isArray(data.results)?data.results:[];
+ if(results.length&&!searchShapeLogged){
+  searchShapeLogged=true;
+  const sample=results[0];let host='missing';try{host=new URL(sample.url??sample.canonicalUrl??sample.link??sample.href).hostname;}catch{}
+  console.log('NEXUS search result schema fields='+Object.keys(sample).slice(0,16).join(',')+' urlHost='+host);
+ }
+ return results.map(row=>({...row,url:row.url??row.canonicalUrl??row.link??row.href??row.sourceUrl??''}));
 }
 async function saveDiscovery(client,{userId,interestId=null,url,title,snippet,provider,publishedAt,feedback=null}){
  await client.query(
