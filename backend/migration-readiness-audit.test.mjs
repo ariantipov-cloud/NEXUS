@@ -29,7 +29,7 @@ test('migration readiness audit is read-only and reports all complete schema gro
  assert.equal(report.status,'ready');
  assert.equal(report.migrations.length,11);
  assert.ok(report.migrations.every(x=>x.status==='complete'));
- assert.ok(statements.every(sql=>/^\\s*SELECT/i.test(sql)));
+ assert.ok(statements.every(sql=>sql.trimStart().startsWith('SELECT')));
 });
 
 test('migration readiness marks an incomplete migration when one required column is absent',async()=>{
