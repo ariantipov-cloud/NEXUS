@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import {readdir,readFile} from 'node:fs/promises';
+import {readdir,readFile,mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import pg from 'pg';
 import {createNexusRuntime} from './server.mjs';
 import {createPostgresKnowledgeRepository} from './postgres-knowledge-repository.mjs';
@@ -7,8 +9,11 @@ import {normalizeObservation,normalizeEntity,normalizeRelationship} from './info
 import {createPostgresRepositories} from './postgres-repositories.mjs';
 import {saveCoreObservation,ensureSchema} from './railway-worker.mjs';
 import {createOpportunityEngine} from './opportunity-engine.mjs';
+import {exportTenantOpportunityDataset} from './opportunity-dataset-exporter.mjs';
 import {createDiscoveryService} from './discovery-service.mjs';
+import {createApiV1Handler} from './api-v1-handler.mjs';
 import {createProfile} from './profile-model.mjs';
+import {buildTypedKnowledgeGraph,findEvidencePaths} from './knowledge-graph-engine.mjs';
 
 const {Pool}=pg;
 const databaseUrl=process.env.DATABASE_URL;
@@ -26,7 +31,7 @@ try{
  const workerSchema=await client.query("SELECT to_regclass('nexus_observations') AS table_name");
  assert.ok(workerSchema.rows[0]?.table_name,'Worker must create the shared observation table before ingestion');
  const migrations=(await readdir(new URL('./migrations/',import.meta.url))).filter(x=>x.endsWith('.sql')).sort();
- assert.equal(migrations.length,10,'all ten migrations must be present');
+ assert.equal(migrations.length,11,'all eleven migrations must be present');
  for(const file of migrations)await client.query(await readFile(new URL('./migrations/'+file,import.meta.url),'utf8'));
  const workerNow=Date.now();
  const workerFixtures=[
@@ -46,6 +51,21 @@ try{
  assert.ok(feed.items.length>0,'Authenticated discovery must expose Worker observations');
  const savedOpportunity=feed.opportunities.find(x=>x.evidence.length>=3);
  assert.ok(savedOpportunity,'DiscoveryService must promote Worker observations into a multi-source opportunity');
+ const persistedDetail=await repositories.opportunities.getForUser('ci-worker-user',savedOpportunity.id);
+ assert.ok(persistedDetail,'Opportunity detail must hydrate from PostgreSQL for its owner');
+ assert.ok(persistedDetail.rankBreakdown,'Commercial ranking breakdown must survive persistence');
+ assert.ok(persistedDetail.thesis?.oneLine,'Commercial thesis must survive persistence');
+ assert.ok(Array.isArray(persistedDetail.explanations)&&persistedDetail.explanations.length>0,'Explanation trail must survive persistence');
+ assert.equal(await repositories.opportunities.getForUser('different-tenant',savedOpportunity.id),null,'Cross-tenant opportunity lookup must be indistinguishable from not found');
+ const opportunityApi=createApiV1Handler({authenticate:async()=>({id:'ci-worker-user'}),discovery,sources:{listPublicStatus:async()=>[]}});
+ const detailResponse=await opportunityApi(new Request('https://nexus.test/api/v1/opportunities/'+savedOpportunity.id));
+ assert.equal(detailResponse.status,200,'Authenticated opportunity detail endpoint must return persisted opportunity');
+ const detailBody=await detailResponse.json();
+ assert.equal(detailBody.rankBreakdown.version,'commercial-ranking-v1');
+ assert.equal(detailBody.thesis.oneLine,persistedDetail.thesis.oneLine);
+ const crossTenantApi=createApiV1Handler({authenticate:async()=>({id:'different-tenant'}),discovery,sources:{listPublicStatus:async()=>[]}});
+ const hiddenResponse=await crossTenantApi(new Request('https://nexus.test/api/v1/opportunities/'+savedOpportunity.id));
+ assert.equal(hiddenResponse.status,404,'API must not disclose whether another tenant owns an opportunity');
  const evidenceLinks=await pool.query('SELECT observation_id FROM nexus_opportunity_evidence WHERE user_id=$1 AND opportunity_id=$2',[ 'ci-worker-user',savedOpportunity.id ]);
  assert.ok(evidenceLinks.rows.length>0,'Persisted opportunities must have normalized links to source observations');
  assert.ok(evidenceLinks.rows.every(row=>workerSignals.some(signal=>signal.id===row.observation_id)),'Every normalized evidence link must resolve to a worker observation');
@@ -56,13 +76,29 @@ try{
  const knowledge=createPostgresKnowledgeRepository(pool);
  const observation=normalizeObservation({provider:'ci',url:'https://example.test/graph-evidence',title:'Acme funds Quantum Research Lab',body:'Acme funds Quantum Research Lab to develop advanced materials.'});
  const acme=normalizeEntity({type:'company',name:'Acme'}),lab=normalizeEntity({type:'organization',name:'Quantum Research Lab'});
- const relation=normalizeRelationship({fromEntityId:acme.id,toEntityId:lab.id,type:'funded',evidenceObservationIds:[observation.id],confidence:.91,extractedBy:'integration-smoke'});
+ const relation=normalizeRelationship({fromEntityId:acme.id,toEntityId:lab.id,type:'funded',evidenceObservationIds:[observation.id],confidence:.91,extractedBy:'integration-smoke',direction:'undirected',validFrom:'2026-12-01T00:00:00Z',validTo:'2026-12-31T00:00:00Z',sourceDomains:['example.test'],claimStatus:'attributed_claim'});
  await knowledge.persistGraph('ci-knowledge-user',{observations:[observation],entities:[{...acme,evidenceObservationIds:[observation.id]},{...lab,evidenceObservationIds:[observation.id]}],relationships:[relation]});
  const legacy=await pool.query('SELECT id FROM nexus_observations WHERE canonical_url=$1',[observation.provenance.canonicalUrl]);
  const graph=await knowledge.listGraph('ci-knowledge-user');
  assert.equal(graph.entities.length,2);
  assert.ok(graph.entities.every(entity=>entity.evidenceObservationIds.includes(legacy.rows[0].id)));
- assert.equal(graph.relationships.length,1);
+ assert.equal(graph.relationships.length,1);assert.equal(graph.relationships[0].direction,'undirected');assert.equal(graph.relationships[0].claimStatus,'attributed_claim');assert.deepEqual(graph.relationships[0].sourceDomains,['example.test']);
+ const composedGraph=buildTypedKnowledgeGraph({observations:[observation],entities:graph.entities.map(entity=>({...entity,evidenceObservationIds:entity.knowledgeEvidenceObservationIds})),relationships:graph.relationships,observationEntityLinks:graph.entities.flatMap(entity=>entity.knowledgeEvidenceObservationIds.map(observationId=>({observationId,entityId:entity.id,sourceDomains:['example.test']})))});
+ const graphPaths=findEvidencePaths(composedGraph,{from:{kind:'observation',id:observation.id},to:{kind:'entity',id:lab.id},maxDepth:2});
+ assert.ok(graphPaths.length>0,'Persisted PostgreSQL graph must compose into evidence-backed multi-hop paths');
+ assert.ok(graphPaths[0].edges.every(edge=>edge.evidenceObservationIds.length>0));
+ const exportDir=await mkdtemp(join(tmpdir(),'nexus-eval-'));
+ const exportPath=join(exportDir,'tenant-dataset.json');
+ try{
+  const exported=await exportTenantOpportunityDataset({databaseUrl,userId:'ci-knowledge-user',outputPath:exportPath,limit:100});
+  assert.equal(exported.readOnly,true);
+  assert.ok(exported.signalCount>=1,'Tenant export must include persisted observations');
+  assert.ok(exported.entityCount>=2,'Tenant export must include persisted entities');
+  assert.ok(exported.relationshipCount>=1,'Tenant export must include persisted relationships');
+  const dataset=JSON.parse(await readFile(exportPath,'utf8'));
+  assert.ok(dataset.signals.some(signal=>signal.id===observation.id));
+  assert.ok(dataset.knowledgeGraph.relationships.some(edge=>edge.evidenceObservationIds.includes(observation.id)));
+ }finally{await rm(exportDir,{recursive:true,force:true});}
  const opportunityRepo=createPostgresRepositories(pool).opportunities;
  const stored=await opportunityRepo.upsert('ci-opportunity-user',{fingerprint:'smoke-opportunity',title:'Smoke opportunity',status:'validated',score:.72,confidence:.8,risk:.2,kind:'market_gap',subtype:'demand_gap',dimensions:{demand:.8},hypothesis:{statement:'Test only'},evidence:[{id:legacy.rows[0].id}],domains:['tourism'],nextActions:['Interview customers']});
  assert.ok(stored.id);
