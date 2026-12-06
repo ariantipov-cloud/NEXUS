@@ -47,7 +47,10 @@ export async function auditMigrationReadiness(client){
  const extensions=new Set((extensionResult.rows??[]).map(x=>x.extname));
  const migrations=Object.entries(MIGRATION_REQUIREMENTS).map(([name,requirements])=>{
   const missingTables=(requirements.tables??[]).filter(table=>!(columnsByTable.get(table)?.size));
-  const missingColumns=Object.entries(requirements.columns??{}).flatMap(([table,required])=>required.filter(column=>!columnsByTable.get(table)?.has(column)).map(column=>({table,column})));
+  const requiredColumns=new Map();
+  for(const table of requirements.tables??[])requiredColumns.set(table,REQUIRED_SCHEMA[table]??[]);
+  for(const [table,columns] of Object.entries(requirements.columns??{}))requiredColumns.set(table,[...(requiredColumns.get(table)??[]),...columns]);
+  const missingColumns=[...requiredColumns].flatMap(([table,required])=>required.filter(column=>!columnsByTable.get(table)?.has(column)).map(column=>({table,column})));
   const missingIndexes=(requirements.indexes??[]).filter(name=>!indexes.has(name));
   const missingConstraints=(requirements.constraints??[]).filter(name=>!constraints.has(name));
   const missingExtensions=(requirements.extensions??[]).filter(name=>!extensions.has(name));
