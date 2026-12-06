@@ -18,14 +18,14 @@ const KNOWLEDGE_MONTHLY_BUDGET_UNITS=Number(process.env.NEXUS_KNOWLEDGE_MONTHLY_
 const KNOWLEDGE_ESTIMATED_BATCH_UNITS=Number(process.env.NEXUS_KNOWLEDGE_ESTIMATED_BATCH_MICRO_USD??0);
 const KNOWLEDGE_INPUT_RATE=Number(process.env.NEXUS_KNOWLEDGE_INPUT_MICRO_USD_PER_1K_TOKENS??0);
 const KNOWLEDGE_OUTPUT_RATE=Number(process.env.NEXUS_KNOWLEDGE_OUTPUT_MICRO_USD_PER_1K_TOKENS??0);
-const KNOWLEDGE_API_KEY=process.env.NEXUS_KNOWLEDGE_API_KEY||process.env.GROQ_API_KEY||'';
+const INTELLIGENCE_API_KEY=process.env.XAI_API_KEY||process.env.GROQ_API_KEY||'';\nconst INTELLIGENCE_PROVIDER=process.env.XAI_API_KEY?'grok':'groq';\nconst INTELLIGENCE_BASE_URL=process.env.XAI_API_KEY?'https://api.x.ai/v1':'https://api.groq.com/openai/v1';\nconst INTELLIGENCE_MODEL=process.env.XAI_API_KEY?(process.env.XAI_MODEL??'grok-4.7'):(process.env.GROQ_MODEL??'openai/gpt-oss-20b');\nconst KNOWLEDGE_API_KEY=process.env.NEXUS_KNOWLEDGE_API_KEY||INTELLIGENCE_API_KEY;
 const KNOWLEDGE_BUDGET_CONFIGURED=[KNOWLEDGE_DAILY_BUDGET_UNITS,KNOWLEDGE_MONTHLY_BUDGET_UNITS,KNOWLEDGE_ESTIMATED_BATCH_UNITS,KNOWLEDGE_INPUT_RATE,KNOWLEDGE_OUTPUT_RATE].every(x=>Number.isSafeInteger(x)&&x>0);
 const KNOWLEDGE_EXTRACTION_ENABLED=process.env.NEXUS_KNOWLEDGE_EXTRACTION_ENABLED==='true'&&Boolean(KNOWLEDGE_API_KEY)&&KNOWLEDGE_BUDGET_CONFIGURED;
-const knowledgeExtractor=KNOWLEDGE_EXTRACTION_ENABLED?createOpenAICompatibleKnowledgeExtractor({baseUrl:process.env.NEXUS_KNOWLEDGE_API_BASE_URL??'https://api.groq.com/openai/v1',apiKey:KNOWLEDGE_API_KEY,model:process.env.NEXUS_KNOWLEDGE_MODEL??process.env.GROQ_MODEL??'openai/gpt-oss-20b'}):null;
+const knowledgeExtractor=KNOWLEDGE_EXTRACTION_ENABLED?createOpenAICompatibleKnowledgeExtractor({baseUrl:process.env.NEXUS_KNOWLEDGE_API_BASE_URL??INTELLIGENCE_BASE_URL,apiKey:KNOWLEDGE_API_KEY,model:process.env.NEXUS_KNOWLEDGE_MODEL??INTELLIGENCE_MODEL,costClass:'paid'}):null;
 const MAX_USERS=Number(process.env.NEXUS_WORKER_MAX_USERS??100);
 const MAX_INTERESTS=8;
 const MAX_PAIRS=Number(process.env.NEXUS_WORKER_MAX_PAIRS??6);
-const bridgeDiscovery=createBridgeDiscovery({apiKey:process.env.GROQ_API_KEY??'',model:process.env.GROQ_MODEL??'openai/gpt-oss-20b'});
+const bridgeDiscovery=createBridgeDiscovery({apiKey:INTELLIGENCE_API_KEY,baseUrl:INTELLIGENCE_BASE_URL,model:INTELLIGENCE_MODEL,provider:INTELLIGENCE_PROVIDER,maxCallsPerRun:Number(process.env.NEXUS_AI_MAX_CALLS_PER_RUN??4)});
 const pool=new Pool({connectionString:DATABASE_URL,ssl:process.env.PGSSLMODE==='disable'?false:{rejectUnauthorized:false},max:2,connectionTimeoutMillis:10000,idleTimeoutMillis:10000});
 const knowledgeBudgetStore=KNOWLEDGE_EXTRACTION_ENABLED?createPostgresProviderBudgetStore(pool,{dailyLimitUnits:KNOWLEDGE_DAILY_BUDGET_UNITS,monthlyLimitUnits:KNOWLEDGE_MONTHLY_BUDGET_UNITS}):null;
 
