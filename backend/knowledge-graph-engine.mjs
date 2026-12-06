@@ -17,7 +17,7 @@ const articleFingerprint=row=>{
  const title=String(row.title??row.content?.title??'').normalize('NFKC').toLocaleLowerCase().replace(/[^\\p{L}\\p{N}]+/gu,' ').trim();
  const body=String(row.body??row.summary??row.description??row.content?.body??'').normalize('NFKC').toLocaleLowerCase().replace(/[^\\p{L}\\p{N}]+/gu,' ').trim();
  if(title.length<18||body.length<120)return null;
- return digest(title+'|'+body);
+ return digest(body.length>=240?body:title+'|'+body);
 };
 const buildIndependentEvidenceIndex=observations=>{
  const parent=new Map(),find=x=>{if(!parent.has(x))parent.set(x,x);const p=parent.get(x);if(p!==x)parent.set(x,find(p));return parent.get(x);};

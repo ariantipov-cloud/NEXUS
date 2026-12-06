@@ -10,7 +10,7 @@ const sourceIdentity=x=>{
 const contentFingerprint=x=>{
  const title=String(x.title??'').normalize('NFKC').toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
  const body=String(x.body??x.summary??x.description??'').normalize('NFKC').toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
- return title.length>=18&&body.length>=120?title+'|'+body:null;
+ return title.length>=18&&body.length>=120?(body.length>=240?body:title+'|'+body):null;
 };
 const overlap=(a,b)=>{if(!a.size||!b.size)return 0;let n=0;for(const t of a)if(b.has(t))n++;return n/(a.size+b.size-n);};
 const CAUSE=/(because|due to|driven by|caused by|result of|leads? to|triggered by|therefore|из-за|вследствие|привел[аои]? к|причин[аы]|спровоцир)/iu;

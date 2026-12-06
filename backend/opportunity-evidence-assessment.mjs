@@ -11,7 +11,7 @@ const contentFingerprint=row=>{
  const title=String(row.title??'').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
  const body=String(row.body??row.description??row.content??row.summary??'').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
  if(title.length<18||body.length<120)return null;
- return createHash('sha256').update(title+'|'+body).digest('hex');
+ return createHash('sha256').update(body.length>=240?body:title+'|'+body).digest('hex');
 
 };
 const buildIndependentKeys=items=>{
