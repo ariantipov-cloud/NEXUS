@@ -20,7 +20,7 @@ export function createOpportunityEngine({defaultLimit=10,minScore=.2}={}){
   const opportunities=[];
   for(const candidate of candidates){
    if(excluded(candidate,profile))continue;
-   let opportunity=validateOpportunity(candidate,{signals,now});
+   let opportunity=validateOpportunity(candidate,{signals,now,language:profile.language});
    if(opportunity.score<minScore)continue;
    opportunity.thesis=formulateOpportunityThesis(candidate,signals,{now,language:profile.language});
    opportunity.thesis.evidenceAssessment=opportunity.evidenceAssessment;
