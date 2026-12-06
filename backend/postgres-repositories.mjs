@@ -37,12 +37,25 @@ export function createPostgresRepositories(db){
    const saved=opportunityFrom(r);
    // Keep the JSON snapshot for backwards compatibility, but also create durable,
    // FK-validated evidence links. Only canonical UUID observation IDs can link here.
-   const evidenceIds=[...new Set((o.evidence??[]).map(x=>String(x?.id??'')).filter(x=>/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(x)))];
+   const evidenceRows=[...(o.evidence??[])].filter(x=>/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(x?.id??'')));
    let linkedEvidence=0;
-   if(evidenceIds.length){
+   if(evidenceRows.length){
+    const ids=[],roles=[],confidences=[],seen=new Set();
+    for(const item of evidenceRows){
+     const id=String(item.id);if(seen.has(id))continue;seen.add(id);
+     ids.push(id);
+     roles.push(['supporting','contradicting','context'].includes(item.evidenceRole)?item.evidenceRole:'context');
+     const confidence=Number(item.evidenceConfidence);
+     confidences.push(Number.isFinite(confidence)?Math.max(0,Math.min(1,confidence)):null);
+    }
     const links=await db.query(`INSERT INTO nexus_opportunity_evidence(user_id,opportunity_id,observation_id,evidence_role,confidence)
-     SELECT $1,$2,obs.id,'supporting',NULL FROM nexus_observations obs WHERE obs.id=ANY($3::uuid[])
-     ON CONFLICT(user_id,opportunity_id,observation_id) DO NOTHING RETURNING observation_id`,[userId,saved.id,evidenceIds]);
+     SELECT $1,$2,obs.id,src.evidence_role,src.confidence
+     FROM unnest($3::uuid[],$4::text[],$5::numeric[]) AS src(observation_id,evidence_role,confidence)
+     JOIN nexus_observations obs ON obs.id=src.observation_id
+     WHERE src.evidence_role IN ('supporting','contradicting','context')
+     ON CONFLICT(user_id,opportunity_id,observation_id) DO UPDATE
+      SET evidence_role=EXCLUDED.evidence_role,confidence=EXCLUDED.confidence
+     RETURNING observation_id`,[userId,saved.id,ids,roles,confidences]);
     linkedEvidence=links.rowCount??links.rows.length;
    }
    return {...saved,evidenceLinkCount:linkedEvidence};
