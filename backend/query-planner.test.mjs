@@ -39,3 +39,17 @@ test('tomorrow event searches retain future events instead of applying a past fr
  assert.equal(past.accepted,false);assert.equal(past.date,'reject');
  assert.equal(missing.accepted,false);assert.equal(missing.date,'unknown');
 });
+
+test('explicit locations outside the built-in alias list are extracted in Russian and English',()=>{
+ const en=buildQueryPlan('best cycling clubs in Da Nang');
+ const ru=buildQueryPlan('где купить велосипед в Бангкоке');
+ assert.deepEqual(en.intent.locations,['Da Nang']);
+ assert.deepEqual(ru.intent.locations,['Бангкоке']);
+ assert.equal(scoreCandidate(en,{title:'Best cycling clubs in Da Nang',body:'Weekly group rides'}).accepted,true);
+ assert.equal(scoreCandidate(en,{title:'Best cycling clubs in Hanoi',body:'Weekly group rides'}).reason,'required_location_missing');
+});
+
+test('generic location extraction does not mistake generic internet and time phrases for places',()=>{
+ assert.deepEqual(buildQueryPlan('best cycling news in the next week').intent.locations,[]);
+ assert.deepEqual(buildQueryPlan('что происходит в интернете сегодня').intent.locations,[]);
+});
