@@ -11,6 +11,15 @@ function lexicalFallback(a,b,candidates){
 }
 export function createBridgeDiscovery({apiKey='',model='openai/gpt-oss-20b',fetchImpl=fetch,timeoutMs=12000}={}){
  const stats={queryGroqSuccess:0,queryFallback:0,queryDeterministicPlans:0,judgeGroqSuccess:0,judgeFallback:0,judgeNoCandidates:0,judgeCandidatesSubmitted:0,judgeCandidatesFallback:0,judgeCandidatesEvaluated:0,judgeCandidatesAccepted:0,queryFallbackReasons:[],judgeFallbackReasons:[]};
+ let groqCooldownUntil=0;
+ const isGroqCoolingDown=()=>Date.now()<groqCooldownUntil;
+ const activateGroqCooldown=error=>{
+  const message=String(error??'');
+  if(!/groq_http_429/.test(message))return;
+  const retry=Number(message.match(/retry-after[=: ]+(\\d+)/i)?.[1]??0);
+  const seconds=Math.max(60,Math.min(86400,Number.isFinite(retry)?retry:0));
+  groqCooldownUntil=Math.max(groqCooldownUntil,Date.now()+seconds*1000);
+ };
  async function ask(messages){
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeoutMs);
   try{
@@ -20,7 +29,7 @@ export function createBridgeDiscovery({apiKey='',model='openai/gpt-oss-20b',fetc
     body:JSON.stringify({model,temperature:0.1,max_tokens:160,response_format:{type:'json_object'},messages}),
     signal:controller.signal
    });
-   if(!response.ok){const detail=await response.text();const meta=['retry-after','x-ratelimit-limit-requests','x-ratelimit-remaining-requests','x-ratelimit-limit-tokens','x-ratelimit-remaining-tokens','x-ratelimit-reset-requests','x-ratelimit-reset-tokens'].map(key=>{const value=response.headers?.get?.(key);return value?key+'='+value:null;}).filter(Boolean).join(' ');throw new Error('groq_http_'+response.status+' '+detail.replace(/\\s+/g,' ').slice(0,240)+' '+meta);}
+   if(!response.ok){const detail=await response.text();const meta=['retry-after','x-ratelimit-limit-requests','x-ratelimit-remaining-requests','x-ratelimit-limit-tokens','x-ratelimit-remaining-tokens','x-ratelimit-reset-requests','x-ratelimit-reset-tokens'].map(key=>{const value=response.headers?.get?.(key);return value?key+'='+value:null;}).filter(Boolean).join(' ');const error=new Error('groq_http_'+response.status+' '+detail.replace(/\\s+/g,' ').slice(0,240)+' '+meta);activateGroqCooldown(error);throw error;}
    const data=await response.json(),content=data.choices?.[0]?.message?.content;
    if(typeof content!=='string')throw new Error('groq_empty_content');
    return JSON.parse(content.replace(/^\x60\x60\x60(?:json)?\s*/i,'').replace(/\s*\x60\x60\x60$/,''));
@@ -78,6 +87,7 @@ export function createBridgeDiscovery({apiKey='',model='openai/gpt-oss-20b',fetc
    };
    if(!apiKey){stats.judgeFallback++;stats.judgeFallbackReasons.push('missing_api_key');return fallback();}
    if(!candidates.length){stats.judgeNoCandidates++;return [];}
+   if(isGroqCoolingDown()){stats.judgeFallback++;stats.judgeFallbackReasons.push('groq_cooldown_active');return fallback();}
    stats.judgeCandidatesSubmitted+=candidates.length;
    try{
     const compact=candidates.map(item=>({id:item.id,interestA:item.interestA,interestB:item.interestB,bridge:item.bridge,title:clean(item.candidate.title).slice(0,160),snippet:clean(item.candidate.snippet??item.candidate.body).slice(0,220),url:item.candidate.url}));
