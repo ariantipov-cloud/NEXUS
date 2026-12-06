@@ -9,8 +9,8 @@ function lexicalFallback(a,b,candidates){
  }).filter(row=>row.leftCoverage>=1&&row.rightCoverage>=1&&row._bridgeEvidence.matched)
   .map(({_bridgeMatched,_bridgeEvidence,...row})=>({...row,bridgeMode:'lexical_fallback',bridgeReason:'Both interests are evidenced in the same source statement: '+_bridgeMatched.left.join(', ')+' / '+_bridgeMatched.right.join(', ')}));
 }
-export function createBridgeDiscovery({apiKey='',model='openai/gpt-oss-20b',fetchImpl=fetch,timeoutMs=12000}={}){
- const stats={queryGroqSuccess:0,queryFallback:0,queryDeterministicPlans:0,judgeGroqSuccess:0,judgeFallback:0,judgeNoCandidates:0,judgeCandidatesSubmitted:0,judgeCandidatesFallback:0,judgeCandidatesEvaluated:0,judgeCandidatesAccepted:0,queryFallbackReasons:[],judgeFallbackReasons:[]};
+export function createBridgeDiscovery({apiKey='',baseUrl='https://api.groq.com/openai/v1',model='openai/gpt-oss-20b',provider='groq',maxCallsPerRun=4,fetchImpl=fetch,timeoutMs=12000}={}){
+ const stats={provider,providerCalls:0,queryGroqSuccess:0,queryFallback:0,queryDeterministicPlans:0,judgeGroqSuccess:0,judgeFallback:0,judgeNoCandidates:0,judgeCandidatesSubmitted:0,judgeCandidatesFallback:0,judgeCandidatesEvaluated:0,judgeCandidatesAccepted:0,queryFallbackReasons:[],judgeFallbackReasons:[]};
  let groqCooldownUntil=0;
  const isGroqCoolingDown=()=>Date.now()<groqCooldownUntil;
  const activateGroqCooldown=error=>{
@@ -24,7 +24,7 @@ export function createBridgeDiscovery({apiKey='',model='openai/gpt-oss-20b',fetc
   if(isGroqCoolingDown())throw new Error('groq_cooldown_active');
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeoutMs);
   try{
-   const response=await fetchImpl('https://api.groq.com/openai/v1/chat/completions',{
+   if(stats.providerCalls>=Math.max(0,Number(maxCallsPerRun)||0))throw new Error('provider_call_cap_reached');\n  stats.providerCalls++;\n  const response=await fetchImpl(baseUrl.replace(/\\/+$/,'')+'/chat/completions',{
     method:'POST',
     headers:{authorization:'Bearer '+apiKey,'content-type':'application/json'},
     body:JSON.stringify({model,temperature:0.1,max_tokens:160,response_format:{type:'json_object'},messages}),
@@ -59,7 +59,7 @@ export function createBridgeDiscovery({apiKey='',model='openai/gpt-oss-20b',fetc
      const row=byId.get(String(pair.id));
      const queries=[...new Set((Array.isArray(row?.queries)?row.queries:[]).map(clean).filter(q=>q.length>=5&&q.length<=180))].slice(0,2);
      if(!queries.length){stats.queryFallback++;stats.queryFallbackReasons.push('missing_plan:'+String(pair.id));return fallback(pair);}
-     return{id:String(pair.id),interestA:clean(pair.interestA),interestB:clean(pair.interestB),bridge:clean(row.bridge).slice(0,300)||'Intersection of two user interests',queries,mode:'groq'};
+     return{id:String(pair.id),interestA:clean(pair.interestA),interestB:clean(pair.interestB),bridge:clean(row.bridge).slice(0,300)||'Intersection of two user interests',queries,mode:provider};
     });
     stats.queryGroqSuccess++;
     return plans;
@@ -99,7 +99,7 @@ export function createBridgeDiscovery({apiKey='',model='openai/gpt-oss-20b',fetc
     const allowed=new Set(candidates.map(item=>item.id)),rows=Array.isArray(data.results)?data.results:[];
     stats.judgeGroqSuccess++;
     const accepted=rows.filter(row=>allowed.has(String(row.id))&&row.relevant===true&&clamp(row.score)>=0.72&&clean(row.reason).length>=10)
-     .map(row=>{const item=candidates[Number(row.id)];return{...item.candidate,pairId:item.pairId,bridge:item.bridge,bridgeScore:clamp(row.score),bridgeMode:'groq',bridgeReason:clean(row.reason).slice(0,400)};});
+     .map(row=>{const item=candidates[Number(row.id)];return{...item.candidate,pairId:item.pairId,bridge:item.bridge,bridgeScore:clamp(row.score),bridgeMode:provider,bridgeReason:clean(row.reason).slice(0,400)};});
     stats.judgeCandidatesEvaluated+=candidates.length;stats.judgeCandidatesAccepted+=accepted.length;
     return accepted;
    }catch(error){stats.judgeFallback++;stats.judgeFallbackReasons.push(String(error).slice(0,500));return fallback();}
@@ -113,7 +113,7 @@ export function createBridgeDiscovery({apiKey='',model='openai/gpt-oss-20b',fetc
      {role:'user',content:JSON.stringify({interestA,interestB,location})}
     ]);
     const queries=[...new Set((Array.isArray(data.queries)?data.queries:[]).map(clean).filter(q=>q.length>=5&&q.length<=180))].slice(0,2);
-    if(queries.length){stats.queryGroqSuccess++;return{queries,bridge:clean(data.bridge).slice(0,300)||fallback.bridge,mode:'groq'};}
+    if(queries.length){stats.queryGroqSuccess++;return{queries,bridge:clean(data.bridge).slice(0,300)||fallback.bridge,mode:provider};}
     stats.queryFallback++;stats.queryFallbackReasons.push('empty_query_plan');return fallback;
    }catch(error){stats.queryFallback++;stats.queryFallbackReasons.push(String(error).slice(0,180));return fallback;}
   },
@@ -129,7 +129,7 @@ export function createBridgeDiscovery({apiKey='',model='openai/gpt-oss-20b',fetc
     const allowed=new Set(compact.map(c=>c.id)),rows=Array.isArray(data.results)?data.results:[];
     stats.judgeGroqSuccess++;
     return rows.filter(x=>allowed.has(String(x.id))&&x.relevant===true&&clamp(x.score)>=0.72&&clean(x.reason).length>=10)
-     .map(x=>({...candidates[Number(x.id)],bridgeScore:clamp(x.score),bridgeMode:'groq',bridgeReason:clean(x.reason).slice(0,400)}));
+     .map(x=>({...candidates[Number(x.id)],bridgeScore:clamp(x.score),bridgeMode:provider,bridgeReason:clean(x.reason).slice(0,400)}));
    }catch(error){stats.judgeFallback++;stats.judgeFallbackReasons.push(String(error).slice(0,180));return lexicalFallback(interestA,interestB,candidates);}
   },
   getStats(){return {...stats};}
