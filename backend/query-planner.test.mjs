@@ -122,3 +122,14 @@ test('between-country comparisons extract both locations without a city-specific
  const plan=buildQueryPlan('compare startup ecosystems between Kenya and Chile');
  assert.deepEqual(plan.intent.locations,['Kenya','Chile']);
 });
+
+test('language detection recognizes major writing systems without defaulting unknown scripts to Russian',()=>{
+ assert.equal(buildQueryPlan('最新の再生可能エネルギー技術').language,'ja');
+ assert.equal(buildQueryPlan('한국의 배터리 재활용 시장').language,'ko');
+ assert.equal(buildQueryPlan('تقنيات تخزين الطاقة').language,'ar');
+ assert.equal(buildQueryPlan('भारत में सौर ऊर्जा बाजार').language,'hi');
+ assert.equal(buildQueryPlan('Українські технологічні стартапи').language,'uk');
+ assert.equal(buildQueryPlan('новые технологии переработки батарей').language,'ru');
+ assert.equal(buildQueryPlan('emerging battery recycling markets').language,'en');
+ assert.equal(buildQueryPlan('12345 !!!').language,'und');
+});
