@@ -10,9 +10,10 @@ const base=[
 
 test('opportunity generator surfaces multi-source evidence-backed causal event chains',()=>{
  const candidates=generateOpportunityCandidates({signals:base});
- const chain=candidates.find(item=>item.kind==='causal_chain');
+ const chain=candidates.find(item=>(item.causalEdges??[]).length>=2);
  assert.ok(chain);
  assert.equal(chain.causalityProven,false);
+ assert.equal(chain.hasCausalChain,true);
  assert.ok(chain.signalIds.length>=3);
  assert.ok(chain.causalEdges.length>=2);
  assert.ok(chain.evidence.length>=3);
