@@ -70,7 +70,7 @@ export function createBridgeDiscovery({apiKey='',baseUrl='https://api.groq.com/o
    const response=await fetchImpl(baseUrl.replace(/\/+$/,'')+'/chat/completions',{
     method:'POST',
     headers:{authorization:'Bearer '+apiKey,'content-type':'application/json'},
-    body:JSON.stringify({model,temperature:0.1,max_tokens:4096,response_format:{type:'json_object'},messages}),
+    body:JSON.stringify({model,temperature:0.1,max_tokens:512,response_format:{type:'json_object'},messages}),
     signal:controller.signal
    });
    if(!response.ok){const detail=await response.text();const meta=['retry-after','x-ratelimit-limit-requests','x-ratelimit-remaining-requests','x-ratelimit-limit-tokens','x-ratelimit-remaining-tokens','x-ratelimit-reset-requests','x-ratelimit-reset-tokens'].map(key=>{const value=response.headers?.get?.(key);return value?key+'='+value:null;}).filter(Boolean).join(' ');const error=new Error(provider+'_http_'+response.status+' '+detail.replace(/\\s+/g,' ').slice(0,240)+' '+meta);activateProviderCooldown(error);throw error;}
