@@ -3,7 +3,23 @@ const STOP=new Set('the and for with from into over under that this these those 
 const clean=value=>String(value??'').normalize('NFKC').toLocaleLowerCase().trim();
 const terms=row=>new Set(normalizedTokens([row.title,row.summary,row.description,row.body,row.content?.title,row.content?.summary,row.content?.body].filter(Boolean).join(' ')).filter(x=>x.length>=4&&!STOP.has(x)));
 const GEO_TYPES=new Set(['place','location','city','country','region','address','geographic_area','landmark','district','state','province']);
-const entityEvidence=row=>{const typed=new Set(),untyped=new Set();for(const x of Array.isArray(row.entities)?row.entities:[]){if(typeof x==='string'){const name=clean(x);if(name)untyped.add(name);}else{const type=clean(x?.type).replaceAll(' ','_'),name=clean(x?.name);if(name&&type&&!GEO_TYPES.has(type))typed.add(name);}}return{typed,untyped};};
+const entityEvidence=row=>{
+ const typed=new Set(),untyped=new Set();
+ for(const entity of Array.isArray(row.entities)?row.entities:[]){
+  if(typeof entity==='string'){const name=clean(entity);if(name)untyped.add(name);continue;}
+  const type=clean(entity?.type).replaceAll(' ','_');
+  if(!type||GEO_TYPES.has(type))continue;
+  const names=[entity.name,...(Array.isArray(entity.aliases)?entity.aliases:[])].map(clean).filter(name=>name.length>=3);
+  for(const name of names)typed.add('name:'+type+':'+name);
+  const canonical=clean(entity.canonicalId??entity.canonical_id);
+  if(canonical)typed.add('canonical:'+type+':'+canonical);
+  for(const [namespace,value] of Object.entries(entity.externalIds??entity.external_ids??{})){
+   const ns=clean(namespace),id=clean(value);
+   if(ns&&id)typed.add('external:'+ns+':'+id);
+  }
+ }
+ return{typed,untyped};
+};
 const list=value=>Array.isArray(value)?value:[];
 /**
  * Establishes a domain-neutral evidence link between two observations.
