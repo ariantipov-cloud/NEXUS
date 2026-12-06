@@ -95,3 +95,12 @@ test('upstream syndication metadata consolidates domains even without matching t
  assert.equal(result.independentSourceCount,2);
  assert.equal(result.supportingSourceCount,2);
 });
+
+test('commercial text requires a real commitment phrase, not arbitrary wording',()=>{
+ const positive=[{id:'a',publisherDomain:'buyer.example',title:'Buyer is willing to pay for deployment',willingnessToPay:'Buyer is willing to pay $500 monthly'}];
+ const negative=[{id:'b',publisherDomain:'buyer.example',title:'Buyer is not willing to pay',willingnessToPay:'No willingness to pay; no budget approved'}];
+ const a=assessOpportunityEvidence({signalIds:['a']},positive);
+ const b=assessOpportunityEvidence({signalIds:['b']},negative);
+ assert.equal(a.commercial.sourceCount,1);
+ assert.equal(b.commercial.sourceCount,0);
+});
