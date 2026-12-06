@@ -16,12 +16,13 @@ const RU_DOMAINS={tourism:'туризма',software:'разработки ПО',
 function makeHypothesis(candidate,signals,evidenceAssessment,language=null){
  const demand=(candidate.demandTypes??[]).join(', ')||(candidate.hasDemand?'observed demand signal':'demand not yet established');
  const supply=(candidate.supplyTypes??[]).join(', ')||(candidate.hasSupply?'available capability signal':'supply not yet established');
- const russian=language?/^ru(?:-|$)/i.test(String(language)):signals.some(x=>/[А-Яа-яЁё]/u.test([x.title,x.summary,x.body].join(' ')));\n const domainList=(candidate.domains??[]).map(x=>russian?(RU_DOMAINS[String(x).toLowerCase()]??x):x);\n const domains=domainList.join(' × ')||(russian?'несколько отраслей':'multiple domains');
+ const russian=language?/^ru(?:-|$)/i.test(String(language)):signals.some(x=>/[А-Яа-яЁё]/u.test([x.title,x.summary,x.body].join(' ')));
+ const domainList=(candidate.domains??[]).map(x=>russian?(RU_DOMAINS[String(x).toLowerCase()]??x):x);
+ const domains=domainList.join(' × ')||(russian?'несколько отраслей':'multiple domains');
  const forecast=signals.map(x=>x.temporal?.forecast).find(Boolean);
  const motifs=(candidate.weakSignal?.motifs??[]).map(x=>typeof x==='string'?x:x.term).filter(Boolean).slice(0,6);
  const sourceDomains=unique(signals.map(publisherIdentity).filter(x=>x!=='unknown'));
  const observations=signals.slice(0,6).map(x=>({id:x.id,title:x.title??null,summary:String(x.summary??x.body??'').slice(0,320)||null,source:publisherIdentity(x),url:x.url??null,publishedAt:x.publishedAt??x.published_at??null}));
- const russian=signals.some(x=>/[А-Яа-яЁё]/u.test([x.title,x.summary,x.body].join(' ')));
  const independentlyCorroborated=(evidenceAssessment?.supportingSourceCount??0)>=2;
  const statement=russian
   ? (independentlyCorroborated?'Сигналы из нескольких независимо идентифицированных групп издателей указывают на возможную возможность на пересечении: ':'Наблюдения указывают на возможную связь на пересечении, но независимое подтверждение пока не установлено: ')+domains+'.'
