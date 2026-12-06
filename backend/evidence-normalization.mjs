@@ -43,8 +43,11 @@ export function normalizeObservation(input={},index=0){
  const sourceCandidates=[input.url,provenance.url,input.canonicalUrl,provenance.canonicalUrl];
  const sourceUrl=sourceCandidates.map(safeEvidenceUrl).find(Boolean)??canonicalUrl;
  const evidence={id,title,url:sourceUrl||null,canonicalUrl,publisherDomain,provider,publishedAt:validDate};
+ const sourceEvidence=Array.isArray(provenance.sourceEvidence)?provenance.sourceEvidence:[];
+ const alternatePublisherDomains=[...new Set([...(Array.isArray(input.alternatePublisherDomains)?input.alternatePublisherDomains:[]),...sourceEvidence.map(item=>clean(item?.publisherDomain,300).toLowerCase()).filter(Boolean)])].filter(domain=>domain!==publisherDomain).slice(0,20);
+ const alternateSources=[...new Set([...(Array.isArray(input.alternateSources)?input.alternateSources:[]),...sourceEvidence.map(item=>clean(item?.provider,120).toLowerCase()).filter(Boolean)])].filter(source=>source!==provider).slice(0,20);
  return {
-  ...input,id,title,body,summary,url:sourceUrl||null,canonicalUrl,publisherDomain,provider,
+  ...input,id,title,body,summary,url:sourceUrl||null,canonicalUrl,publisherDomain,provider,alternatePublisherDomains,alternateSources,
   publishedAt:validDate,location:clean(first(input.location,input.geo?.label,input.geo?.city,''),160)||null,
   language:clean(first(input.language,input.lang,''),12)||null,
   entities:Array.isArray(input.entities)?input.entities:[],
