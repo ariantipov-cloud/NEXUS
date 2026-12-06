@@ -83,3 +83,11 @@ test('search response envelope remains stable when runtime returns incomplete di
  assert.deepEqual(body.diagnostics,{});
  assert.equal(seen.limit,20);
 });
+
+
+test('API rejects oversized JSON bodies before route processing',async()=>{
+ const h=createApiV1Handler({authenticate:async()=>({id:'u1'}),discovery:{saveProfile:async()=>({})},sources:{listPublicStatus:async()=>[]}});
+ const response=await h(new Request('https://nexus.test/api/v1/me/profile',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({padding:'x'.repeat(70000)})}));
+ assert.equal(response.status,413);
+ assert.deepEqual(await response.json(),{error:'request_too_large'});
+});
