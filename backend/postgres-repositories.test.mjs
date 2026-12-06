@@ -43,7 +43,7 @@ test('opportunity upsert creates tenant-scoped normalized links only for canonic
   'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
   'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
  ]);
- assert.deepEqual(link.params[3],['supporting','contradicting','neutral']);
+ assert.deepEqual(link.params[3],['supporting','contradicting','context']);
  assert.equal(result.evidenceLinkCount,3);
  assert.match(link.sql,/unnest\(\$3::uuid\[\],\$4::text\[\]\)/);
  assert.match(link.sql,/DO UPDATE SET evidence_role=EXCLUDED.evidence_role/);
