@@ -295,3 +295,18 @@ test('opportunity evidence signals carry canonical persisted observation UUIDs',
  assert.equal(signals[0].signalUrl,'https://example.test/story');
  assert.equal(signals[1].id,ids[1]);
 });
+
+
+test('opportunity observation persistence is bounded to selected candidates',async()=>{
+ const calls=[];
+ const client={async query(sql,args){calls.push(args[0]);return{rows:[{id:'33333333-3333-4333-8333-333333333333'}]};}};
+ const input=Array.from({length:4},(_,i)=>({url:'https://example.test/'+i,title:'Candidate '+i,snippet:'Evidence '+i,relevance:4-i}));
+ const persisted=await persistOpportunityObservations(client,input,{limit:2});
+ assert.equal(persisted.selected,2);
+ assert.equal(persisted.writes,2);
+ assert.equal(calls.length,2);
+ assert.ok(persisted.rows[0].observationId);
+ assert.ok(persisted.rows[1].observationId);
+ assert.equal(persisted.rows[2].observationId,undefined);
+ assert.equal(persisted.rows[3].observationId,undefined);
+});
