@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,saveCoreObservation,ensureSchema,extractAndPersistKnowledge} from './railway-worker.mjs';
+import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,saveCoreObservation,ensureSchema,extractAndPersistKnowledge,buildProfileInterestRows} from './railway-worker.mjs';
 
 test('overlap requires evidence from the actual interest terms',()=>{
  assert.equal(overlap('photography','Photography workshop for beginners').coverage,1);
@@ -190,4 +190,19 @@ test('worker skips extraction without consuming a budget when the budget is exha
 
 test('worker does not treat two unrelated statements as a cross-interest bridge',()=>{
  assert.equal(hasCrossInterestEvidence('photography','cycling',[{url:'https://example.test/split',title:'Photography exhibition. Cycling event schedule.'}]),false);
+});
+
+test('scheduled worker builds a domain-neutral interest pool from authenticated profiles and active intentions',()=>{
+ const rows=buildProfileInterestRows({interests:['велосипеды','фотография','Новости']},[
+  {title:'Найти новые маршруты',keywords:['горы','походы'],status:'active'},
+  {title:'Завершённая цель',keywords:['архив'],status:'completed'}
+ ]);
+ assert.deepEqual(rows.map(x=>x.topic),['велосипеды','фотография','Найти новые маршруты горы походы']);
+ assert.ok(rows.every(x=>typeof x.id==='string'&&x.id.length>0));
+});
+
+test('profile interest pool deduplicates repeated topics and respects the bounded worker limit',()=>{
+ const rows=buildProfileInterestRows({interests:['cycling','cycling','photography','hiking','climbing','running','swimming','skiing','camping']},[]);
+ assert.equal(rows.length,8);
+ assert.equal(rows.filter(x=>x.topic==='cycling').length,1);
 });
