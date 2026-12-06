@@ -168,7 +168,7 @@ test('opportunity engine attaches a grounded commercial thesis and exposes missi
 
 test('validation requires independent supporting evidence and exposes contradictory sources',()=>{
  const rows=[
-  {id:'support-a',publisherDomain:'buyer-a.example',title:'Paid pilot signed by a customer',paidPilot:true,customerInterview:true},
+  {id:'support-a',publisherDomain:'buyer-a.example',title:'Paid pilot signed by a customer',paidPilot:true,customerInterview:true,pilotResult:{outcome:'Pilot completed successfully'}},
   {id:'support-b',publisherDomain:'vendor-b.example',title:'Working prototype deployed',workingPrototype:true},
   {id:'contra-c',publisherDomain:'review-c.example',title:'Product failed and was discontinued',evidencePolarity:'contradicting'}
  ];
