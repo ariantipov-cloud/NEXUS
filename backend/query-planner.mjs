@@ -146,6 +146,24 @@ export function rankCandidates(plan,candidates=[],{limit=30}={}){
  const seen=new Set();
  return candidates.map(candidate=>({...candidate,constraints:evaluateCandidateConstraints(plan,candidate),match:scoreCandidate(plan,candidate)}))
   .filter(x=>x.constraints.accepted&&x.match.accepted).sort((a,b)=>b.match.score-a.match.score)
-  .filter(x=>{let key=String(x.canonicalUrl??x.url??`${x.title}|${x.body}`);try{const u=new URL(key);if(!['http:','https:'].includes(u.protocol))return false;u.hash='';u.hostname=u.hostname.toLowerCase().replace(/^www\\./,'');if((u.protocol==='https:'&&u.port==='443')||(u.protocol==='http:'&&u.port==='80'))u.port='';for(const k of [...u.searchParams.keys()])if(/^(utm_.+|fbclid|gclid|mc_cid|mc_eid|ref|ref_src)$/i.test(k))u.searchParams.delete(k);u.searchParams.sort();if(u.pathname.length>1)u.pathname=u.pathname.replace(/\\/+$/,'');key=u.toString();}catch{}key=key.toLowerCase();if(seen.has(key))return false;seen.add(key);return true;})
+  .filter(x=>{
+   let key=String(x.canonicalUrl??x.url??`${x.title}|${x.body}`);
+   try{
+    const u=new URL(key);
+    if(!['http:','https:'].includes(u.protocol))return false;
+    u.hash='';
+    u.hostname=u.hostname.toLowerCase();
+    if(u.hostname.startsWith('www.'))u.hostname=u.hostname.slice(4);
+    if((u.protocol==='https:'&&u.port==='443')||(u.protocol==='http:'&&u.port==='80'))u.port='';
+    for(const k of [...u.searchParams.keys()])if(/^(utm_.+|fbclid|gclid|mc_cid|mc_eid|ref|ref_src)$/i.test(k))u.searchParams.delete(k);
+    u.searchParams.sort();
+    while(u.pathname.length>1&&u.pathname.endsWith('/'))u.pathname=u.pathname.slice(0,-1);
+    key=u.toString();
+   }catch{}
+   key=key.toLowerCase();
+   if(seen.has(key))return false;
+   seen.add(key);
+   return true;
+  })
   .slice(0,limit);
 }
