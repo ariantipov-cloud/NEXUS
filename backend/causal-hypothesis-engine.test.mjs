@@ -19,7 +19,8 @@ test('source-stated relations are counted consistently without claiming causalit
  const summary=summarizeCausalNetwork(edges);
  assert.equal(summary.explicitAssociationCount,edges.filter(x=>x.claimType==='source_stated_relation').length);
  assert.equal(summary.causalityProven,false);
- assert.ok(edges.every(x=>x.status==='hypothesis_requires_validation'));
+ assert.ok(edges.every(x=>['source_stated_mechanism','plausible_mechanism_hypothesis','weak_association','contradicted'].includes(x.status)));
+ assert.ok(edges.every(x=>Array.isArray(x.falsification)&&x.falsification.length>=3));
 });
 
 
@@ -30,4 +31,25 @@ test('identical syndicated articles on different domains are not independent cau
  const edges=buildCausalHypotheses([a,b]);
  assert.ok(edges.length);
  assert.equal(edges[0].evidence.independentSources,false);
+});
+
+test('causal edge exposes mechanism, beneficiaries and falsification tests',()=>{
+ const a={id:'cause',publisherDomain:'a.example',publishedAt:'2026-12-01T00:00:00Z',title:'New water restrictions reduce irrigation supply'};
+ const b={id:'effect',publisherDomain:'b.example',publishedAt:'2026-12-03T00:00:00Z',title:'Farmers face crop losses because water restrictions reduced irrigation'};
+ const [edge]=buildCausalHypotheses([a,b]);
+ assert.ok(edge);
+ assert.equal(edge.status,'source_stated_mechanism');
+ assert.equal(edge.mechanism.completeness,1);
+ assert.ok(edge.beneficiaries.some(x=>x.includes('farmers')));
+ assert.ok(edge.falsification.length>=3);
+ assert.equal(edge.contradicted,false);
+});
+test('causal contradiction is surfaced and reduces confidence',()=>{
+ const a={id:'cause2',publisherDomain:'a.example',publishedAt:'2026-12-01T00:00:00Z',title:'New water restrictions reduce irrigation supply'};
+ const b={id:'effect2',publisherDomain:'b.example',publishedAt:'2026-12-03T00:00:00Z',title:'Water restrictions did not lead to crop losses for farmers'};
+ const [edge]=buildCausalHypotheses([a,b]);
+ assert.ok(edge);
+ assert.equal(edge.status,'contradicted');
+ assert.equal(edge.contradicted,true);
+ assert.ok(edge.confidenceAssessment<0.5);
 });
