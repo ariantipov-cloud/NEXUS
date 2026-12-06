@@ -28,6 +28,7 @@ function explicitMarketScale(rows){
  */
 export function rankOpportunity(opportunity,{signals=[],now=Date.now()}={}){
  const rows=rowsFor(opportunity,signals),dims=opportunity.dimensions??{},assessment=opportunity.evidenceAssessment??{},thesis=opportunity.thesis??{};
+ const profileRelevance=clamp(Math.max(0,...rows.map(row=>Number(row.profileRelevance??0))));
  const supportingSources=clamp((assessment.supportingSourceCount??dims.supportingSourceCount??0)/3);
  const evidenceQuality=clamp(assessment.quality??dims.evidenceQuality??dims.evidence??0);
  const demandProof=clamp((assessment.demand?.proofCount??dims.demandProofCount??0)/3);
@@ -50,8 +51,8 @@ export function rankOpportunity(opportunity,{signals=[],now=Date.now()}={}){
  const marketScaleScore=marketScale.score===null?.35:marketScale.score;
  const risk=clamp(opportunity.risk??dims.risk??.5),contradiction=clamp(dims.contradiction??assessment.contradictionScore??0),learningAdjustment=clamp((opportunity.learning?.adjustment??0),-.25,.25),statusPenalty=opportunity.status==='invalidated'?.35:opportunity.status==='expired'?.2:0;
  const barrierPenalty=clamp((assessment.barriers?.length??dims.barrierCount??0)/4);
- const components={evidenceQuality,supportingSourceDiversity:supportingSources,demandStrength,feasibility,novelty,timing:timingScore,commercialReadiness,marketScale:marketScaleScore,contradiction,barrierPenalty,risk,learningAdjustment,statusPenalty};
- const raw=.19*evidenceQuality+.11*supportingSources+.15*demandStrength+.14*feasibility+.10*novelty+.09*timingScore+.10*commercialReadiness+.05*marketScaleScore+.04*(1-contradiction)+.03*(1-barrierPenalty)-.18*risk+learningAdjustment*.08;
+ const components={evidenceQuality,supportingSourceDiversity:supportingSources,demandStrength,feasibility,novelty,timing:timingScore,commercialReadiness,marketScale:marketScaleScore,profileRelevance,contradiction,barrierPenalty,risk,learningAdjustment,statusPenalty};
+ const raw=.19*evidenceQuality+.11*supportingSources+.15*demandStrength+.14*feasibility+.10*novelty+.09*timingScore+.10*commercialReadiness+.05*marketScaleScore+.04*(1-contradiction)+.03*(1-barrierPenalty)-.18*risk+learningAdjustment*.08+.04*profileRelevance;
  const score=clamp(raw-statusPenalty);
  const confidenceCoverage=clamp(.35*evidenceQuality+.25*supportingSources+.2*demandProof+.2*feasibilityProof);
  const tier=statusPenalty>0?'watch':score>=.72&&confidenceCoverage>=.55&&risk<.4?'priority':score>=.5?'investigate':'watch';
@@ -63,8 +64,9 @@ export function rankOpportunity(opportunity,{signals=[],now=Date.now()}={}){
  if(contradiction>0)rationale.push('Contradictory evidence reduces the rank.');
  if(barrierPenalty>0)rationale.push('Implementation barriers reduce the rank.');
  if(statusPenalty>0)rationale.push('Expired or invalidated opportunities are demoted to watch status.');
+ if(profileRelevance>0)rationale.push('Evidence overlaps with the user profile or an active intention.');
  const rankBreakdown={version:'commercial-ranking-v1',score:Number(score.toFixed(4)),components,marketScaleEvidence:marketScale.evidence,marketScaleBasis:marketScale.basis,commercialEvidence,learning:{adjustment:learningAdjustment,matchedFeatures:opportunity.learning?.matchedFeatures??[]},popularityMetricsUsed:false,rationale};
- return {...opportunity,dimensions:{...(opportunity.dimensions??{}),rankScore:Number(score.toFixed(4)),rankConfidence:Number(confidenceCoverage.toFixed(4)),rankTier:tier,rankBreakdown},rankScore:Number(score.toFixed(4)),rankTier:tier,rankConfidence:Number(confidenceCoverage.toFixed(4)),rankBreakdown};
+ return {...opportunity,dimensions:{...(opportunity.dimensions??{}),rankScore:Number(score.toFixed(4)),rankConfidence:Number(confidenceCoverage.toFixed(4)),rankTier:tier,profileRelevance,rankBreakdown},rankScore:Number(score.toFixed(4)),rankTier:tier,rankConfidence:Number(confidenceCoverage.toFixed(4)),rankBreakdown};
 }
 export function rankOpportunities(opportunities=[],options={}){
  return opportunities.map(x=>rankOpportunity(x,options)).sort((a,b)=>b.rankScore-a.rankScore||b.confidence-a.confidence||String(a.id).localeCompare(String(b.id)));
