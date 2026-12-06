@@ -22,7 +22,7 @@ const buildIndependentKeys=items=>{
  return keys.map(list=>list.length?find(list[0]):null);
 };
 const POSITIVE=/(growth|demand|shortage|waitlist|revenue|funding|launch|adoption|need|purchase|paid pilot|signed contract|booked|customers? pay|спрос|рост|дефицит|выручк|инвестиц|запуск|внедрен|нужд|покуп|оплат|контракт)/iu;
-const NEGATIVE=/(failed|shut down|closed|cancelled|no demand|no need|no customers?|no buyers?|not needed|not interested|unnecessary|demand (?:fell|declined)|unprofitable|discontinued|rejected|low adoption|опроверг|закрыл|закрыт|отмен|не востреб|убыт|провал|нет спроса|нет необходимости|не нужно|не требуется|нет клиентов|нет покупателей|спрос снизил)/iu;
+const NEGATIVE=/(failed|shut down|closed|cancelled|no demand|no need|no customers?|no buyers?|not needed|not interested|not willing to pay|unwilling to pay|no willingness to pay|no budget|demand (?:fell|declined)|unnecessary|unprofitable|discontinued|rejected|low adoption|опроверг|закрыл|закрыт|отмен|не востреб|не готов[а-яё]* платить|не хочет платить|не согласен платить|нет бюджета|нет готовности платить|убыт|провал|нет спроса|нет необходимости|не нужно|не требуется|нет клиентов|нет покупателей|спрос снизил)/iu;
 const BARRIERS=/(regulatory|regulation|compliance|licen[cs]e|integration barrier|security risk|privacy risk|capital intensive|high cost|procurement barrier|distribution barrier|shortage of skills|законодательн|регулятор|лиценз|интеграц.*барьер|риск безопасност|конфиденциаль|дорогостоящ|высок.*затрат|закупочн.*барьер|нехватк.*специалист)/iu;
 function explicitPolarity(row){
  const value=String(row.evidencePolarity??row.polarity??row.stance??row.evidenceRole??'').toLowerCase();
@@ -39,7 +39,7 @@ function interviewEvidence(value){
 }
 function commitmentEvidence(value){
  if(value===true||positiveNumber(value))return true;
- if(typeof value==='string')return /\b(willing to pay|ready to pay|paid|signed|purchase[sd]?|committed|converted|retained|repeat usage)\b|готов.{0,20}плат|оплат|подписан.*контракт|совершен.*покуп/iu.test(value);
+ if(typeof value==='string'){const normalized=value.normalize('NFKC').trim();if(/\b(not willing to pay|unwilling to pay|no willingness to pay|no budget|not ready to pay|not paid|not signed|no purchase|no commitment)\b|не готов[а-яё]* платить|не хочет платить|не согласен платить|нет бюджета|нет готовности платить|не оплачен|не подписан|покупк[аи] не было/iu.test(normalized))return false;return /\b(willing to pay|ready to pay|paid|signed|purchase[sd]?|committed|converted|retained|repeat usage)\b|готов.{0,20}плат|оплат|подписан.*контракт|совершен.*покуп/iu.test(normalized);}
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  return value.confirmed===true||positiveNumber(value.amount)||positiveNumber(value.count)||['paid','signed','completed','active','converted','retained'].includes(String(value.status??'').toLowerCase());
 }
