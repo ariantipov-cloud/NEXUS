@@ -2,7 +2,7 @@ import pg from 'pg';
 
 const {Pool}=pg;
 
-// Read-only inventory. This intentionally does not create, alter, or stamp any schema.
+// Read-only inventory of every table and column introduced by migrations 001-011.
 export const REQUIRED_SCHEMA = {
  nexus_schema_migrations: ['name','checksum','applied_at'],
  nexus_discovery_attempts: ['id','interest_id','user_id','ok','found_count','saved_count','error','attempted_at'],
@@ -23,17 +23,6 @@ export const REQUIRED_SCHEMA = {
  nexus_knowledge_relationships: ['user_id','id','from_entity_id','to_entity_id','relationship_type','confidence','extracted_by','created_at','direction','valid_from','valid_to','source_domains','claim_status'],
  nexus_knowledge_relationship_evidence: ['user_id','relationship_id','observation_id','created_at'],
  nexus_knowledge_entity_evidence: ['user_id','entity_id','observation_id','created_at'],
- nexus_opportunities: ['id','user_id','fingerprint','title','kind','subtype','status','score','confidence','risk','dimensions','hypothesis','evidence','domains','next_actions','first_seen','last_seen','expires_at'],
- nexus_opportunity_feedback: ['id','user_id','opportunity_id','feedback_type','features','note','created_at'],
- nexus_opportunity_evidence: ['user_id','opportunity_id','observation_id','evidence_role','confidence','first_linked_at']
-};port pg from 'pg';
-
-const {Pool}=pg;
-
-// Read-only inventory. This intentionally does not create, alter, or stamp any schema.
-export const REQUIRED_SCHEMA = {
- nexus_schema_migrations: ['name','checksum','applied_at'],
- nexus_observations: ['id','canonical_url','source_id','source_type','title','summary','published_at','observed_at','metadata'],
  nexus_opportunities: ['id','user_id','fingerprint','title','kind','subtype','status','score','confidence','risk','dimensions','hypothesis','evidence','domains','next_actions','first_seen','last_seen','expires_at'],
  nexus_opportunity_feedback: ['id','user_id','opportunity_id','feedback_type','features','note','created_at'],
  nexus_opportunity_evidence: ['user_id','opportunity_id','observation_id','evidence_role','confidence','first_linked_at']
@@ -73,4 +62,4 @@ async function main(){
  const pool=new Pool({connectionString:databaseUrl,ssl:process.env.PGSSLMODE==='disable'?false:{rejectUnauthorized:false},max:1,connectionTimeoutMillis:10000});
  try{const client=await pool.connect();try{const report=await auditSchema(client);console.log(JSON.stringify(report,null,2));if(report.status!=='ready')process.exitCode=2;}finally{client.release();}}finally{await pool.end();}
 }
-if(import.meta.url===`file://${process.argv[1]}`)main().catch(error=>{console.error('NEXUS schema audit:',error.message);process.exitCode=1;});
+if(import.meta.url===new URL(process.argv[1], 'file://').href)main().catch(error=>{console.error('NEXUS schema audit:',error.message);process.exitCode=1;});
