@@ -35,9 +35,9 @@ export function createOpenAICompatibleIntelligence({baseUrl='http://127.0.0.1:11
    return {data:parseJsonContent(content),usage:data.usage??null,responseId:data.id??null};
   }finally{clearTimeout(timer);externalSignal?.removeEventListener('abort',abort);}
  }
- return {model,provider:'openai-compatible',async understandQuery(args){const result=await ask('intent',args,args?.signal);return {...result,data:validateIntent(result.data)};},async rerankCandidates({query,intent,profile={},candidates=[]}){
+ return {model,provider:'openai-compatible',async understandQuery(args){const result=await ask('intent',args,args?.signal);return {...result,data:validateIntent(result.data)};},async rerankCandidates({query,intent,profile={},candidates=[],signal=null}){
   const compact=candidates.slice(0,40).map((c,i)=>({id:String(c.id??i),title:c.title,body:String(c.body??'').slice(0,1000),url:c.url,provider:c.provider,publishedAt:c.publishedAt,location:c.location,category:c.category}));
-  const result=await ask('ranking',{query,intent,profile,candidates:compact},arguments[0]?.signal);
+  const result=await ask('ranking',{query,intent,profile,candidates:compact},signal);
   return {...result,ranked:validateRanking(result.data,new Set(compact.map(c=>c.id)))};
  }};
 }
