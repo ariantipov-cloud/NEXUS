@@ -7,7 +7,7 @@ const sourceOf=row=>{try{const raw=row.publisherDomain??row.sourceDomain??row.ur
 const evidenceRef=row=>({signalId:String(row.id),title:text(row.title)||null,source:sourceOf(row),url:text(row.url??row.canonicalUrl)||null,publishedAt:row.publishedAt??row.published_at??null});
 const fieldValues=(rows,keys)=>unique(rows.flatMap(row=>keys.flatMap(key=>Array.isArray(row[key])?row[key].map(x=>typeof x==='string'?x:x?.name??x?.label??''):[row[key]])));
 function compact(values,max=4){return unique(values).slice(0,max);}
-const isRussian=(rows)=>rows.some(row=>/[А-Яа-яЁё]/u.test([row.title,row.summary,row.body].join(' ')));
+const isRussian=(rows,locale='ru')=>String(locale??'ru').toLowerCase().startsWith('ru')||rows.some(row=>/[А-Яа-яЁё]/u.test([row.title,row.summary,row.body].join(' ')));
 const RU_TAXONOMY={
  sports:'спорта',photography:'фотографии',tourism:'туризма',software:'разработки ПО',healthcare:'здравоохранения',
  aviation:'авиации',finance:'финансов',education:'образования',retail:'розничной торговли',technology:'технологий',
@@ -17,26 +17,26 @@ function localizedTerms(values,russian){
  const items=compact(values??[],4);
  return russian?items.map(value=>RU_TAXONOMY[value]??String(value).replaceAll('_',' ')):items;
 }
-function inferBuyer(candidate,rows){
+function inferBuyer(candidate,rows,locale='ru'){
  const explicit=first([candidate.targetAudience,...fieldValues(rows,['buyer','customer','customerSegment','customerSegments','targetAudience','audience','userSegment'])]);
  if(explicit)return {value:explicit,basis:'explicit_source_field'};
  const industries=compact(candidate.domains??[],3);
- if(industries.length)return {value:(isRussian(rows)?'Организации в сфере: ':'Organizations operating in ')+localizedTerms(industries,isRussian(rows)).join(', '),basis:'domain_level_inference'};
+ if(industries.length)return {value:(isRussian(rows,locale)?'Организации в сфере: ':'Organizations operating in ')+localizedTerms(industries,isRussian(rows)).join(', '),basis:'domain_level_inference'};
  return {value:null,basis:'not_established'};
 }
-function inferProblem(candidate,rows){
+function inferProblem(candidate,rows,locale='ru'){
  const candidateProblem=candidate.problem&&candidate.demandTypes?.length&&candidate.problem===(candidate.demandTypes??[]).join(', ')?null:candidate.problem;
  const explicit=first([...fieldValues(rows,['problem','painPoint','unmetNeed','need','challenge']),candidateProblem]);
  if(explicit)return {value:explicit,basis:candidate.demandTypes?.length&&explicit===(candidate.demandTypes??[]).join(', ')?'demand_type_inference':'explicit_or_extracted_signal'};
  const demand=compact(candidate.demandTypes??[],4);
- return demand.length?{value:(isRussian(rows)?'Наблюдаются признаки спроса: ':'Evidence indicates demand signals: ')+localizedTerms(demand,isRussian(rows)).join(', '),basis:'demand_type_inference'}:{value:null,basis:'not_established'};
+ return demand.length?{value:(isRussian(rows,locale)?'Наблюдаются признаки спроса: ':'Evidence indicates demand signals: ')+localizedTerms(demand,isRussian(rows)).join(', '),basis:'demand_type_inference'}:{value:null,basis:'not_established'};
 }
-function inferSolution(candidate,rows){
+function inferSolution(candidate,rows,locale='ru'){
  const candidateSolution=candidate.solution&&candidate.supplyTypes?.length&&candidate.solution===(candidate.supplyTypes??[]).join(', ')?null:candidate.solution;
  const explicit=first([...fieldValues(rows,['solution','capability','product','technology','offering']),candidateSolution]);
  if(explicit)return {value:explicit,basis:candidate.supplyTypes?.length&&explicit===(candidate.supplyTypes??[]).join(', ')?'capability_type_inference':'explicit_or_extracted_signal'};
  const supply=compact(candidate.supplyTypes??[],4);
- return supply.length?{value:(isRussian(rows)?'Доступные возможности: ':'Combine available capabilities: ')+localizedTerms(supply,isRussian(rows)).join(', '),basis:'capability_type_inference'}:{value:null,basis:'not_established'};
+ return supply.length?{value:(isRussian(rows,locale)?'Доступные возможности: ':'Combine available capabilities: ')+localizedTerms(supply,isRussian(rows)).join(', '),basis:'capability_type_inference'}:{value:null,basis:'not_established'};
 }
 function timingAssessment(candidate,rows,now){
  const dates=rows.map(row=>{const raw=row.publishedAt??row.published_at??row.observedAt;const n=typeof raw==='number'?(raw<1e12?raw*1000:raw):Date.parse(raw??'');return Number.isFinite(n)?n:null;}).filter(x=>x!==null);
@@ -54,10 +54,10 @@ function timingAssessment(candidate,rows,now){
  * Turns a validated candidate into an explicit, falsifiable opportunity thesis.
  * Every material statement carries a basis label; unknown commercial facts stay unknown.
  */
-export function formulateOpportunityThesis(candidate,signals=[],{now=Date.now()}={}){
+export function formulateOpportunityThesis(candidate,signals=[],{now=Date.now(),locale='ru'}={}){
  const byId=new Map(signals.map(row=>[String(row.id),row]));
  const rows=unique((candidate.signalIds??[]).map(String)).map(id=>byId.get(id)).filter(Boolean);
- const buyer=inferBuyer(candidate,rows),problem=inferProblem(candidate,rows),solution=inferSolution(candidate,rows);
+ const buyer=inferBuyer(candidate,rows,locale),problem=inferProblem(candidate,rows,locale),solution=inferSolution(candidate,rows,locale);
  const pricing=fieldValues(rows,['pricing','price','willingnessToPay','revenue','contractValue','budget']);
  const competitor=fieldValues(rows,['competitors','existingSolutions','alternatives']);
  const geography=fieldValues(rows,['geography','region','country','marketLocation']);
@@ -87,10 +87,10 @@ export function formulateOpportunityThesis(candidate,signals=[],{now=Date.now()}
  return {
   version:'opportunity-thesis-v1',
   oneLine:hasNeed&&hasOffer&&hasBuyer
-   ? (isRussian(rows)
+   ? (isRussian(rows,locale)
       ? 'Проверить, может ли '+solution.value+' решить проблему «'+problem.value+'» для '+buyer.value+'.'
       : 'Test whether '+solution.value+' can solve '+problem.value+' for '+buyer.value+'.')
-   : (isRussian(rows)
+   : (isRussian(rows,locale)
       ? 'Гипотеза на стыке '+localizedTerms(candidate.domains??[],true).slice(0,3).join(' × ')+'. Нужны подтверждения конкретной проблемы, решения и покупателя.'
       : 'Hypothesis across '+compact(candidate.domains??[],3).join(' × ')+'. A specific problem, solution and buyer still need evidence.'),
   buyer:{...buyer,endUser:user,geography:compact(geography,5)},
