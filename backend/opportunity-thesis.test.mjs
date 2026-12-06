@@ -60,3 +60,29 @@ test('early Russian opportunity hypotheses avoid synthetic English capability bo
  assert.match(thesis.solution.value,/Доступные возможности/);
  assert.doesNotMatch([thesis.buyer.value,thesis.problem.value,thesis.solution.value].join(' '),/Organizations operating|Evidence indicates|Combine available capabilities/);
 });
+test('uses the user language instead of inheriting English from source material',()=>{
+ const thesis=formulateOpportunityThesis({signalIds:['en-a','en-b'],domains:['tourism','software'],demandTypes:['unmet_need'],supplyTypes:['technology']},[
+  {id:'en-a',publisherDomain:'buyer.example',title:'Small hotels report growing demand for multilingual guest support',summary:'Hotel teams need affordable automation for guest communication.'},
+  {id:'en-b',publisherDomain:'vendor.example',title:'Translation API automates multilingual customer support',summary:'A software capability for tourism operators.'}
+ ],{now,language:'ru'});
+ assert.equal(thesis.language,'ru');
+ assert.match(thesis.oneLine,/Гипотеза на стыке/);
+ assert.match(thesis.buyer.value,/Организации в смежных отраслях/);
+ assert.match(thesis.problem.value,/Наблюдаются признаки спроса/);
+ assert.match(thesis.solution.value,/Доступные возможности/);
+ assert.match(thesis.whyNow.claim,/Нет надёжных временных меток/);
+ assert.match(thesis.validationExperiments[0].method,/Провести/);
+ assert.doesNotMatch([thesis.oneLine,thesis.buyer.value,thesis.problem.value,thesis.solution.value].join(' '),/Organizations operating|Evidence indicates|Combine available capabilities/);
+});
+
+test('explicit English user language overrides Cyrillic source language',()=>{
+ const thesis=formulateOpportunityThesis({signalIds:['ru-a','ru-b'],domains:['tourism','software'],demandTypes:['unmet_need'],supplyTypes:['technology']},[
+  {id:'ru-a',publisherDomain:'buyer.example',title:'Отели сообщают о росте спроса на поддержку гостей'},
+  {id:'ru-b',publisherDomain:'vendor.example',title:'Новая технология автоматизирует обслуживание клиентов'}
+ ],{now,language:'en'});
+ assert.equal(thesis.language,'en');
+ assert.match(thesis.oneLine,/Hypothesis across/);
+ assert.match(thesis.buyer.value,/Organizations operating in/);
+ assert.match(thesis.problem.value,/Evidence indicates demand signals/);
+ assert.match(thesis.solution.value,/Combine available capabilities/);
+});
