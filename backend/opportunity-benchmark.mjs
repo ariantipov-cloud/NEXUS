@@ -40,29 +40,35 @@ const fixtures=[
  {id:'paid-pilot-commercial-proof',expected:true,signals:positiveSet('paid',['tourism','software'],{
   buyer:{paidPilot:{confirmed:true,amount:500,status:'paid'},willingnessToPay:'Buyer is willing to pay $500 monthly'}
  })},
- {id:'negated-commercial-commitment',expected:false,signals:[
+ {id:'negated-commercial-commitment',expected:true,expectedActionable:false,signals:[
   make('no-pay-need','buyer-no-pay',2,'Hotels need multilingual guest support',['tourism'],{demandSignals:['unmet_need'],customerInterview:interview,entities:['multilingual guest support']}),
   make('no-pay-supply','vendor-no-pay',1,'Working multilingual support API is deployed',['software'],{supplySignals:['technology'],workingPrototype:prototype,entities:['multilingual guest support']}),
   make('no-pay-proof','buyer-no-pay-proof',1,'Customers are not willing to pay for multilingual support',['tourism'],{willingnessToPay:'No willingness to pay; no budget approved',entities:['multilingual guest support']})
  ]}
 ];
 const started=performance.now();
-let tp=0,fp=0,tn=0,fn=0;
+let tp=0,fp=0,tn=0,fn=0,actionableTp=0,actionableFp=0,actionableTn=0,actionableFn=0;
 const diagnostics=[];
 for(const fixture of fixtures){
  const result=await createOpportunityEngine().discover({signals:fixture.signals,profile:{privacy:{allowProfileLearning:false}},now,limit:20});
  const best=result.items[0]??null;
- const predicted=result.items.some(x=>['validated','actionable','developing'].includes(x.status));
+ const predicted=result.items.some(x=>x.validated===true);
+ const actionable=result.items.some(x=>x.actionable===true);
+ const expectedActionable=fixture.expectedActionable===true;
  if(predicted&&fixture.expected)tp++;else if(predicted&&!fixture.expected)fp++;else if(!predicted&&!fixture.expected)tn++;else fn++;
- diagnostics.push({scenario:fixture.id,expected:fixture.expected,predicted,bestStatus:best?.status??'none',score:best?.score??null,confidence:best?.confidence??null,risk:best?.risk??null,signalCount:fixture.signals.length,independentSources:best?.evidenceAssessment?.supportingSourceCount??0,directDemandSources:best?.dimensions?.directDemandSourceCount??0,directFeasibilitySources:best?.dimensions?.directFeasibilitySourceCount??0,commercialProofSources:best?.dimensions?.commercialProofSourceCount??0});
+ if(actionable&&expectedActionable)actionableTp++;else if(actionable&&!expectedActionable)actionableFp++;else if(!actionable&&!expectedActionable)actionableTn++;else actionableFn++;
+ diagnostics.push({scenario:fixture.id,expectedValidated:fixture.expected,predictedValidated:predicted,expectedActionable,predictedActionable:actionable,bestStatus:best?.status??'none',score:best?.score??null,confidence:best?.confidence??null,risk:best?.risk??null,signalCount:fixture.signals.length,independentSources:best?.evidenceAssessment?.supportingSourceCount??0,directDemandSources:best?.dimensions?.directDemandSourceCount??0,directFeasibilitySources:best?.dimensions?.directFeasibilitySourceCount??0,commercialProofSources:best?.dimensions?.commercialProofSourceCount??0});
 }
 const noise=Array.from({length:60},(_,i)=>make('noise-'+i,'noise-'+i,1,'General technology update without a buyer or deployed solution',['technology']));
 const runtimeStarted=performance.now();
 await createOpportunityEngine().discover({signals:noise,profile:{privacy:{allowProfileLearning:false}},now,limit:10});
 const runtimeMs=Number((performance.now()-runtimeStarted).toFixed(2));
 const precision=tp+fp?tp/(tp+fp):1,recall=tp+fn?tp/(tp+fn):1;
-const report={benchmark:'nexus-opportunity-synthetic-regression-v2',type:'synthetic-fixtures-not-live-market-validation',fixtures:fixtures.length,tp,fp,tn,fn,precision,recall,runtime:{signals:noise.length,elapsedMs:runtimeMs,totalElapsedMs:Number((performance.now()-started).toFixed(2))},diagnostics};
+const actionablePrecision=actionableTp+actionableFp?actionableTp/(actionableTp+actionableFp):1,actionableRecall=actionableTp+actionableFn?actionableTp/(actionableTp+actionableFn):1;
+const report={benchmark:'nexus-opportunity-synthetic-regression-v2',type:'synthetic-fixtures-not-live-market-validation',fixtures:fixtures.length,validation:{tp,fp,tn,fn,precision,recall},actionability:{tp:actionableTp,fp:actionableFp,tn:actionableTn,fn:actionableFn,precision:actionablePrecision,recall:actionableRecall},runtime:{signals:noise.length,elapsedMs:runtimeMs,totalElapsedMs:Number((performance.now()-started).toFixed(2))},diagnostics};
 console.log(JSON.stringify(report,null,2));
 assert.equal(fp,0,'unexpected false-positive validated opportunity');
 assert.equal(fn,0,'missed expected validated opportunity');
+assert.equal(actionableFp,0,'unexpected false-positive actionable opportunity');
+assert.equal(actionableFn,0,'missed expected actionable opportunity');
 assert.ok(runtimeMs<5000,'60-signal synthetic evaluation exceeded 5 seconds');
