@@ -32,6 +32,22 @@ const knowledgeBudgetStore=KNOWLEDGE_EXTRACTION_ENABLED?createPostgresProviderBu
 const tokens=value=>normalizedTokens(value);
 const unique=values=>[...new Set(values)];
 const GENERIC_INTEREST_TERMS=new Set(['новости','новость','news','updates','update','информация','инфо','general'].flatMap(tokens));
+export function buildProfileInterestRows(profile={},intentions=[]){
+ const rows=[],seen=new Set();
+ const add=(value,kind='profile')=>{
+  const topic=String(value??'').normalize('NFKC').replace(/\\s+/g,' ').trim().slice(0,240),key=topic.toLocaleLowerCase();
+  if(!topic||!isMeaningfulInterest(topic)||seen.has(key))return;
+  seen.add(key);rows.push({id:kind+':'+rows.length,topic});
+ };
+ for(const interest of Array.isArray(profile.interests)?profile.interests:[])add(typeof interest==='string'?interest:interest?.name??interest?.topic);
+ for(const intention of intentions){
+  if(intention.status&&intention.status!=='active')continue;
+  const keywords=Array.isArray(intention.keywords)?intention.keywords.filter(x=>typeof x==='string').slice(0,6):[];
+  add([intention.title,...keywords].filter(Boolean).join(' '),'intention');
+ }
+ return rows.slice(0,MAX_INTERESTS);
+}
+
 export function isMeaningfulInterest(topic){return unique(tokens(topic)).some(term=>!GENERIC_INTEREST_TERMS.has(term));}
 export function buildSynergyQuery(left,right){
  const a=String(left??'').normalize('NFKC').trim().replace(/\s+/g,' '),b=String(right??'').normalize('NFKC').trim().replace(/\s+/g,' ');
@@ -134,14 +150,36 @@ async function run(){
   let coreObservationAvailable=false,knowledgeSchemaAvailable=false;
   try{const schema=await client.query("SELECT to_regclass('nexus_observations') AS table_name");coreObservationAvailable=Boolean(schema.rows[0]?.table_name);}catch{}
   if(KNOWLEDGE_EXTRACTION_ENABLED){try{const schema=await client.query("SELECT to_regclass('nexus_knowledge_observations') AS observations,to_regclass('nexus_knowledge_entities') AS entities,to_regclass('nexus_knowledge_relationships') AS relationships,to_regclass('nexus_knowledge_entity_evidence') AS entity_evidence,to_regclass('nexus_knowledge_observation_sources') AS observation_sources,to_regclass('nexus_knowledge_relationship_evidence') AS relationship_evidence,to_regclass('nexus_provider_budget_usage') AS budget_usage,to_regclass('nexus_provider_budget_reservations') AS budget_reservations");const row=schema.rows[0]??{};knowledgeSchemaAvailable=Boolean(row.observations&&row.entities&&row.relationships&&row.entity_evidence&&row.observation_sources&&row.relationship_evidence&&row.budget_usage&&row.budget_reservations);}catch{}}
-  const users=await client.query('SELECT id FROM nexus_demo_users ORDER BY created_at DESC LIMIT $1',[MAX_USERS]);
+  const schema=await client.query("SELECT to_regclass('nexus_demo_users') AS demo_users,to_regclass('nexus_demo_interests') AS demo_interests,to_regclass('nexus_user_profiles') AS profiles,to_regclass('nexus_intentions') AS intentions");
+  const schemaRow=schema.rows[0]??{},hasDemoUsers=Boolean(schemaRow.demo_users),hasDemoInterests=Boolean(schemaRow.demo_interests),hasProfiles=Boolean(schemaRow.profiles),hasIntentions=Boolean(schemaRow.intentions);
+  const userMap=new Map();
+  if(hasDemoUsers){
+   const demoUsers=await client.query('SELECT id FROM nexus_demo_users ORDER BY created_at DESC LIMIT $1',[MAX_USERS]);
+   for(const row of demoUsers.rows)userMap.set(String(row.id),{id:String(row.id),legacyId:row.id,profile:null,intentions:[]});
+  }
+  if(hasProfiles){
+   const profileRows=await client.query('SELECT user_id,interests FROM nexus_user_profiles ORDER BY updated_at DESC LIMIT $1',[MAX_USERS]);
+   for(const row of profileRows.rows){
+    const id=String(row.user_id),prior=userMap.get(id)??{id,legacyId:null,profile:null,intentions:[]};
+    prior.profile={interests:Array.isArray(row.interests)?row.interests:[]};
+    if(hasIntentions){
+     const intentionRows=await client.query("SELECT title,keywords,status FROM nexus_intentions WHERE user_id=$1 AND status='active' ORDER BY priority DESC,updated_at DESC LIMIT $2",[id,MAX_INTERESTS]);
+     prior.intentions=intentionRows.rows;
+    }
+    userMap.set(id,prior);
+   }
+  }
+  const users=[...userMap.values()].slice(0,MAX_USERS);
   let userCount=0,interestCount=0,skippedInterests=0,knowledgeExtractionBatches=0,knowledgeBudgetExhausted=0,knowledgeObservations=0,knowledgeEntities=0,knowledgeRelationships=0,knowledgeExtractionErrors=[],individualQueries=0,individualResults=0,synergyQueries=0,synergyResults=0,bridgePlans=0,bridgeCandidatesPrepared=0,bridgeJudged=0,bridgeAccepted=0,bridgeAcceptedGroq=0,bridgeAcceptedFallback=0,coreObservationWrites=0,coreObservationErrors=[],saved=0,errors=[],pairDiagnostics=[],bridgeAcceptedSamples=[];
-  for(const user of users.rows){
-   const interests=await client.query('SELECT id,topic FROM nexus_demo_interests WHERE user_id=$1 ORDER BY id LIMIT $2',[user.id,MAX_INTERESTS]);
-   if(!interests.rows.length)continue;
+  for(const user of users){
+   const legacyInterests=hasDemoInterests&&user.legacyId?await client.query('SELECT id,topic,TRUE AS legacy FROM nexus_demo_interests WHERE user_id=$1 ORDER BY id LIMIT $2',[user.legacyId,MAX_INTERESTS]):{rows:[]};
+   const profileInterests=buildProfileInterestRows(user.profile??{},user.intentions??[]);
+   const mergedInterests=[...legacyInterests.rows,...profileInterests],seenTopics=new Set();
+   const interests=mergedInterests.filter(row=>{const key=String(row.topic).toLocaleLowerCase();if(seenTopics.has(key))return false;seenTopics.add(key);return true;}).slice(0,MAX_INTERESTS);
+   if(!interests.length)continue;
    userCount++;
-   const activeInterests=interests.rows.filter(interest=>isMeaningfulInterest(interest.topic));
-   skippedInterests+=interests.rows.length-activeInterests.length;
+   const activeInterests=interests.filter(interest=>isMeaningfulInterest(interest.topic));
+   skippedInterests+=interests.length-activeInterests.length;
    const interestResults=new Map(),knowledgeBatch=[];
    for(const interest of activeInterests){
     interestCount++;
@@ -154,7 +192,7 @@ async function run(){
       if(match.coverage<0.5)continue;
       if(coreObservationAvailable){try{await saveCoreObservation(client,item);coreObservationWrites++;}catch(error){coreObservationErrors.push(String(error).slice(0,180));coreObservationAvailable=false;}}
       knowledgeBatch.push(item);
-      await saveDiscovery(client,{userId:user.id,interestId:interest.id,url,title:String(item.title??''),snippet:String(item.snippet??item.body??''),provider:String(item.provider??'web'),publishedAt:item.publishedAt});
+      if(interest.legacy&&user.legacyId)await saveDiscovery(client,{userId:user.legacyId,interestId:interest.id,url,title:String(item.title??''),snippet:String(item.snippet??item.body??''),provider:String(item.provider??'web'),publishedAt:item.publishedAt});
       saved++;
      }
     }catch(error){errors.push({userId:user.id,interest:interest.topic,error:String(error).slice(0,180)});}
@@ -208,7 +246,7 @@ async function run(){
     if(coreObservationAvailable){try{await saveCoreObservation(client,item);coreObservationWrites++;}catch(error){coreObservationErrors.push(String(error).slice(0,180));coreObservationAvailable=false;}}
     knowledgeBatch.push(item);
     const reason='Bridge: '+String(item.bridge??'Interest intersection')+' | Evidence: '+item.bridgeReason+' | score='+Number(item.bridgeScore).toFixed(2);
-    await saveDiscovery(client,{userId:user.id,url,title:String(item.title??''),snippet:(reason+'\n'+String(item.snippet??item.body??'')),provider:'synergy:'+String(item.provider??'web'),publishedAt:item.publishedAt});
+    if(user.legacyId)await saveDiscovery(client,{userId:user.legacyId,url,title:String(item.title??''),snippet:(reason+'\n'+String(item.snippet??item.body??'')),provider:'synergy:'+String(item.provider??'web'),publishedAt:item.publishedAt});
     bridgeAccepted++;
     if(item.bridgeMode==='groq')bridgeAcceptedGroq++;else bridgeAcceptedFallback++;
     saved++;
