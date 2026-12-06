@@ -104,3 +104,23 @@ test('commercial text requires a real commitment phrase, not arbitrary wording',
  assert.equal(a.commercial.sourceCount,1);
  assert.equal(b.commercial.sourceCount,0);
 });
+
+test('unconfirmed commercial amounts do not count as paid commitments',()=>{
+ const rows=[
+  {id:'amount-only',publisherDomain:'buyer-a.example',title:'A customer discusses a possible pilot',paidPilot:{amount:500}},
+  {id:'pending',publisherDomain:'buyer-b.example',title:'A pilot is pending approval',paidPilot:{amount:900,status:'pending'}},
+  {id:'explicit-false',publisherDomain:'buyer-c.example',title:'A pilot proposal is not approved',paidPilot:{amount:1200,confirmed:false,status:'proposed'}},
+  {id:'paid',publisherDomain:'buyer-d.example',title:'A customer paid for a pilot',paidPilot:{amount:500,status:'paid'}}
+ ];
+ const assessments=rows.map(row=>assessOpportunityEvidence({signalIds:[row.id]},[row]));
+ assert.equal(assessments[0].commercial.sourceCount,0);
+ assert.equal(assessments[1].commercial.sourceCount,0);
+ assert.equal(assessments[2].commercial.sourceCount,0);
+ assert.equal(assessments[3].commercial.sourceCount,1);
+});
+test('explicitly confirmed commitment requires supporting details',()=>{
+ const noDetails={id:'confirmed-empty',publisherDomain:'buyer-a.example',title:'A buyer is considering a pilot',paidPilot:{confirmed:true}};
+ const withDetails={id:'confirmed-detail',publisherDomain:'buyer-b.example',title:'A buyer confirmed a paid pilot',paidPilot:{confirmed:true,amount:250}};
+ assert.equal(assessOpportunityEvidence({signalIds:[noDetails.id]},[noDetails]).commercial.sourceCount,0);
+ assert.equal(assessOpportunityEvidence({signalIds:[withDetails.id]},[withDetails]).commercial.sourceCount,1);
+});
