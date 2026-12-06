@@ -79,3 +79,14 @@ test('exact syndicated copies across different domains cannot form a multi-sourc
  ];
  assert.equal(detectSignalConstellations(rows,{now}).length,0);
 });
+
+test('cross-language entity identity can form a constellation without shared-language tokens',()=>{
+ const rows=[
+  {id:'ja1',provider:'jp-wire',publishedAt:new Date(now-20*86400000).toISOString(),title:'蓄電池の新技術',domains:['energy'],entities:[{type:'technology',name:'蓄電池',aliases:['battery storage'],externalIds:{wikidata:'Q999'}}]},
+  {id:'en1',provider:'en-wire',publishedAt:new Date(now-12*86400000).toISOString(),title:'Battery storage breakthrough',domains:['energy'],entities:[{type:'technology',name:'Battery storage',aliases:['蓄電池'],externalIds:{wikidata:'Q999'}}]},
+  {id:'de1',provider:'de-wire',publishedAt:new Date(now-3*86400000).toISOString(),title:'Neue Energiespeicher-Technologie',domains:['energy'],entities:[{type:'technology',name:'Energy storage',aliases:['battery storage'],externalIds:{wikidata:'Q999'}}]}
+ ];
+ const result=detectSignalConstellations(rows,{now});
+ assert.ok(result.length>0);
+ assert.ok(result[0].weakSignal.motifs.some(m=>m.kind==='entity'&&m.entityKey==='external:wikidata:q999'));
+});
