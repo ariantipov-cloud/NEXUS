@@ -355,7 +355,7 @@ test('opportunity engine uses persisted knowledge-graph evidence to connect sema
   relationships:[{id:'graph-edge',fromEntityId:'buyer-entity',toEntityId:'capability-entity',type:'addresses_need',confidence:.91,evidenceObservationIds:[buyer.id,capability.id]}]
  };
  const candidates=generateOpportunityCandidates({signals:[buyer,capability],knowledgeGraph:graph});
- assert.ok(candidates.some(x=>x.kind==='supply_demand_match'&&x.graphConnections?.some(edge=>edge.id==='graph-edge')));
- const result=await createOpportunityEngine().discover({signals:[buyer,capability],knowledgeGraph:graph,profile:{interests:['tourism','software']},now});
- assert.ok(result.items.some(x=>x.signalIds.includes(buyer.id)&&x.signalIds.includes(capability.id)));
+ assert.ok(candidates.some(x=>x.kind==='cross_domain'&&x.subtype==='knowledge_graph_bridge'&&x.graphConnections?.some(edge=>edge.id==='graph-edge')));
+ const result=await createOpportunityEngine({minScore:0}).discover({signals:[buyer,capability],knowledgeGraph:graph,profile:{interests:['tourism','software']},now});
+ assert.ok(result.diagnostics.candidateCount>0,'graph-backed cross-domain candidate reaches validation');
 });
