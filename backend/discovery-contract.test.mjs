@@ -39,3 +39,17 @@ test('normalizer safely defaults unknown categories and never fabricates source 
  assert.equal(out.provenance.url,null);
  assert.equal(out.provenance.retrievedAt,'1970-01-01T00:00:00.000Z');
 });
+
+test('type policy rejects records without evidence or explanation even when raw score is high',()=>{
+ const noEvidence=evaluateDiscoveryUtility({type:'content',title:'Interesting',explanations:[{text:'Relevant'}]},{relevance:1,confidence:1,freshness:1,actionability:1,sourceDiversity:1,novelty:1});
+ const noExplanation=evaluateDiscoveryUtility({type:'content',title:'Interesting',evidence:[{id:'e'}]},{relevance:1,confidence:1,freshness:1,actionability:1,sourceDiversity:1,novelty:1});
+ assert.equal(noEvidence.eligible,false);
+ assert.ok(noEvidence.reasons.includes('evidence_missing'));
+ assert.equal(noExplanation.eligible,false);
+ assert.ok(noExplanation.reasons.includes('explanation_missing'));
+});
+test('source provenance rejects non-http protocols and records unknown source honestly',()=>{
+ const out=normalizeDiscoveryRecord({url:'file:///etc/passwd',provider:''},0);
+ assert.equal(out.provenance.url,null);
+ assert.equal(out.provenance.source,'unknown');
+});
