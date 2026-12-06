@@ -43,6 +43,12 @@ export async function planMigrations(client,migrations){
  return plan;
 }
 
+export function assertMigrationExecutionEnabled({applyFlag,backupFlag}={}){
+ if(applyFlag!=='true')throw new Error('Refusing to apply migrations: NEXUS_APPLY_MIGRATIONS must be explicitly true.');
+ if(backupFlag!=='true')throw new Error('Refusing to apply migrations: NEXUS_BACKUP_CONFIRMED must be explicitly true.');
+ return true;
+}
+
 export function assertBackupConfirmed(plan,confirmed=false){
  const pending=plan.some(entry=>entry.name==='003_rate_limits.sql'&&entry.status==='pending');
  if(pending&&!confirmed)throw new Error('Refusing to apply migration 003: verify a restorable database backup first, then set NEXUS_BACKUP_CONFIRMED=true.');
