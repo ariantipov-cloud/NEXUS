@@ -21,14 +21,15 @@ export function generateOpportunityCandidates({signals=[],knowledgeGraph={}}={})
   if(!hasDemand&&!hasSupply&&!(bridge.graphConnections??[]).length)continue;
   out.push({kind:'cross_domain',subtype:bridge.kind,signalIds:ids,domains:bridge.domains,evidence:bridge.evidence.length?bridge.evidence:evidenceFor(rows),compatibility:bridge.compatibility,graphConnections:bridge.graphConnections??[],hasDemand,hasSupply,entities:unique(rows.flatMap(x=>Array.isArray(x.entities)?x.entities.map(e=>typeof e==='string'?e:e?.name):[])),targetAudience:rows.map(x=>x.targetAudience??x.audience??x.customerSegments).find(Boolean)??null,competitiveEvidence:rows.flatMap(x=>[...(Array.isArray(x.competitors)?x.competitors:[]),...(Array.isArray(x.existingSolutions)?x.existingSolutions:[]),...(Array.isArray(x.alternatives)?x.alternatives:[])]).filter(Boolean)});
  }
- // Demand-to-supply matching: explicit/lexical supply can satisfy a distinct demand.
+ // Demand-to-supply matching uses evidence links and graph relations, not token overlap alone.
  const demands=normalized.filter(x=>x.demand.length),supplies=normalized.filter(x=>x.supply.length);
  for(const demand of demands)for(const supply of supplies){
   if(demand.id===supply.id)continue;
   const compatible=demand.demand.some(x=>['unmet_need','access_barrier','cost_pressure','manual_work'].includes(x.type));
   const link=linkObservationEvidence(demand.raw,supply.raw,knowledgeGraph);
   if(!compatible||!link.linked)continue;
-  out.push({kind:'supply_demand_match',subtype:'demand_to_capability',signalIds:[demand.id,supply.id],domains:unique([...demand.domains,...supply.domains]),evidence:evidenceFor([demand.raw,supply.raw]),compatibility:Math.min(.95,.38+link.score*.55),demandTypes:demand.demand.map(x=>x.type),supplyTypes:supply.supply.map(x=>x.type),structured:demand.explicitDemand&&supply.explicitSupply,graphConnections:link.graphConnections??[],evidenceLinks:[{leftId:demand.id,rightId:supply.id,kind:link.kind,sharedTerms:link.sharedTerms,sharedEntities:link.sharedEntities,score:link.score}],entities:unique([...(demand.entities??[]),...(supply.entities??[])]),targetAudience:demand.raw.targetAudience??demand.raw.audience??demand.raw.customerSegments??null,competitiveEvidence:[...(demand.raw.competitors??[]),...(demand.raw.existingSolutions??[]),...(demand.raw.alternatives??[])]});
+  const baseIds=[demand.id,supply.id],contradictingSignalIds=relatedContradictions(baseIds,normalized,signalIndex),ids=unique([...baseIds,...contradictingSignalIds]),rows=ids.map(id=>signalIndex.get(id)).filter(Boolean);
+  out.push({kind:'supply_demand_match',subtype:'demand_to_capability',signalIds:ids,contradictingSignalIds,domains:unique([...demand.domains,...supply.domains]),evidence:evidenceFor(rows),compatibility:Math.min(.95,.38+link.score*.55),demandTypes:demand.demand.map(x=>x.type),supplyTypes:supply.supply.map(x=>x.type),structured:demand.explicitDemand&&supply.explicitSupply,graphConnections:link.graphConnections??[],evidenceLinks:[{leftId:demand.id,rightId:supply.id,kind:link.kind,sharedTerms:link.sharedTerms,sharedEntities:link.sharedEntities,score:link.score}],entities:unique([...(demand.entities??[]),...(supply.entities??[])]),targetAudience:demand.raw.targetAudience??demand.raw.audience??demand.raw.customerSegments??null,competitiveEvidence:[...(demand.raw.competitors??[]),...(demand.raw.existingSolutions??[]),...(demand.raw.alternatives??[])]});
  }
  const constellations=detectSignalConstellations(raw);
  for(const constellation of constellations){
