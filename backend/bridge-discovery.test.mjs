@@ -42,7 +42,7 @@ test('batch bridge planning uses one Groq request for multiple pairs',async()=>{
  ]})}}]}),{status:200});}});
  const plans=await planner.generatePlans([{id:'0',interestA:'photography',interestB:'cycling'},{id:'1',interestA:'boxing',interestB:'video editing'}]);
  assert.equal(calls,1);
- assert.equal(plans[0].mode,'groq');
+ assert.equal(plans[0].mode,'groq',JSON.stringify(planner.getStats()));
  assert.equal(plans[1].queries[0],'boxing gym video production');
  assert.equal(planner.getStats().queryGroqSuccess,1);
 });
