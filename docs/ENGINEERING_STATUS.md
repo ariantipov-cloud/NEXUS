@@ -135,3 +135,11 @@ The benchmark is synthetic regression coverage only. It is not evidence of live-
 - Regression tests were added for local/global scope precedence, multi-country extraction, unknown-language neutrality, and GDELT's default horizon.
 - Verification status: the previous CI run exposed assertion-expectation mismatches in the new scope tests; those expectations were corrected. Later commits containing the multi-location and provider changes have not yet produced a CI run in GitHub Actions. Do not treat this iteration as verified until the full backend CI, syntax checks, benchmarks, and PostgreSQL/API smoke pass.
 - These changes are confined to the development branch. No production Search API cutover, production migration, paid provider activation, or production deployment was performed.
+
+ 
+## Cross-language entity convergence — 2026-12-06
+- Evidence links now recognize typed entity aliases, canonical entity IDs, and namespace-qualified external identifiers. This permits independently extracted Japanese/English names to resolve to one entity when the extractor supplies a verified shared alias or stable identifier; names are not machine-translated or guessed by lexical heuristics.
+- Entity matching is type-scoped and excludes geographic entities from cross-domain evidence links, preventing a shared place or identifier collision from manufacturing a relationship.
+- Temporal signal constellations now use the same entity identity evidence to connect observations whose source text is in different languages. Entity-backed motifs are retained separately from lexical motifs and keep their supporting observation IDs, source diversity and active days.
+- Added regression tests for localized aliases, stable external IDs, entity type collisions, and a Japanese/English/German cross-language signal cluster.
+- Verification is pending the full backend CI run. These are development-branch changes only; no production API cutover, migration, paid provider activation, or deployment was performed.
