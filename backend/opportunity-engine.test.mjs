@@ -274,6 +274,7 @@ test('Russian profile localizes the primary evidence hypothesis even when every 
  const result=await createOpportunityEngine().discover({signals:rows,profile:{language:'ru'},now:base});
  const item=result.items.find(x=>x.candidateVariants?.includes('cross_domain:multi_source_intersection'));
  assert.ok(item);
+ assert.match(item.title,/Возможность на стыке/);
  assert.match(item.hypothesis.statement,/Сигналы из нескольких/);
  assert.match(item.hypothesis.problem,/Признаки потребности/);
  assert.match(item.hypothesis.potentialSolution,/Доступные возможности/);
