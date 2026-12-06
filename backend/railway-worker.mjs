@@ -154,7 +154,7 @@ export async function loadOpportunityContext(repository,userId){
  const previousLifecycleStates=Object.fromEntries((priorOpportunities??[]).filter(item=>item?.fingerprint).map(item=>[item.fingerprint,item.dimensions?.lifecycle??null]));
  return {priorOpportunities:priorOpportunities??[],feedbackEvents:feedbackEvents??[],previousLifecycleStates};
 }
-export async function persistOpportunityObservations(client,rows=[]){
+export async function persistOpportunityObservations(client,rows=[],{limit=150}={}){
  const byUrl=new Map();
  for(const row of Array.isArray(rows)?rows:[]){
   const url=canonicalUrl(row?.url??row?.canonicalUrl??row?.link??row?.href);
@@ -162,8 +162,9 @@ export async function persistOpportunityObservations(client,rows=[]){
   const prior=byUrl.get(url);
   if(!prior||Number(row.relevance??0)>Number(prior.relevance??0))byUrl.set(url,{...prior,...row,url});
  }
+ const selected=[...byUrl.entries()].slice(0,Math.max(1,Math.min(500,Number(limit)||150)));
  const ids=new Map(),errors=[];
- for(const [url,row] of byUrl){
+ for(const [url,row] of selected){
   try{
    const observationId=await saveCoreObservation(client,{...row,url});
    if(observationId)ids.set(url,observationId);
@@ -174,7 +175,7 @@ export async function persistOpportunityObservations(client,rows=[]){
   const observationId=url?ids.get(url):null;
   return observationId?{...row,observationId}:row;
  });
- return {rows:enriched,writes:ids.size,errors};
+ return {rows:enriched,writes:ids.size,errors,selected: selected.length};
 }
 export function buildOpportunitySignalBatch(rows=[],{limit=150}={}){
  const byUrl=new Map();
@@ -338,13 +339,13 @@ async function run(){
     if(['groq','grok'].includes(item.bridgeMode))bridgeAcceptedAI++;else bridgeAcceptedFallback++;
     saved++;
    }
-      if(coreObservationAvailable){
-       const persistedBatch=await persistOpportunityObservations(client,opportunityBatch);
-       opportunityBatch.splice(0,opportunityBatch.length,...persistedBatch.rows);
+      let opportunitySignals=buildOpportunitySignalBatch(opportunityBatch);
+      if(coreObservationAvailable&&opportunitySignals.length){
+       const persistedBatch=await persistOpportunityObservations(client,opportunitySignals,{limit:150});
+       opportunitySignals=persistedBatch.rows.map(row=>({...row,id:row.observationId??row.id}));
        coreObservationWrites+=persistedBatch.writes;
        if(persistedBatch.errors.length)coreObservationErrors.push(...persistedBatch.errors.slice(0,20));
       }
-      const opportunitySignals=buildOpportunitySignalBatch(opportunityBatch);
    if(opportunitySignals.length){
     try{
      let opportunityContext={feedbackEvents:[],priorOpportunities:[],previousLifecycleStates:{}};
