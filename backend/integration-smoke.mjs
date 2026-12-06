@@ -118,7 +118,11 @@ try{
  ];
  const evidenceIds=[];
  for(const row of evidenceRows)evidenceIds.push(await saveCoreObservation(client,row));
- const validationSignals=evidenceRows.map((row,index)=>({...row,id:evidenceIds[index],url:row.url}));
+ const validationSignals=(await createPostgresRepositories(pool).observations.listRecent({limit:100})).filter(row=>evidenceIds.includes(row.id));
+ assert.equal(validationSignals.length,evidenceRows.length,'Structured evidence must be rehydrated from PostgreSQL');
+ assert.ok(validationSignals.some(row=>row.evidencePolarity==='contradicting'));
+ assert.ok(validationSignals.some(row=>row.workingPrototype?.status==='deployed'));
+ assert.ok(validationSignals.some(row=>row.customerInterview?.repeatedProblem===true));
  const contradictionCandidate={kind:'cross_domain',subtype:'multi_source_intersection',signalIds:evidenceIds,domains:['tourism','software'],demandTypes:['unmet_need'],supplyTypes:['technology'],hasDemand:true,hasSupply:true,structured:true,compatibility:.9,evidence:[]};
  const contradicted=validateOpportunity(contradictionCandidate,{signals:validationSignals,now:Date.now()});
  assert.equal(contradicted.status,'invalidated','Two independent contradictions must invalidate the hypothesis');
