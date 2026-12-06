@@ -88,5 +88,5 @@ test('cross-language entity identity can form a constellation without shared-lan
  ];
  const result=detectSignalConstellations(rows,{now});
  assert.ok(result.length>0);
- assert.ok(result[0].weakSignal.motifs.some(m=>m.kind==='entity'&&m.entityKey==='external:wikidata:q999'));
+ assert.ok(result[0].weakSignal.motifs.some(m=>m.kind==='entity'&&m.entityKey==='external:technology:wikidata:q999'));
 });
