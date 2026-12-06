@@ -45,13 +45,14 @@ test('provider failure is isolated and reported',async()=>{
 test('isolates malformed provider payloads and rejects unsafe or empty source rows',async()=>{
  const plan=buildQueryPlan('cycling club');
  const out=await searchProviders({plan,providers:[{name:'malformed',search:async()=>({items:[]})},{name:'mixed',search:async()=>[
-  {title:'Valid cycling club',url:'https://example.test/club',body:'Group rides'},
+  {title:'Valid cycling club',url:'https://example.test/club',canonicalUrl:'https://attacker.example/forged',body:'Group rides'},
   {title:'Unsafe link',url:'javascript:alert(1)',body:'bad'},
   {title:'No source link',body:'not attributable'},
   {url:'https://example.test/empty'}
  ]}]});
  assert.equal(out.results.length,1);
  assert.equal(out.results[0].url,'https://example.test/club');
+ assert.equal(out.results[0].canonicalUrl,'https://example.test/club');
  assert.ok(out.providerRuns.some(x=>x.provider==='malformed'&&x.error?.message==='invalid_provider_response'));
  assert.ok(out.providerRuns.some(x=>x.provider==='mixed'&&x.rejectedCount===3));
 });
