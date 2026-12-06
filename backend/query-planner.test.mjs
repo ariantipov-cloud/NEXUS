@@ -61,3 +61,10 @@ test('provider category aliases do not discard compatible local event results',(
  assert.equal(compatible.accepted,true);assert.equal(compatible.category,'pass');
  assert.equal(incompatible.accepted,false);assert.equal(incompatible.category,'reject');
 });
+
+test('explicit user location outranks an inferred profile or model default',()=>{
+ const plan=buildQueryPlan('cycling clubs in Da Nang',{requiredLocation:'Nha Trang',intent:{location:'Nha Trang'}});
+ assert.deepEqual(plan.intent.locations,['Da Nang']);
+ const match=scoreCandidate(plan,{title:'Cycling clubs in Da Nang',body:'Weekly rides'});
+ assert.equal(match.accepted,true);assert.equal(match.locationCoverage,1);
+});
