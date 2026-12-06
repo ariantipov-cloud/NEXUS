@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {assessOpportunityEvidence} from './opportunity-evidence-assessment.mjs';
+import {validateOpportunity} from './opportunity-validation.mjs';
 
 test('separates direct demand, capability, neutral and contradictory evidence',()=>{
  const rows=[
