@@ -4,7 +4,12 @@ import {discoverCrossDomainBridges} from './cross-domain-discovery.mjs';
 import {detectSignalConstellations} from './signal-constellations.mjs';
 import {buildCausalHypotheses} from './causal-hypothesis-engine.mjs';
 import {discoverCrossDomainIntersections} from './cross-domain-intersections.mjs';
+import {publisherIdentity} from './evidence-normalization.mjs';
 const unique=v=>[...new Set(v.filter(Boolean))];
+const publisherFamilyIdentity=row=>{
+ const family=[row.publisherFamily,row.publisherGroup,row.publisherOwner,row.parentPublisher,row.sourceFamily,row.sourceNetwork,row.originalPublisher,row.syndicationSource,row.sourceOwner,row.publisherNetworkId,row.provenance?.publisherFamily,row.provenance?.publisherOwner,row.provenance?.originalPublisher,row.provenance?.syndicationSource].find(value=>typeof value==='string'&&value.trim());
+ return family?'family:'+family.normalize('NFKC').trim().toLowerCase():publisherIdentity(row);
+};
 const byId=(signals)=>new Map(signals.map(x=>[String(x.id),x]));
 function evidenceFor(rows){return rows.map(x=>({id:x.id,source:x.source??x.provider??x.sourceType??'unknown',url:x.url??null,title:x.title??null,publishedAt:x.publishedAt??x.published_at??null}));}
 const NEGATIVE_EVIDENCE=/(failed|shut down|closed|cancelled|no demand|unprofitable|discontinued|rejected|low adoption|опроверг|закрыл|закрыт|отмен|не востреб|убыт|провал|нет спроса|низк.*спрос)/iu;
@@ -115,7 +120,7 @@ export function generateOpportunityCandidates({signals=[],knowledgeGraph={}}={})
   const components=new Map();
   for(const edge of causalEdges){const root=find(String(edge.fromId)),group=components.get(root)??{ids:new Set(),edges:[]};group.ids.add(String(edge.fromId));group.ids.add(String(edge.toId));group.edges.push(edge);components.set(root,group);}
   for(const group of components.values()){
-   const ids=[...group.ids],rows=ids.map(id=>signalIndex.get(id)).filter(Boolean),publishers=unique(rows.map(row=>String(row.publisherDomain??row.sourceDomain??row.provider??row.source??'unknown').toLowerCase()));
+   const ids=[...group.ids],rows=ids.map(id=>signalIndex.get(id)).filter(Boolean),publishers=unique(rows.map(publisherFamilyIdentity).filter(identity=>identity&&identity!=='unknown'));
    const supported=group.edges.some(edge=>['source_stated_mechanism','plausible_mechanism_hypothesis'].includes(edge.status)&&!edge.contradicted);
    if(ids.length<3||publishers.length<2||!supported)continue;
    const contradictingSignalIds=relatedContradictions(ids,normalized,signalIndex);
