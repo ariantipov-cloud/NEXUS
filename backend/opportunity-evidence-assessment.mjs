@@ -38,7 +38,8 @@ function interviewEvidence(value){
  return Number.isFinite(participants)&&participants>0&&(value.repeatedProblem===true||meaningfulText(value.problemStatement)||meaningfulText(value.validatedProblem)||meaningfulText(value.customerQuote));
 }
 function commitmentEvidence(value){
- if(value===true||positiveNumber(value)||meaningfulText(value))return true;
+ if(value===true||positiveNumber(value))return true;
+ if(typeof value==='string')return /\\b(willing to pay|ready to pay|paid|signed|purchase[sd]?|committed|converted|retained|repeat usage)\\b|готов.{0,20}плат|оплат|подписан.*контракт|совершен.*покуп/iu.test(value);
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  return value.confirmed===true||positiveNumber(value.amount)||positiveNumber(value.count)||['paid','signed','completed','active','converted','retained'].includes(String(value.status??'').toLowerCase());
 }
