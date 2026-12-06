@@ -9,7 +9,7 @@ function lexicalFallback(a,b,candidates){
  }).filter(row=>row.leftCoverage>=1&&row.rightCoverage>=1&&row._bridgeEvidence.matched)
   .map(({_bridgeMatched,_bridgeEvidence,...row})=>({...row,bridgeMode:'lexical_fallback',bridgeReason:'Both interests are evidenced in the same source statement: '+_bridgeMatched.left.join(', ')+' / '+_bridgeMatched.right.join(', ')}));
 }
-export function createBridgeDiscovery({apiKey='',baseUrl='https://api.groq.com/openai/v1',model='openai/gpt-oss-20b',provider='groq',maxCallsPerRun=4,fetchImpl=fetch,timeoutMs=12000,budgetStore=null,estimatedCallUnits=5000,inputMicroUsdPer1kTokens=2000,outputMicroUsdPer1kTokens=6000}={}){
+export function createBridgeDiscovery({apiKey='',baseUrl='https://api.groq.com/openai/v1',model='openai/gpt-oss-20b',provider='groq',maxCallsPerRun=4,fetchImpl=fetch,timeoutMs=25000,budgetStore=null,estimatedCallUnits=5000,inputMicroUsdPer1kTokens=2000,outputMicroUsdPer1kTokens=6000}={}){
  const stats={provider,providerCalls:0,providerSuccess:0,providerSpendMicroUsd:0,budgetReservations:0,budgetRejected:0,queryGroqSuccess:0,queryFallback:0,queryDeterministicPlans:0,judgeGroqSuccess:0,judgeFallback:0,judgeNoCandidates:0,judgeCandidatesSubmitted:0,judgeCandidatesFallback:0,judgeCandidatesEvaluated:0,judgeCandidatesAccepted:0,queryProviderSuccess:0,judgeProviderSuccess:0,queryFallbackReasons:[],judgeFallbackReasons:[]};
  let providerCooldownUntil=0;
  const isProviderCoolingDown=()=>Date.now()<providerCooldownUntil;
@@ -45,7 +45,7 @@ export function createBridgeDiscovery({apiKey='',baseUrl='https://api.groq.com/o
    const response=await fetchImpl(baseUrl.replace(/\/+$/,'')+'/chat/completions',{
     method:'POST',
     headers:{authorization:'Bearer '+apiKey,'content-type':'application/json'},
-    body:JSON.stringify({model,temperature:0.1,max_tokens:160,response_format:{type:'json_object'},messages}),
+    body:JSON.stringify({model,temperature:0.1,max_tokens:512,response_format:{type:'json_object'},messages}),
     signal:controller.signal
    });
    if(!response.ok){const detail=await response.text();const meta=['retry-after','x-ratelimit-limit-requests','x-ratelimit-remaining-requests','x-ratelimit-limit-tokens','x-ratelimit-remaining-tokens','x-ratelimit-reset-requests','x-ratelimit-reset-tokens'].map(key=>{const value=response.headers?.get?.(key);return value?key+'='+value:null;}).filter(Boolean).join(' ');const error=new Error(provider+'_http_'+response.status+' '+detail.replace(/\\s+/g,' ').slice(0,240)+' '+meta);activateProviderCooldown(error);throw error;}
