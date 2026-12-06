@@ -14,6 +14,7 @@ test('observation preserves bounded, normalized alternate publisher provenance',
  assert.equal(row.provenance.sourceEvidence.length,2);
  assert.equal(row.provenance.sourceEvidence[0].provider,'rss');
  assert.equal(row.provenance.sourceEvidence[0].url,'https://example.org/story');
+ assert.equal(row.provenance.sourceEvidence[0].publisherDomain,'example.org');
  assert.equal(row.provenance.sourceEvidence[0].publishedAt,'2026-12-05T00:00:00.000Z');
  assert.equal(row.provenance.sourceEvidence[1].url,null);
 });
