@@ -12,7 +12,8 @@ function publisherIdentity(row){
 const NEGATIVE=/(failed|shut down|closed|cancelled|no demand|unprofitable|discontinued|опроверг|закрыл|закрыт|отмен|не востреб|убыт|провал|нет спроса)/iu;
 const POSITIVE=/(growth|demand|shortage|waitlist|revenue|funding|launch|adoption|need|спрос|рост|дефицит|выручк|инвестиц|запуск|внедрен|нужд)/iu;
 const COMPETITION=/(competitor|alternative|existing solution|incumbent|already offered|market leader|конкурент|альтернатив|уже есть решение|существующ.*решен)/iu;
-const RU_DOMAINS={tourism:'туризма',software:'разработки ПО',finance:'финансов',healthcare:'здравоохранения',energy:'энергетики',logistics:'логистики',education:'образования',agriculture:'сельского хозяйства',media:'медиа',sports:'спорта',outdoors:'активного отдыха',photography:'фотографии',manufacturing:'производства',aviation:'авиации'};\nfunction makeHypothesis(candidate,signals,evidenceAssessment,language=null){
+const RU_DOMAINS={tourism:'туризма',software:'разработки ПО',finance:'финансов',healthcare:'здравоохранения',energy:'энергетики',logistics:'логистики',education:'образования',agriculture:'сельского хозяйства',media:'медиа',sports:'спорта',outdoors:'активного отдыха',photography:'фотографии',manufacturing:'производства',aviation:'авиации'};
+function makeHypothesis(candidate,signals,evidenceAssessment,language=null){
  const demand=(candidate.demandTypes??[]).join(', ')||(candidate.hasDemand?'observed demand signal':'demand not yet established');
  const supply=(candidate.supplyTypes??[]).join(', ')||(candidate.hasSupply?'available capability signal':'supply not yet established');
  const russian=language?/^ru(?:-|$)/i.test(String(language)):signals.some(x=>/[А-Яа-яЁё]/u.test([x.title,x.summary,x.body].join(' ')));\n const domainList=(candidate.domains??[]).map(x=>russian?(RU_DOMAINS[String(x).toLowerCase()]??x):x);\n const domains=domainList.join(' × ')||(russian?'несколько отраслей':'multiple domains');
