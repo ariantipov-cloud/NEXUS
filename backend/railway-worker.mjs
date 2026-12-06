@@ -162,6 +162,15 @@ export function buildOpportunitySignalBatch(rows=[],{limit=150}={}){
  }
  return [...byUrl.values()].slice(0,Math.max(1,Math.min(500,limit)));
 }
+export async function attachOpportunityObservationIds(client,signals=[]){
+ const linked=[];
+ for(const signal of Array.isArray(signals)?signals:[]){
+  const observationId=await saveCoreObservation(client,{url:signal.url??signal.canonicalUrl,title:signal.title??'',snippet:signal.snippet??signal.summary??signal.body??'',provider:signal.provider??signal.source??'web',publishedAt:signal.publishedAt??null});
+  if(!observationId)throw new Error('opportunity_evidence_observation_persist_failed');
+  linked.push({...signal,id:String(observationId),observationId:String(observationId)});
+ }
+ return linked;
+}
 function canonicalUrl(raw){
  try{const u=new URL(raw);if(!['http:','https:'].includes(u.protocol))return null;u.hash='';u.hostname=u.hostname.toLowerCase().replace(/^www\./,'');if((u.protocol==='https:'&&u.port==='443')||(u.protocol==='http:'&&u.port==='80'))u.port='';for(const k of [...u.searchParams.keys()])if(/^(utm_|fbclid|gclid|ref$)/i.test(k))u.searchParams.delete(k);u.searchParams.sort();return u.toString().replace(/\/$/,'');}catch{return null;}
 }
@@ -303,7 +312,8 @@ async function run(){
     if(['groq','grok'].includes(item.bridgeMode))bridgeAcceptedAI++;else bridgeAcceptedFallback++;
     saved++;
    }
-      const opportunitySignals=buildOpportunitySignalBatch(opportunityBatch);
+      const opportunitySignalBatch=buildOpportunitySignalBatch(opportunityBatch);
+   const opportunitySignals=await attachOpportunityObservationIds(client,opportunitySignalBatch);
    if(opportunitySignals.length){
     try{
      let knowledgeGraph={entities:[],relationships:[],available:false};
