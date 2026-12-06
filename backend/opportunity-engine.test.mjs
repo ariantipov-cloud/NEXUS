@@ -281,3 +281,15 @@ test('Russian profile localizes the primary evidence hypothesis even when every 
  assert.match(item.hypothesis.targetAudience,/Пока не установлена/);
  assert.match(item.thesis.oneLine,/Гипотеза на стыке/);
 });
+
+test('standard discovery exposes an explainable evidence graph with provenance and polarity',async()=>{
+ const out=await createOpportunityEngine().discover({signals:[demand,supply],now});
+ const item=out.items[0];
+ assert.ok(item);
+ assert.equal(item.evidenceGraph.version,'opportunity-evidence-graph-v1');
+ assert.ok(item.evidenceGraph.nodes.some(node=>node.type==='observation'));
+ assert.ok(item.evidenceGraph.nodes.some(node=>node.type==='publisher_family'));
+ assert.ok(item.evidenceGraph.edges.some(edge=>edge.type==='published_by'));
+ assert.equal(item.evidenceGraph.summary.causalityProven,false);
+ assert.ok(item.explanations.some(x=>x.code==='evidence_graph'));
+});
