@@ -5,7 +5,7 @@ import {validateOpportunity} from './opportunity-validation.mjs';
 
 test('separates direct demand, capability, neutral and contradictory evidence',()=>{
  const rows=[
-  {id:'a',publisherDomain:'buyer.example',title:'Paid pilot signed by a customer',paidPilot:true,customerInterview:true},
+  {id:'a',publisherDomain:'buyer.example',title:'Paid pilot signed by a customer',paidPilot:true,customerInterview:true,pilotResult:{outcome:'Pilot completed successfully'}},
   {id:'b',publisherDomain:'vendor.example',title:'Working prototype deployed',workingPrototype:true},
   {id:'c',publisherDomain:'analyst.example',title:'Market overview published'},
   {id:'d',publisherDomain:'review.example',title:'Product failed and was discontinued'}
