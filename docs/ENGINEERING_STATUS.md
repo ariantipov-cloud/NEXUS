@@ -199,3 +199,13 @@ The benchmark is synthetic regression coverage only. It is not evidence of live-
 - Provider orchestration cancellation was also hardened: an external abort now rejects the orchestration race immediately, and OSM throttle waits are abortable.
 - These changes are on PR #15 and are not yet CI-verified. GitHub Actions currently reports immediate job failures with no accessible job logs/step details through the connected API. Do not infer that the code tests failed or passed from that incomplete telemetry.
 - This incident confirms the primary product risk: source retrieval can silently discard evidence before ranking/opportunity analysis begins. The next quality gate is a labelled multilingual/global real-source corpus and a staging comparison against the current legacy Search API. Production cutover remains blocked on recoverable backup and staging.
+
+
+## Core intelligence integration — 2026-12-07
+
+- The Railway Worker now loads the tenant-scoped persisted knowledge graph before opportunity discovery, independently of whether new paid knowledge extraction is enabled.
+- Opportunity discovery now receives prior opportunities, persisted explicit feedback, and previous lifecycle states instead of empty placeholders. Graph reads are bounded to 500 entities and 1,000 relationships; prior opportunities and feedback are bounded to 100 and 500 records.
+- Worker telemetry reports graph availability and the number of entities/relationships loaded. Missing optional graph tables degrade to an empty graph; extraction still requires its separate opt-in, API key, and budget configuration.
+- Bridge provider 429 handling now classifies token/request and daily/minute limits from response body text, reads provider reset headers, and records the detected category and cooldown duration. Regression tests cover TPM, RPD, and TPD cases.
+- These changes are in draft PR #16. No production API key was added, no paid extraction was enabled, and no production deployment or migration was performed.
+- GitHub Actions currently fails before exposing any job steps (runs terminate within seconds with no step records). This is not a passing test result; investigate runner/workflow execution separately before merge.
