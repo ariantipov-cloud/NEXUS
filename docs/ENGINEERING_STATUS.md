@@ -153,3 +153,12 @@ The benchmark is synthetic regression coverage only. It is not evidence of live-
 - Added integration tests for a multilingual three-source event chain and rejection of same-publisher repetition.
 - A prior complete CI run passed tests, syntax, deterministic benchmarks, and PostgreSQL/API integration smoke before this causal-chain integration. The new commits still require a fresh full CI run before verification.
 - Development branch only. No production Search API cutover, production migration, paid provider activation, or deployment was performed.
+
+
+## Causal evidence retention and commercial ranking — 2026-12-06
+- Opportunity candidate deduplication now unions causal edges by directed observation pair and retains an explicit `hasCausalChain` marker plus `causalityProven=false`. Causal evidence is no longer lost when a causal-chain candidate merges with a market-gap or cross-domain candidate.
+- Causal-chain integration fixtures now include explicit mechanism language and assert the causal engine's edge output before testing the composed opportunity candidate. Same-publisher variants are rejected through the candidate chain's independent-source gate.
+- Commercial ranking now exposes `causalCoherence`, accepted mechanism-edge count and independent-causal-evidence metadata as a separate score component. Contradicted edges and weak associations do not contribute.
+- The first CI run after adding the causal ranking component exposed a calibration regression: a previously priority-ranked commercial-proof fixture fell to investigate. The ranking formula was adjusted to preserve the existing commercial/evidence weights and add causal coherence as a bounded incremental component instead of taking weight away from established dimensions.
+- Verification: the candidate-deduplication/causal-chain iteration passed the full backend CI, syntax checks, deterministic benchmarks and PostgreSQL/API integration smoke. The later ranking iteration exposed the calibration regression above; the fix has been committed but a fresh CI run for that exact fix is still pending. Do not mark the ranking iteration verified until it passes.
+- Development branch only. No production Search API cutover, production migration, paid provider activation, or production rollout was performed.
