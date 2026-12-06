@@ -12,6 +12,12 @@ test('Brave adapter sends key in header and maps results',async()=>{
  const rows=await provider.search('pottery class');
  assert.equal(seen.init.headers['X-Subscription-Token'],'test-secret'); assert.equal(rows[0].provider,'brave'); assert.equal(rows[0].title,'Workshop');
 });
+test('Brave adapter follows detected query language instead of forcing Russian search',async()=>{
+ const languages=[];const p=createBraveProvider({apiKey:'x',fetchImpl:async(url,init)=>{languages.push(JSON.parse(init.body).search_lang);return{ok:true,json:async()=>({web:{results:[]}})};}});
+ await p.search('cycling clubs',{language:'en-US'});await p.search('велоклубы',{language:'ru-RU'});await p.search('unclassified query',{language:'und'});
+ assert.deepEqual(languages,['en','ru','ru']);
+});
+
 test('Tavily adapter maps result date and content',async()=>{
  let seen; const p=createTavilyProvider({apiKey:'x',fetchImpl:async(url,init)=>{seen={url,init};return {ok:true,json:async()=>({results:[{title:'A',url:'https://a.test',content:'B',published_date:'2026-12-01'}]})};}});
  const rows=await p.search('q'); assert.equal(seen.init.headers.Authorization,'Bearer x'); assert.equal(JSON.parse(seen.init.body).api_key,undefined); assert.equal(rows[0].publishedAt,'2026-12-01');
@@ -30,10 +36,14 @@ test('provider failure is isolated and reported',async()=>{
  const out=await searchProviders({plan,providers:[{name:'broken',search:async()=>{throw Error('down');}},{name:'ok',search:async()=>[{title:'x',url:'https://x.test'}]}]});
  assert.equal(out.results.length,1); assert.ok(out.providerRuns.some(x=>x.error?.message==='down'));
 });
-test('deduplicates same canonical URL across providers',async()=>{
+test('deduplicates same canonical URL while retaining independent source evidence',async()=>{
  const plan=buildQueryPlan('family pottery workshop');
- const out=await searchProviders({plan,providers:[{name:'a',search:async()=>[{title:'x',url:'https://x.test?utm_source=one'}]},{name:'b',search:async()=>[{title:'x',url:'https://x.test?utm_source=two'}]}]});
+ const out=await searchProviders({plan,providers:[{name:'a',search:async()=>[{title:'x',body:'First publisher report',url:'https://x.test?utm_source=one'}]},{name:'b',search:async()=>[{title:'x update',body:'Second publisher report',url:'https://x.test?utm_source=two'}]}]});
  assert.equal(out.results.length,1);
+ assert.deepEqual(out.results[0].sourceProviders,['a','b']);
+ assert.equal(out.results[0].sourceProvenance.length,2);
+ assert.deepEqual(out.results[0].sourceProvenance.map(x=>x.provider),['a','b']);
+ assert.equal(out.results[0].sourceProvenance[1].snippet,'Second publisher report');
 });
 test('rank stage still filters normalized provider results',()=>{
  const plan=buildQueryPlan('family pottery workshop Nha Trang');
