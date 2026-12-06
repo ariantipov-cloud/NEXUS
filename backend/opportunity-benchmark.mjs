@@ -52,6 +52,13 @@ const diagnostics=[];
 for(const fixture of fixtures){
  const result=await createOpportunityEngine().discover({signals:fixture.signals,profile:{privacy:{allowProfileLearning:false}},now,limit:20});
  const best=result.items[0]??null;
+ for(const item of result.items){
+  assert.ok(Array.isArray(item.evidence)&&item.evidence.length>0,fixture.id+': candidate evidence missing');
+  assert.ok(item.thesis?.oneLine,fixture.id+': commercial thesis missing');
+  assert.ok(item.evidenceAssessment,fixture.id+': evidence assessment missing');
+  assert.ok(item.rankBreakdown,fixture.id+': ranking breakdown missing');
+  assert.ok(Array.isArray(item.explanations)&&item.explanations.length>0,fixture.id+': explanation trail missing');
+ }
  const predicted=result.items.some(x=>x.validated===true);
  const actionable=result.items.some(x=>x.actionable===true);
  const expectedActionable=fixture.expectedActionable===true;
