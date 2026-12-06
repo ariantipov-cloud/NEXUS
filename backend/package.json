@@ -22,7 +22,8 @@
     "evaluate:opportunities:dataset": "node opportunity-dataset-evaluator.mjs",
     "migrate:check": "node migrate.mjs",
     "migrate:apply": "NEXUS_APPLY_MIGRATIONS=true node migrate.mjs --apply",
-    "schema:audit": "node schema-audit.mjs"
+    "schema:audit": "node schema-audit.mjs",
+    "schema:migration-audit": "node migration-readiness-audit.mjs"
   },
   "engines": {
     "node": ">=20"
