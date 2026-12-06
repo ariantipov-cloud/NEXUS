@@ -27,6 +27,7 @@ function mergeCandidateGroup(group){
  const variants=unique(group.map(x=>x.kind+':'+(x.subtype??'unknown')));
  const evidenceById=new Map();for(const item of group)for(const ev of item.evidence??[])if(ev?.id&&!evidenceById.has(String(ev.id)))evidenceById.set(String(ev.id),ev);
  const graphById=new Map();for(const item of group)for(const edge of item.graphConnections??[])if(edge?.id&&!graphById.has(String(edge.id)))graphById.set(String(edge.id),edge);
+ const causalByKey=new Map();for(const item of group)for(const edge of item.causalEdges??[]){const key=String(edge.fromId)+'>'+String(edge.toId);if(!causalByKey.has(key))causalByKey.set(key,edge);}
  return {...preferred,
   signalIds:unique(group.flatMap(x=>x.signalIds??[]).map(String)),
   contradictingSignalIds:unique(group.flatMap(x=>x.contradictingSignalIds??[]).map(String)),
@@ -36,6 +37,9 @@ function mergeCandidateGroup(group){
   supplyTypes:unique(group.flatMap(x=>x.supplyTypes??[])),
   evidence:[...evidenceById.values()],
   graphConnections:[...graphById.values()],
+  causalEdges:[...causalByKey.values()],
+  hasCausalChain:causalByKey.size>0,
+  causalityProven:false,
   compatibility:Math.max(...group.map(x=>Number(x.compatibility??0))),
   hasDemand:group.some(x=>x.hasDemand||x.kind==='market_gap'||x.kind==='supply_demand_match'),
   hasSupply:group.some(x=>x.hasSupply||x.kind==='market_gap'||x.kind==='supply_demand_match'),
