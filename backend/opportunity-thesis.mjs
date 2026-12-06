@@ -7,7 +7,7 @@ const sourceOf=row=>{try{const raw=row.publisherDomain??row.sourceDomain??row.ur
 const evidenceRef=row=>({signalId:String(row.id),title:text(row.title)||null,source:sourceOf(row),url:text(row.url??row.canonicalUrl)||null,publishedAt:row.publishedAt??row.published_at??null});
 const fieldValues=(rows,keys)=>unique(rows.flatMap(row=>keys.flatMap(key=>Array.isArray(row[key])?row[key].map(x=>typeof x==='string'?x:x?.name??x?.label??''):[row[key]])));
 function compact(values,max=4){return unique(values).slice(0,max);}
-const isRussian=(rows)=>{const declared=rows.map(row=>String(row.language??row.lang??'').toLowerCase()).find(Boolean);if(declared)return declared==='ru'||declared.startsWith('ru-');return rows.some(row=>/[А-Яа-яЁё]/u.test([row.title,row.summary,row.body].join(' ')))||rows.length>0;};
+const isRussian=(rows,candidate={})=>{const declared=String(candidate.language??candidate.locale??rows.map(row=>row.language??row.lang).find(Boolean)??'').toLowerCase();if(declared)return declared==='ru'||declared.startsWith('ru-');const sample=rows.flatMap(row=>[row.title,row.summary,row.body]).filter(value=>typeof value==='string').join(' ');const cyrillic=(sample.match(/[А-Яа-яЁё]/gu)??[]).length;const latin=(sample.match(/[A-Za-z]/gu)??[]).length;return cyrillic>0&&cyrillic>=latin*.08;};
 const RU_TAXONOMY={
  sports:'спорта',photography:'фотографии',tourism:'туризма',software:'разработки ПО',healthcare:'здравоохранения',
  aviation:'авиации',finance:'финансов',education:'образования',retail:'розничной торговли',technology:'технологий',
