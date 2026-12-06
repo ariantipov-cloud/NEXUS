@@ -109,3 +109,16 @@ test('upstream local scope activates supplied location context without rewriting
  assert.deepEqual(global.intent.locations,[]);
  assert.equal(global.intent.requiresLocation,false);
 });
+
+
+test('global comparisons retain multiple explicitly named countries',()=>{
+ const plan=buildQueryPlan('compare emerging battery recycling markets in Brazil and Indonesia',{requiredLocation:'Nha Trang',intent:{location:'Nha Trang'}});
+ assert.equal(plan.intent.scope,'global');
+ assert.deepEqual(plan.intent.locations,['Brazil','Indonesia']);
+ assert.equal(plan.intent.requiresLocation,true);
+});
+
+test('between-country comparisons extract both locations without a city-specific alias list',()=>{
+ const plan=buildQueryPlan('compare startup ecosystems between Kenya and Chile');
+ assert.deepEqual(plan.intent.locations,['Kenya','Chile']);
+});
