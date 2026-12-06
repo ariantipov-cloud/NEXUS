@@ -182,3 +182,10 @@ The benchmark is synthetic regression coverage only. It is not evidence of live-
 - Added unit tests for provenance, polarity, causal/motif links, unknown signal handling, and a pipeline-level assertion that graph output is exposed to clients.
 - Verification: PR #15 backend CI run #937 was observed in progress on the preceding head. The evidence-graph and final integration tests were committed after that run started; no green CI result for the latest head is yet confirmed.
 - Scope remains development-only; no production deploy, schema migration, API cutover or paid-provider activation.
+
+
+## Evidence graph integration follow-up — 2026-12-06
+- The graph is attached after causal hypotheses are populated for ordinary candidates and in the final enrichment pass for generated mutations.
+- Client-facing opportunity explanations now include an `evidence_graph` entry; graph nodes and edges retain source IDs and URLs so the UI can trace every displayed relationship to observations.
+- Added pipeline-level regression coverage to ensure discovery exposes the graph, not merely the standalone graph builder.
+- PR #15 backend CI run #937 passed the unit/regression-test step on the preceding head (before evidence-graph integration). Syntax, deterministic benchmarks and PostgreSQL/API smoke were still running at the last check. The latest evidence-graph commits are not included in that run and remain pending CI.
