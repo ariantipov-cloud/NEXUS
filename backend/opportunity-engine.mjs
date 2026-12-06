@@ -6,6 +6,7 @@ import {evaluateOpportunityLifecycle} from './opportunity-lifecycle.mjs';
 import {mutateOpportunities} from './opportunity-mutation.mjs';
 import {formulateOpportunityThesis} from './opportunity-thesis.mjs';
 import {rankOpportunities} from './opportunity-ranking.mjs';
+import {buildOpportunityEvidenceGraph} from './opportunity-evidence-graph.mjs';
 const clamp=(n,a=0,b=1)=>Math.max(a,Math.min(b,Number.isFinite(n)?n:a));
 const hash=value=>{let h=2166136261;for(const c of String(value)){h^=c.charCodeAt(0);h=Math.imul(h,16777619);}return (h>>>0).toString(36);};
 function excluded(candidate,profile){
@@ -43,6 +44,8 @@ export function createOpportunityEngine({defaultLimit=10,minScore=.2}={}){
   for(const opportunity of opportunities){
    opportunity.causalHypotheses=(opportunity.signalIds??[]).flatMap(id=>causalBySignal.get(String(id))??[]).filter((edge,index,all)=>all.findIndex(x=>x.fromId===edge.fromId&&x.toId===edge.toId)===index).slice(0,8);
    opportunity.causalNetwork=summarizeCausalNetwork(opportunity.causalHypotheses);
+   opportunity.evidenceGraph=buildOpportunityEvidenceGraph(opportunity,{signals,causalEdges:opportunity.causalHypotheses});
+   opportunity.explanations.push({code:'evidence_graph',text:'Собран проверяемый граф происхождения, поддержки, противоречий, временных гипотез и повторяющихся мотивов.',evidence:opportunity.signalIds??[]});
    opportunity.lifecycle=evaluateOpportunityLifecycle(opportunity,{signals,now,previousState:previousLifecycleStates[opportunity.fingerprint]??null});
    opportunity.dimensions.lifecycle=opportunity.lifecycle;
    opportunity.dna=buildOpportunityDNA(opportunity);
