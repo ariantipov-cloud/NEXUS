@@ -91,3 +91,5 @@ test('API rejects oversized JSON bodies before route processing',async()=>{
  assert.equal(response.status,413);
  assert.deepEqual(await response.json(),{error:'request_too_large'});
 });
+
+test('search deadline aborts the underlying runtime signal',async()=>{let captured;const h=createApiV1Handler({authenticate:async()=>({id:'u1'}),discovery:{getContext:async()=>({})},sources:{listPublicStatus:async()=>[]},searchTimeoutMs:5,searchRuntime:{discover:({signal})=>{captured=signal;return new Promise(()=>{});}}});const response=await h(req('/api/v1/search','POST',{query:'global technology'}));assert.equal(response.status,504);assert.equal(captured.aborted,true);});
