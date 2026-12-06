@@ -37,3 +37,12 @@ test('keeps contradictory evidence visible rather than hiding it',()=>{
  ],{now});
  assert.equal(thesis.evidence.contradicting.length,1);
 });
+
+test('does not inflate thesis confidence with syndicated domains from one publisher family',()=>{
+ const body='A detailed report describes the same market observation, the same product capabilities, and the same customer demand across multiple regional editions. '.repeat(3);
+ const rows=['a','b','c'].map((id,index)=>({id,publisherFamily:'same-publisher-network',publisherDomain:'edition-'+index+'.example',title:'A syndicated report on customer demand and product adoption',body,problem:'Repeated customer demand',solution:'A deployable capability',demandSignals:['unmet_need'],supplySignals:['technology']}));
+ const thesis=formulateOpportunityThesis({signalIds:['a','b','c'],domains:['software','services']},rows,{now});
+ assert.equal(thesis.evidence.independentPublisherCount,1);
+ assert.equal(thesis.evidence.independentSourceCount,1);
+ assert.equal(thesis.evidence.supportingPublisherCount,1);
+});
