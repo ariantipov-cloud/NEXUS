@@ -67,7 +67,7 @@ test('uses the user language instead of inheriting English from source material'
  ],{now,language:'ru'});
  assert.equal(thesis.language,'ru');
  assert.match(thesis.oneLine,/Гипотеза на стыке/);
- assert.match(thesis.buyer.value,/Организации в смежных отраслях/);
+ assert.match(thesis.buyer.value,/Организации в сфере/);
  assert.match(thesis.problem.value,/Наблюдаются признаки спроса/);
  assert.match(thesis.solution.value,/Доступные возможности/);
  assert.match(thesis.whyNow.claim,/Нет надёжных временных меток/);
