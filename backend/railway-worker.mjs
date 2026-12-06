@@ -170,7 +170,7 @@ async function run(){
    }
   }
   const users=[...userMap.values()].sort((a,b)=>Number(Boolean(b.profile))-Number(Boolean(a.profile))).slice(0,MAX_USERS);
-  let userCount=0,interestCount=0,skippedInterests=0,knowledgeExtractionBatches=0,knowledgeBudgetExhausted=0,knowledgeObservations=0,knowledgeEntities=0,knowledgeRelationships=0,knowledgeExtractionErrors=[],individualQueries=0,individualResults=0,synergyQueries=0,synergyResults=0,bridgePlans=0,bridgeCandidatesPrepared=0,bridgeJudged=0,bridgeAccepted=0,bridgeAcceptedGroq=0,bridgeAcceptedFallback=0,coreObservationWrites=0,coreObservationErrors=[],saved=0,errors=[],pairDiagnostics=[],bridgeAcceptedSamples=[];
+  let userCount=0,interestCount=0,skippedInterests=0,knowledgeExtractionBatches=0,knowledgeBudgetExhausted=0,knowledgeObservations=0,knowledgeEntities=0,knowledgeRelationships=0,knowledgeExtractionErrors=[],individualQueries=0,individualResults=0,synergyQueries=0,synergyResults=0,bridgePlans=0,bridgeCandidatesPrepared=0,bridgeJudged=0,bridgeAccepted=0,bridgeAcceptedAI=0,bridgeAcceptedFallback=0,coreObservationWrites=0,coreObservationErrors=[],saved=0,errors=[],pairDiagnostics=[],bridgeAcceptedSamples=[];
   for(const user of users){
    const legacyInterests=hasDemoInterests&&user.legacyId?await client.query('SELECT id,topic,TRUE AS legacy FROM nexus_demo_interests WHERE user_id=$1 ORDER BY id LIMIT $2',[user.legacyId,MAX_INTERESTS]):{rows:[]};
    const profileInterests=buildProfileInterestRows(user.profile??{},user.intentions??[]);
@@ -248,7 +248,7 @@ async function run(){
     const reason='Bridge: '+String(item.bridge??'Interest intersection')+' | Evidence: '+item.bridgeReason+' | score='+Number(item.bridgeScore).toFixed(2);
     if(user.legacyId)await saveDiscovery(client,{userId:user.legacyId,url,title:String(item.title??''),snippet:(reason+'\n'+String(item.snippet??item.body??'')),provider:'synergy:'+String(item.provider??'web'),publishedAt:item.publishedAt});
     bridgeAccepted++;
-    if(item.bridgeMode==='groq')bridgeAcceptedGroq++;else bridgeAcceptedFallback++;
+    if(['groq','grok'].includes(item.bridgeMode))bridgeAcceptedAI++;else bridgeAcceptedFallback++;
     saved++;
    }
    if(KNOWLEDGE_EXTRACTION_ENABLED&&knowledgeSchemaAvailable&&knowledgeBatch.length){
@@ -260,7 +260,7 @@ async function run(){
     }
    }
   }
-  const details={users:userCount,interests:interestCount,skippedInterests,knowledgeExtractionEnabled:KNOWLEDGE_EXTRACTION_ENABLED,knowledgeBudgetConfigured:KNOWLEDGE_BUDGET_CONFIGURED,knowledgeSchemaAvailable,knowledgeExtractionBatches,knowledgeBudgetExhausted,knowledgeObservations,knowledgeEntities,knowledgeRelationships,knowledgeExtractionErrors:knowledgeExtractionErrors.slice(0,10),individualQueries,individualResults,synergyQueries,synergyResults,bridgePlans,bridgeCandidatesPrepared,bridgeJudged,bridgeAccepted,bridgeAcceptedGroq,bridgeAcceptedFallback,bridgeAcceptedSamples,coreObservationAvailable,coreObservationWrites,coreObservationErrors:coreObservationErrors.slice(0,10),bridgeStats:bridgeDiscovery.getStats(),pairDiagnostics:pairDiagnostics.slice(0,MAX_PAIRS),saved,errors:errors.slice(0,30)};
+  const details={users:userCount,interests:interestCount,bridgeProvider:INTELLIGENCE_PROVIDER,bridgeCallCap:Number(process.env.NEXUS_AI_MAX_CALLS_PER_RUN??4),skippedInterests,knowledgeExtractionEnabled:KNOWLEDGE_EXTRACTION_ENABLED,knowledgeBudgetConfigured:KNOWLEDGE_BUDGET_CONFIGURED,knowledgeSchemaAvailable,knowledgeExtractionBatches,knowledgeBudgetExhausted,knowledgeObservations,knowledgeEntities,knowledgeRelationships,knowledgeExtractionErrors:knowledgeExtractionErrors.slice(0,10),individualQueries,individualResults,synergyQueries,synergyResults,bridgePlans,bridgeCandidatesPrepared,bridgeJudged,bridgeAccepted,bridgeAcceptedAI,bridgeAcceptedFallback,bridgeAcceptedSamples,coreObservationAvailable,coreObservationWrites,coreObservationErrors:coreObservationErrors.slice(0,10),bridgeStats:bridgeDiscovery.getStats(),pairDiagnostics:pairDiagnostics.slice(0,MAX_PAIRS),saved,errors:errors.slice(0,30)};
   await client.query("UPDATE nexus_worker_runs SET status=$2,finished_at=NOW(),details=$3 WHERE id=$1",[runId,errors.length?'partial':'success',JSON.stringify(details)]);
   console.log('NEXUS_WORKER completed '+JSON.stringify(details));
  }catch(error){
