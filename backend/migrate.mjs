@@ -43,6 +43,12 @@ export async function planMigrations(client,migrations){
  return plan;
 }
 
+export function assertBackupConfirmed(plan,confirmed=false){
+ const pending=plan.some(entry=>entry.name==='003_rate_limits.sql'&&entry.status==='pending');
+ if(pending&&!confirmed)throw new Error('Refusing to apply migration 003: verify a restorable database backup first, then set NEXUS_BACKUP_CONFIRMED=true.');
+ return true;
+}
+
 export async function applyMigrations(client,migrations){
  const lock=await client.query('SELECT pg_try_advisory_lock(hashtext($1)) AS locked',[LOCK_NAME]);
  if(!lock.rows[0]?.locked)throw new Error('Another NEXUS migration process holds the advisory lock.');
@@ -84,6 +90,8 @@ async function main(){
  try{
   const migrations=await loadMigrations();
   if(apply){
+   const plan=await planMigrations(client,migrations);
+   assertBackupConfirmed(plan,process.env.NEXUS_BACKUP_CONFIRMED==='true');
    const result=await applyMigrations(client,migrations);
    console.log(JSON.stringify({mode:'apply',applied:result.applied,plan:result.plan},null,2));
   }else{
