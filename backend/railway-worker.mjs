@@ -154,6 +154,28 @@ export async function loadOpportunityContext(repository,userId){
  const previousLifecycleStates=Object.fromEntries((priorOpportunities??[]).filter(item=>item?.fingerprint).map(item=>[item.fingerprint,item.dimensions?.lifecycle??null]));
  return {priorOpportunities:priorOpportunities??[],feedbackEvents:feedbackEvents??[],previousLifecycleStates};
 }
+export async function persistOpportunityObservations(client,rows=[]){
+ const byUrl=new Map();
+ for(const row of Array.isArray(rows)?rows:[]){
+  const url=canonicalUrl(row?.url??row?.canonicalUrl??row?.link??row?.href);
+  if(!url)continue;
+  const prior=byUrl.get(url);
+  if(!prior||Number(row.relevance??0)>Number(prior.relevance??0))byUrl.set(url,{...prior,...row,url});
+ }
+ const ids=new Map(),errors=[];
+ for(const [url,row] of byUrl){
+  try{
+   const observationId=await saveCoreObservation(client,{...row,url});
+   if(observationId)ids.set(url,observationId);
+  }catch(error){errors.push({url,error:String(error).slice(0,180)});}
+ }
+ const enriched=(Array.isArray(rows)?rows:[]).map(row=>{
+  const url=canonicalUrl(row?.url??row?.canonicalUrl??row?.link??row?.href);
+  const observationId=url?ids.get(url):null;
+  return observationId?{...row,observationId}:row;
+ });
+ return {rows:enriched,writes:ids.size,errors};
+}
 export function buildOpportunitySignalBatch(rows=[],{limit=150}={}){
  const byUrl=new Map();
  for(const row of Array.isArray(rows)?rows:[]){
@@ -164,11 +186,11 @@ export function buildOpportunitySignalBatch(rows=[],{limit=150}={}){
   let publisherDomain=String(row.publisherDomain??row.sourceDomain??row.domain??'').toLowerCase();
   if(!publisherDomain){try{publisherDomain=new URL(url).hostname.toLowerCase().replace(/^www\\./,'');}catch{}}
   // Opportunity extraction reads summary/body. Preserve the provider snippet in both fields.
-  const normalized={...row,id:url,url,canonicalUrl:url,provider,source:String(row.source??provider).slice(0,120),title,snippet,summary:String(row.summary??snippet).slice(0,20000),body:String(row.body??snippet).slice(0,20000),publisherDomain,publishedAt:row.publishedAt??row.published_at??null};
+  const normalized={...row,id:row.observationId??url,signalUrl:url,url,canonicalUrl:url,provider,source:String(row.source??provider).slice(0,120),title,snippet,summary:String(row.summary??snippet).slice(0,20000),body:String(row.body??snippet).slice(0,20000),publisherDomain,publishedAt:row.publishedAt??row.published_at??null};
   const prior=byUrl.get(url);
   if(!prior){byUrl.set(url,normalized);continue;}
   const preferred=Number(normalized.relevance??0)>Number(prior.relevance??0)?normalized:prior;
-  byUrl.set(url,{...prior,...preferred,title:preferred.title||prior.title,snippet:preferred.snippet||prior.snippet,summary:[prior.summary,normalized.summary].filter(Boolean).sort((a,b)=>b.length-a.length)[0]??'',body:[prior.body,normalized.body].filter(Boolean).sort((a,b)=>b.length-a.length)[0]??'',publisherDomain:preferred.publisherDomain||prior.publisherDomain,domains:unique([...(prior.domains??[]),...(normalized.domains??[])]),entities:unique([...(prior.entities??[]),...(normalized.entities??[])]),demandSignals:unique([...(prior.demandSignals??[]),...(normalized.demandSignals??[])]),supplySignals:unique([...(prior.supplySignals??[]),...(normalized.supplySignals??[])]),needs:unique([...(prior.needs??[]),...(normalized.needs??[])]),problems:unique([...(prior.problems??[]),...(normalized.problems??[])]),capabilities:unique([...(prior.capabilities??[]),...(normalized.capabilities??[])]),solutions:unique([...(prior.solutions??[]),...(normalized.solutions??[])]),tags:unique([...(prior.tags??[]),...(normalized.tags??[])]),topics:unique([...(prior.topics??[]),...(normalized.topics??[])])});
+  byUrl.set(url,{...prior,...preferred,id:preferred.observationId??prior.observationId??url,signalUrl:url,observationId:preferred.observationId??prior.observationId??null,title:preferred.title||prior.title,snippet:preferred.snippet||prior.snippet,summary:[prior.summary,normalized.summary].filter(Boolean).sort((a,b)=>b.length-a.length)[0]??'',body:[prior.body,normalized.body].filter(Boolean).sort((a,b)=>b.length-a.length)[0]??'',publisherDomain:preferred.publisherDomain||prior.publisherDomain,domains:unique([...(prior.domains??[]),...(normalized.domains??[])]),entities:unique([...(prior.entities??[]),...(normalized.entities??[])]),demandSignals:unique([...(prior.demandSignals??[]),...(normalized.demandSignals??[])]),supplySignals:unique([...(prior.supplySignals??[]),...(normalized.supplySignals??[])]),needs:unique([...(prior.needs??[]),...(normalized.needs??[])]),problems:unique([...(prior.problems??[]),...(normalized.problems??[])]),capabilities:unique([...(prior.capabilities??[]),...(normalized.capabilities??[])]),solutions:unique([...(prior.solutions??[]),...(normalized.solutions??[])]),tags:unique([...(prior.tags??[]),...(normalized.tags??[])]),topics:unique([...(prior.topics??[]),...(normalized.topics??[])])});
  }
  return [...byUrl.values()].slice(0,Math.max(1,Math.min(500,limit)));
 }
@@ -257,7 +279,6 @@ async function run(){
       const text=[item.title,item.snippet,item.body].filter(Boolean).join(' ');
       const match=overlap(interest.topic,text);
       if(match.coverage<0.5)continue;
-      if(coreObservationAvailable){try{await saveCoreObservation(client,item);coreObservationWrites++;}catch(error){coreObservationErrors.push(String(error).slice(0,180));coreObservationAvailable=false;}}
       knowledgeBatch.push(item);
       if(interest.legacy&&user.legacyId)await saveDiscovery(client,{userId:user.legacyId,interestId:interest.id,url,title:String(item.title??''),snippet:String(item.snippet??item.body??''),provider:String(item.provider??'web'),publishedAt:item.publishedAt});
       saved++;
@@ -310,7 +331,6 @@ async function run(){
    for(const item of verified){
     const url=canonicalUrl(item.url);if(!url)continue;
     if(bridgeAcceptedSamples.length<8)bridgeAcceptedSamples.push(summarizeBridgeCandidate(item,groups));
-    if(coreObservationAvailable){try{await saveCoreObservation(client,item);coreObservationWrites++;}catch(error){coreObservationErrors.push(String(error).slice(0,180));coreObservationAvailable=false;}}
     knowledgeBatch.push(item);opportunityBatch.push(item);
     const reason='Bridge: '+String(item.bridge??'Interest intersection')+' | Evidence: '+item.bridgeReason+' | score='+Number(item.bridgeScore).toFixed(2);
     if(user.legacyId)await saveDiscovery(client,{userId:user.legacyId,url,title:String(item.title??''),snippet:(reason+'\n'+String(item.snippet??item.body??'')),provider:'synergy:'+String(item.provider??'web'),publishedAt:item.publishedAt});
@@ -318,6 +338,12 @@ async function run(){
     if(['groq','grok'].includes(item.bridgeMode))bridgeAcceptedAI++;else bridgeAcceptedFallback++;
     saved++;
    }
+      if(coreObservationAvailable){
+       const persistedBatch=await persistOpportunityObservations(client,opportunityBatch);
+       opportunityBatch.splice(0,opportunityBatch.length,...persistedBatch.rows);
+       coreObservationWrites+=persistedBatch.writes;
+       if(persistedBatch.errors.length)coreObservationErrors.push(...persistedBatch.errors.slice(0,20));
+      }
       const opportunitySignals=buildOpportunitySignalBatch(opportunityBatch);
    if(opportunitySignals.length){
     try{
