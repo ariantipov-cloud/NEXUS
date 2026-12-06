@@ -64,3 +64,22 @@ test('malformed percent-encoding in resource IDs returns a client error',async()
  assert.equal(response.status,400);
  assert.deepEqual(await response.json(),{error:'invalid_opportunity_id'});
 });
+
+
+test('search runtime timeout returns a retryable gateway timeout',async()=>{
+ const h=createApiV1Handler({authenticate:async()=>({id:'u1'}),discovery:{getContext:async()=>({})},sources:{listPublicStatus:async()=>[]},searchTimeoutMs:5,searchRuntime:{discover:()=>new Promise(()=>{})}});
+ const response=await h(req('/api/v1/search','POST',{query:'global technology'}));
+ assert.equal(response.status,504);
+ assert.deepEqual(await response.json(),{error:'search_timeout',retryable:true});
+});
+
+test('search response envelope remains stable when runtime returns incomplete diagnostics',async()=>{
+ let seen;
+ const h=createApiV1Handler({authenticate:async()=>({id:'u1'}),discovery:{getContext:async()=>({})},sources:{listPublicStatus:async()=>[]},searchRuntime:{discover:async args=>(seen=args,{unexpected:true})}});
+ const response=await h(req('/api/v1/search','POST',{query:'global technology',limit:999}));
+ assert.equal(response.status,200);
+ const body=await response.json();
+ assert.deepEqual(body.results,[]);
+ assert.deepEqual(body.diagnostics,{});
+ assert.equal(seen.limit,20);
+});
