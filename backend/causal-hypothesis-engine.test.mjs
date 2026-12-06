@@ -53,3 +53,11 @@ test('causal contradiction is surfaced and reduces confidence',()=>{
  assert.equal(edge.contradicted,true);
  assert.ok(edge.confidenceAssessment<0.5);
 });
+
+test('beneficiary extraction collects multiple matches without crashing',()=>{
+ const a={...first,title:'Regional water shortage affects farmers and customers'};
+ const b={...second,title:'Regional water shortage caused losses for suppliers and manufacturers'};
+ const [edge]=buildCausalHypotheses([a,b]);
+ assert.ok(edge);
+ assert.deepEqual([...edge.beneficiaries].sort(),['customers','farmers','manufacturers','suppliers']);
+});
