@@ -4,7 +4,7 @@ import {EventEmitter} from 'node:events';
 import {mkdtemp,rm,writeFile,readFile,stat} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {createPostgresBackup,runDailyPostgresBackup} from './postgres-backup.mjs';
+import {createPostgresBackup,runDailyPostgresBackup,verifyPostgresBackupObject} from './postgres-backup.mjs';
 
 function fakeSpawn({dump=Buffer.from('PGDMP-test-archive'),dumpExit=0,restoreExit=0}={}){
  const calls=[];
@@ -110,4 +110,21 @@ test('daily backup refuses to run when the pg toolchain is unavailable',async()=
  const client={query:async()=>({rows:[{locked:true}]})};
  const result=await runDailyPostgresBackup({client,env:{DATABASE_URL:'postgres://localhost/db',R2_ACCOUNT_ID:'a',R2_ACCESS_KEY_ID:'b',R2_SECRET_ACCESS_KEY:'c',R2_BUCKET_NAME:'d',R2_ENDPOINT:'https://example.test'},toolchain:{available:false,pgDump:false,pgRestore:false}});
  assert.equal(result.status,'toolchain_unavailable');
+});
+
+
+test('R2 readback verification checks checksum, size and archive readability',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'nexus-backup-verify-test-'));
+ const body=Buffer.from('PGDMP-readback');
+ const {spawn,calls}=fakeSpawn();
+ try{
+  const result=await verifyPostgresBackupObject({storage:{getObject:async()=>body},key:'postgres/daily/test.dump',expectedBytes:body.length,spawn,workingDirectory:root});
+  assert.equal(result.status,'verified');
+  assert.equal(result.bytes,body.length);
+  assert.equal(calls.length,1);
+  assert.equal(calls[0].command,'pg_restore');
+  assert.ok(calls[0].args.includes('--list'));
+  await assert.rejects(()=>verifyPostgresBackupObject({storage:{getObject:async()=>body},key:'x',expectedBytes:body.length+1,spawn,workingDirectory:root}),/backup_verify_size_mismatch/);
+  await assert.rejects(()=>verifyPostgresBackupObject({storage:{getObject:async()=>body},key:'x',expectedSha256:'wrong',spawn,workingDirectory:root}),/backup_verify_checksum_mismatch/);
+ }finally{await rm(root,{recursive:true,force:true});}
 });
