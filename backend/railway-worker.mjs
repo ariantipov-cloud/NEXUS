@@ -128,12 +128,55 @@ export async function extractAndPersistKnowledge({userId,items=[],extractor,repo
  const persisted=await repository.persistGraph(String(userId),{observations,entities:graph.entities,relationships:graph.relationships});
  return{status:'persisted',...persisted,usage:graph.usage??null};
 }
-export async function saveCoreObservation(client,{url,title='',snippet='',provider='web',publishedAt=null}={}){
+function boundedStringArray(value,{limit=40,itemLength=160}={}){
+ if(!Array.isArray(value))return [];
+ return [...new Set(value.filter(x=>typeof x==='string').map(x=>x.trim().slice(0,itemLength)).filter(Boolean))].slice(0,limit);
+}
+function boundedEvidenceObject(value,fields){
+ if(!value||typeof value!=='object'||Array.isArray(value))return null;
+ const out={};
+ for(const [key,type] of Object.entries(fields)){
+  const raw=value[key];
+  if(type==='string'&&typeof raw==='string'&&raw.trim())out[key]=raw.trim().slice(0,500);
+  else if(type==='boolean'&&typeof raw==='boolean')out[key]=raw;
+  else if(type==='number'&&Number.isFinite(Number(raw)))out[key]=Math.max(0,Math.min(1000000,Number(raw)));
+ }
+ return Object.keys(out).length?out:null;
+}
+export async function saveCoreObservation(client,input={}){
+ const {url,title='',snippet='',provider='web',publishedAt=null}=input;
  const canonical=canonicalUrl(url);if(!canonical)return null;
- const host=new URL(canonical).hostname.toLowerCase().replace(/^www\./,'');
+ const host=new URL(canonical).hostname.toLowerCase().replace(/^www\\./,'');
  const text=[title,snippet].filter(Boolean).join(' ');
- const domains=[];
- const tags=normalizedTokens(text).slice(0,40);
+ const metadata={
+  ingestion:'nexus_worker',
+  publisherDomain:String(input.publisherDomain??input.sourceDomain??host).toLowerCase().slice(0,180),
+  domains:boundedStringArray(input.domains,{limit:20,itemLength:100}),
+  tags:[...boundedStringArray(input.tags,{limit:40,itemLength:80}),...normalizedTokens(text)].slice(0,60),
+  semanticExtraction:'pending'
+ };
+ for(const key of ['demandSignals','supplySignals','needs','problems','capabilities','solutions','entities','topics','barriers','competitors','pricingEvidence']){
+  const values=boundedStringArray(input[key],{limit:30,itemLength:180});
+  if(values.length)metadata[key]=values;
+ }
+ for(const key of ['publisherFamily','originalPublisher','syndicationSource','language']){
+  if(typeof input[key]==='string'&&input[key].trim())metadata[key]=input[key].trim().slice(0,180);
+ }
+ if(['supporting','contradicting','neutral'].includes(input.evidencePolarity))metadata.evidencePolarity=input.evidencePolarity;
+ for(const key of ['profileRelevance','qualityScore','relevance','waitlistCount','purchaseCount','revenue','pricing','willingnessToPay']){
+  if(input[key]!==undefined&&input[key]!==null&&Number.isFinite(Number(input[key])))metadata[key]=Math.max(0,Math.min(100000000,Number(input[key])));
+ }
+ for(const key of ['paidPilot','customerCommitment','repeatUsage','purchaseConfirmed']){
+  if(typeof input[key]==='boolean')metadata[key]=input[key];
+ }
+ const customerInterview=boundedEvidenceObject(input.customerInterview,{participants:'number',repeatedProblem:'boolean',problemStatement:'string'});
+ const workingPrototype=boundedEvidenceObject(input.workingPrototype,{name:'string',status:'string',verified:'boolean'});
+ if(customerInterview)metadata.customerInterview=customerInterview;
+ if(workingPrototype)metadata.workingPrototype=workingPrototype;
+ if(input.temporal&&typeof input.temporal==='object'&&!Array.isArray(input.temporal)){
+  const temporal=boundedEvidenceObject(input.temporal,{weakSignalScore:'number',trendStrength:'number'});
+  if(temporal)metadata.temporal=temporal;
+ }
  let published=null;
  if(publishedAt!==null&&publishedAt!==undefined&&publishedAt!==''){
   const raw=String(publishedAt).trim();
