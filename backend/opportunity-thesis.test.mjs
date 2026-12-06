@@ -63,7 +63,7 @@ test('early Russian opportunity hypotheses avoid synthetic English capability bo
 
 
 test('keeps English thesis boilerplate for English-only evidence',()=>{
- const thesis=formulateOpportunityThesis({signalIds:['en-1'],domains:['aviation'],language:'en'},[
+ const thesis=formulateOpportunityThesis({signalIds:['en-1'],domains:['aviation'],demandTypes:['unmet_need'],supplyTypes:['technology'],language:'en'},[
   {id:'en-1',publisherDomain:'airport.example',title:'Airport terminal renovation begins',summary:'A new terminal expansion project has started.'}
  ],{now});
  assert.match(thesis.buyer.value,/Organizations operating in aviation/);
