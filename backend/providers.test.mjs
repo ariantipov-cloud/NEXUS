@@ -15,7 +15,7 @@ test('Brave adapter sends key in header and maps results',async()=>{
 test('Brave adapter follows detected query language instead of forcing Russian search',async()=>{
  const languages=[];const p=createBraveProvider({apiKey:'x',fetchImpl:async(url,init)=>{languages.push(JSON.parse(init.body).search_lang);return{ok:true,json:async()=>({web:{results:[]}})};}});
  await p.search('cycling clubs',{language:'en-US'});await p.search('велоклубы',{language:'ru-RU'});await p.search('unclassified query',{language:'und'});
- assert.deepEqual(languages,['en','ru','ru']);
+ assert.deepEqual(languages,['en','ru',undefined]);
 });
 
 test('Tavily adapter maps result date and content',async()=>{
@@ -126,4 +126,11 @@ test('OSM semantic enrichment includes Russian vocabulary and valid bounded outp
  let body='';const p=createOsmProvider({minIntervalMs:0,fetchImpl:async(url,init={})=>{if(String(url).includes('nominatim'))return{ok:true,json:async()=>[{lat:'12.2',lon:'109.1',display_name:'Nha Trang, Vietnam'}]};body=(new URLSearchParams(init.body??'')).get('data')??'';return{ok:true,json:async()=>({elements:[{type:'node',id:9,lat:12.2,lon:109.1,tags:{name:'Central Park',leisure:'park'}}]})};}});
  const rows=await p.search('парки Нячанг',{locations:['nha_trang']});
  assert.match(rows[0].body,/парк/);assert.match(rows[0].body,/прогулки/);assert.match(body,/out center 60;/);assert.doesNotMatch(body,/out center tags/);
+});
+
+
+test('Brave adapter does not force an arbitrary language when query language is unknown',async()=>{
+ let body;const p=createBraveProvider({apiKey:'x',fetchImpl:async(url,init)=>{body=JSON.parse(init.body);return{ok:true,json:async()=>({web:{results:[]}})};}});
+ await p.search('世界の再生可能エネルギー',{language:'und'});
+ assert.equal(Object.hasOwn(body,'search_lang'),false);
 });
