@@ -21,7 +21,7 @@ export function createBridgeDiscovery({apiKey='',baseUrl='https://api.groq.com/o
   groqCooldownUntil=Math.max(groqCooldownUntil,Date.now()+seconds*1000);
  };
  async function ask(messages){
-  if(isGroqCoolingDown())throw new Error('groq_cooldown_active');
+  if(isProviderCoolingDown())throw new Error(provider==='groq'?'groq_cooldown_active':'provider_cooldown_active');
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeoutMs);
   try{
    if(stats.providerCalls>=Math.max(0,Number(maxCallsPerRun)||0))throw new Error('provider_call_cap_reached');
@@ -32,9 +32,9 @@ export function createBridgeDiscovery({apiKey='',baseUrl='https://api.groq.com/o
     body:JSON.stringify({model,temperature:0.1,max_tokens:160,response_format:{type:'json_object'},messages}),
     signal:controller.signal
    });
-   if(!response.ok){const detail=await response.text();const meta=['retry-after','x-ratelimit-limit-requests','x-ratelimit-remaining-requests','x-ratelimit-limit-tokens','x-ratelimit-remaining-tokens','x-ratelimit-reset-requests','x-ratelimit-reset-tokens'].map(key=>{const value=response.headers?.get?.(key);return value?key+'='+value:null;}).filter(Boolean).join(' ');const error=new Error('groq_http_'+response.status+' '+detail.replace(/\\s+/g,' ').slice(0,240)+' '+meta);activateGroqCooldown(error);throw error;}
+   if(!response.ok){const detail=await response.text();const meta=['retry-after','x-ratelimit-limit-requests','x-ratelimit-remaining-requests','x-ratelimit-limit-tokens','x-ratelimit-remaining-tokens','x-ratelimit-reset-requests','x-ratelimit-reset-tokens'].map(key=>{const value=response.headers?.get?.(key);return value?key+'='+value:null;}).filter(Boolean).join(' ');const error=new Error(provider+'_http_'+response.status+' '+detail.replace(/\\s+/g,' ').slice(0,240)+' '+meta);activateProviderCooldown(error);throw error;}
    const data=await response.json(),content=data.choices?.[0]?.message?.content;
-   if(typeof content!=='string')throw new Error('groq_empty_content');
+   if(typeof content!=='string')throw new Error(provider+'_empty_content');
    return JSON.parse(content.replace(/^\x60\x60\x60(?:json)?\s*/i,'').replace(/\s*\x60\x60\x60$/,''));
   }finally{clearTimeout(timer);}
  }
@@ -90,7 +90,7 @@ export function createBridgeDiscovery({apiKey='',baseUrl='https://api.groq.com/o
    };
    if(!apiKey){stats.judgeFallback++;stats.judgeFallbackReasons.push('missing_api_key');return fallback();}
    if(!candidates.length){stats.judgeNoCandidates++;return [];}
-   if(isGroqCoolingDown()){stats.judgeFallback++;stats.judgeFallbackReasons.push('groq_cooldown_active');return fallback();}
+   if(isProviderCoolingDown()){stats.judgeFallback++;stats.judgeFallbackReasons.push(provider==='groq'?'groq_cooldown_active':'provider_cooldown_active');return fallback();}
    stats.judgeCandidatesSubmitted+=candidates.length;
    try{
     const compact=candidates.map(item=>({id:item.id,interestA:item.interestA,interestB:item.interestB,bridge:item.bridge,title:clean(item.candidate.title).slice(0,160),snippet:clean(item.candidate.snippet??item.candidate.body).slice(0,220),url:item.candidate.url}));
