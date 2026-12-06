@@ -163,3 +163,21 @@ test('batch bridge judge skips a second Groq request after planner receives HTTP
  assert.equal(accepted[0].bridgeMode,'lexical_fallback');
  assert.ok(planner.getStats().judgeFallbackReasons.includes('groq_cooldown_active'));
 });
+
+
+test('all Groq operations honor the same cooldown after a rate limit',async()=>{
+ let calls=0;
+ const planner=createBridgeDiscovery({apiKey:'test',fetchImpl:async()=>{
+  calls++;
+  return new Response('daily token limit',{status:429,headers:{'retry-after':'300'}});
+ }});
+ const plans=await planner.generatePlans([{id:'0',interestA:'photography',interestB:'cycling'}]);
+ assert.equal(plans[0].mode,'lexical_fallback');
+ const query=await planner.generateQueries({interestA:'boxing',interestB:'video editing'});
+ assert.equal(query.mode,'lexical_fallback');
+ const judged=await planner.judge({interestA:'photography',interestB:'cycling',candidates:[{title:'Photography at cycling races',snippet:'Event coverage'}]});
+ assert.equal(judged[0].bridgeMode,'lexical_fallback');
+ assert.equal(calls,1);
+ assert.ok(planner.getStats().queryFallbackReasons.some(x=>/groq_cooldown_active/.test(x)));
+ assert.ok(planner.getStats().judgeFallbackReasons.some(x=>/groq_cooldown_active/.test(x)));
+});

@@ -21,6 +21,7 @@ export function createBridgeDiscovery({apiKey='',model='openai/gpt-oss-20b',fetc
   groqCooldownUntil=Math.max(groqCooldownUntil,Date.now()+seconds*1000);
  };
  async function ask(messages){
+  if(isGroqCoolingDown())throw new Error('groq_cooldown_active');
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeoutMs);
   try{
    const response=await fetchImpl('https://api.groq.com/openai/v1/chat/completions',{
