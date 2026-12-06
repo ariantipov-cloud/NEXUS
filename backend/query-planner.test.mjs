@@ -53,3 +53,11 @@ test('generic location extraction does not mistake generic internet and time phr
  assert.deepEqual(buildQueryPlan('best cycling news in the next week').intent.locations,[]);
  assert.deepEqual(buildQueryPlan('что происходит в интернете сегодня').intent.locations,[]);
 });
+
+test('provider category aliases do not discard compatible local event results',()=>{
+ const plan=buildQueryPlan('cycling events in Da Nang');
+ const compatible=evaluateCandidateConstraints(plan,{title:'Cycling events in Da Nang',body:'Group ride',category:'events'});
+ const incompatible=evaluateCandidateConstraints(plan,{title:'Cycling events in Da Nang',body:'Group ride',category:'classifieds'});
+ assert.equal(compatible.accepted,true);assert.equal(compatible.category,'pass');
+ assert.equal(incompatible.accepted,false);assert.equal(incompatible.category,'reject');
+});
