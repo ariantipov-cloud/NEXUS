@@ -44,7 +44,7 @@ export function createPostgresRepositories(db){
    // The persisted schema calls neutral/contextual evidence "context".
    for(const item of o.evidenceAssessment?.neutral??[])polarityById.set(String(item.id),'context');
    for(const id of o.contradictingSignalIds??[])if(!polarityById.has(String(id)))polarityById.set(String(id),'contradicting');
-   const evidenceRoles=evidenceIds.map(id=>polarityById.get(id)??'neutral');
+   const evidenceRoles=evidenceIds.map(id=>polarityById.get(id)??'context');
    let linkedEvidence=0;
    if(evidenceIds.length){
     const links=await db.query(`INSERT INTO nexus_opportunity_evidence(user_id,opportunity_id,observation_id,evidence_role,confidence)
