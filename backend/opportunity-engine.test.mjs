@@ -168,7 +168,7 @@ test('opportunity engine attaches a grounded commercial thesis and exposes missi
 
 test('validation requires independent supporting evidence and exposes contradictory sources',()=>{
  const rows=[
-  {id:'support-a',publisherDomain:'buyer-a.example',title:'Paid pilot signed by a customer',paidPilot:true,customerInterview:true},
+  {id:'support-a',publisherDomain:'buyer-a.example',title:'Paid pilot signed by a customer',paidPilot:true,customerInterview:true,pilotResult:{outcome:'Pilot completed successfully'}},
   {id:'support-b',publisherDomain:'vendor-b.example',title:'Working prototype deployed',workingPrototype:true},
   {id:'contra-c',publisherDomain:'review-c.example',title:'Product failed and was discontinued',evidencePolarity:'contradicting'}
  ];
@@ -336,6 +336,21 @@ test('stale evidence cannot remain validated or actionable',()=>{
  const candidate={kind:'market_gap',subtype:'multi_source_intersection',signalIds:signals.map(x=>x.id),domains:['tourism','software'],demandTypes:['unmet_need'],supplyTypes:['technology'],hasDemand:true,hasSupply:true,structured:true,compatibility:.9,evidence:signals.map(x=>({id:x.id}))};
  const result=validateOpportunity(candidate,{signals,now:oldNow});
  assert.equal(result.status,'expired');
+ assert.equal(result.validated,false);
+ assert.equal(result.actionable,false);
+});
+
+test('strong independent contradictions prevent a candidate from being validated',()=>{
+ const signals=[
+  signal('conflict-buyer','buyer-source',2,{title:'Hotels need multilingual guest support',domains:['tourism'],demandSignals:['unmet_need'],customerInterview:{participants:8,repeatedProblem:true,problemStatement:'Repeated costly support problem'}}),
+  signal('conflict-supply','vendor-source',1,{title:'A deployed multilingual support API is working',domains:['software'],supplySignals:['technology'],workingPrototype:{name:'Support API',status:'deployed',verified:true}}),
+  signal('conflict-market','market-source',3,{title:'Demand for multilingual hotel support is growing',domains:['tourism']}),
+  signal('conflict-negative-a','buyer-negative-a',1,{title:'No demand for multilingual guest support; customers rejected the service',evidencePolarity:'contradicting',domains:['tourism']}),
+  signal('conflict-negative-b','buyer-negative-b',1,{title:'Hotels report the multilingual support solution is not needed',evidencePolarity:'contradicting',domains:['tourism']})
+ ];
+ const candidate={kind:'market_gap',subtype:'multi_source_intersection',signalIds:signals.map(x=>x.id),domains:['tourism','software'],demandTypes:['unmet_need'],supplyTypes:['technology'],hasDemand:true,hasSupply:true,structured:true,compatibility:.9,evidence:signals.map(x=>({id:x.id}))};
+ const result=validateOpportunity(candidate,{signals,now});
+ assert.equal(result.status,'invalidated');
  assert.equal(result.validated,false);
  assert.equal(result.actionable,false);
 });

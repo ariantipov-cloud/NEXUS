@@ -162,6 +162,15 @@ export function buildOpportunitySignalBatch(rows=[],{limit=150}={}){
  }
  return [...byUrl.values()].slice(0,Math.max(1,Math.min(500,limit)));
 }
+export async function attachOpportunityObservationIds(client,signals=[]){
+ const linked=[];
+ for(const signal of Array.isArray(signals)?signals:[]){
+  const observationId=await saveCoreObservation(client,{url:signal.url??signal.canonicalUrl,title:signal.title??'',snippet:signal.snippet??signal.summary??signal.body??'',provider:signal.provider??signal.source??'web',publishedAt:signal.publishedAt??null});
+  if(!observationId)throw new Error('opportunity_evidence_observation_persist_failed');
+  linked.push({...signal,id:String(observationId),observationId:String(observationId)});
+ }
+ return linked;
+}
 function canonicalUrl(raw){
  try{const u=new URL(raw);if(!['http:','https:'].includes(u.protocol))return null;u.hash='';u.hostname=u.hostname.toLowerCase().replace(/^www\./,'');if((u.protocol==='https:'&&u.port==='443')||(u.protocol==='http:'&&u.port==='80'))u.port='';for(const k of [...u.searchParams.keys()])if(/^(utm_|fbclid|gclid|ref$)/i.test(k))u.searchParams.delete(k);u.searchParams.sort();return u.toString().replace(/\/$/,'');}catch{return null;}
 }
@@ -222,7 +231,7 @@ async function run(){
   }
   const users=[...userMap.values()].sort((a,b)=>Number(Boolean(b.profile))-Number(Boolean(a.profile))).slice(0,MAX_USERS);
   let userCount=0,interestCount=0,skippedInterests=0,knowledgeExtractionBatches=0,knowledgeBudgetExhausted=0,knowledgeObservations=0,knowledgeEntities=0,knowledgeRelationships=0,knowledgeExtractionErrors=[],individualQueries=0,individualResults=0,synergyQueries=0,synergyResults=0,bridgePlans=0,bridgeCandidatesPrepared=0,bridgeJudged=0,bridgeAccepted=0,bridgeAcceptedAI=0,bridgeAcceptedFallback=0,coreObservationWrites=0,coreObservationErrors=[],saved=0,errors=[],pairDiagnostics=[],bridgeAcceptedSamples=[];
-  let opportunityRuns=0,opportunitySignalsScanned=0,opportunityCandidates=0,opportunityItems=0,opportunityPersisted=0,opportunityValidated=0,opportunityActionable=0,opportunitySamples=[],opportunityErrors=[];
+  let opportunityRuns=0,opportunitySignalsScanned=0,opportunityCandidates=0,opportunityItems=0,opportunityPersisted=0,opportunityEvidenceLinksPersisted=0,opportunityValidated=0,opportunityActionable=0,opportunitySamples=[],opportunityErrors=[];
   for(const user of users){
    const legacyInterests=hasDemoInterests&&user.legacyId?await client.query('SELECT id,topic,TRUE AS legacy FROM nexus_demo_interests WHERE user_id=$1 ORDER BY id LIMIT $2',[user.legacyId,MAX_INTERESTS]):{rows:[]};
    const profileInterests=buildProfileInterestRows(user.profile??{},user.intentions??[]);
@@ -303,7 +312,8 @@ async function run(){
     if(['groq','grok'].includes(item.bridgeMode))bridgeAcceptedAI++;else bridgeAcceptedFallback++;
     saved++;
    }
-      const opportunitySignals=buildOpportunitySignalBatch(opportunityBatch);
+      const opportunitySignalBatch=buildOpportunitySignalBatch(opportunityBatch);
+   const opportunitySignals=await attachOpportunityObservationIds(client,opportunitySignalBatch);
    if(opportunitySignals.length){
     try{
      let knowledgeGraph={entities:[],relationships:[],available:false};
@@ -328,8 +338,9 @@ async function run(){
       opportunityRepository=opportunityRepository??createPostgresRepositories(client).opportunities;
       for(const item of result.items){
        try{
-        await opportunityRepository.upsert(String(user.id),{fingerprint:String(item.fingerprint??item.id),title:String(item.title??item.thesis?.oneLine??'Untitled opportunity').slice(0,500),status:String(item.status??'detected'),score:Number(item.score??item.rankScore??0),confidence:Number(item.confidence??0),risk:Number(item.risk??1),kind:String(item.kind??'emerging_opportunity'),subtype:String(item.subtype??'general'),dimensions:item.dimensions??{},hypothesis:item.hypothesis??{},evidence:Array.isArray(item.evidence)?item.evidence:[],domains:Array.isArray(item.domains)?item.domains:[],nextActions:Array.isArray(item.nextActions)?item.nextActions:[]});
+        const savedOpportunity=await opportunityRepository.upsert(String(user.id),{fingerprint:String(item.fingerprint??item.id),title:String(item.title??item.thesis?.oneLine??'Untitled opportunity').slice(0,500),status:String(item.status??'detected'),score:Number(item.score??item.rankScore??0),confidence:Number(item.confidence??0),risk:Number(item.risk??1),kind:String(item.kind??'emerging_opportunity'),subtype:String(item.subtype??'general'),dimensions:item.dimensions??{},hypothesis:item.hypothesis??{},evidence:Array.isArray(item.evidence)?item.evidence:[],evidenceAssessment:item.evidenceAssessment??item.thesis?.evidenceAssessment??null,contradictingSignalIds:item.contradictingSignalIds??[],domains:Array.isArray(item.domains)?item.domains:[],nextActions:Array.isArray(item.nextActions)?item.nextActions:[]});
         opportunityPersisted++;
+        opportunityEvidenceLinksPersisted+=Number(savedOpportunity?.evidenceLinkCount??0);
        }catch(error){opportunityErrors.push({userId:String(user.id),fingerprint:String(item.fingerprint??item.id),error:String(error).slice(0,240)});}
       }
      }
@@ -350,7 +361,7 @@ async function run(){
   try{backupExecution=await runDailyPostgresBackup({client,toolchain:backupToolchain});}
   catch(error){backupExecution={status:'failed',error:String(error?.message??error).slice(0,240)};}
   const backupConfiguration={databaseConfigured:Boolean(DATABASE_URL),r2Configured:['R2_ACCOUNT_ID','R2_ACCESS_KEY_ID','R2_SECRET_ACCESS_KEY','R2_BUCKET_NAME','R2_ENDPOINT'].every(name=>Boolean(process.env[name])),toolchain:backupToolchain,execution:backupExecution,backupExecuted:['uploaded_and_verified','existing_backup_verified','already_backed_up_verified'].includes(backupExecution.status)};
-  const details={backup:backupConfiguration,users:userCount,interests:interestCount,bridgeProvider:INTELLIGENCE_PROVIDER,bridgeModel:INTELLIGENCE_MODEL,bridgeCallCap:Number(process.env.NEXUS_AI_MAX_CALLS_PER_RUN??4),aiBudgetConfigured:AI_BUDGET_CONFIGURED,aiDailyBudgetMicroUsd:AI_DAILY_BUDGET_UNITS,aiMonthlyBudgetMicroUsd:AI_MONTHLY_BUDGET_UNITS,skippedInterests,knowledgeExtractionEnabled:KNOWLEDGE_EXTRACTION_ENABLED,knowledgeBudgetConfigured:KNOWLEDGE_BUDGET_CONFIGURED,knowledgeSchemaAvailable,knowledgeExtractionBatches,knowledgeBudgetExhausted,knowledgeObservations,knowledgeEntities,knowledgeRelationships,knowledgeExtractionErrors:knowledgeExtractionErrors.slice(0,10),opportunityEngine:{persistenceAvailable:Boolean(schemaRow.opportunities&&schemaRow.opportunity_evidence),persistenceSchema:{opportunities:Boolean(schemaRow.opportunities),evidence:Boolean(schemaRow.opportunity_evidence)},knowledgeGraphAvailable,runs:opportunityRuns,signalsScanned:opportunitySignalsScanned,candidates:opportunityCandidates,opportunities:opportunityItems,persisted:opportunityPersisted,validated:opportunityValidated,actionable:opportunityActionable,samples:opportunitySamples,errors:opportunityErrors.slice(0,10)},individualQueries,individualResults,synergyQueries,synergyResults,bridgePlans,bridgeCandidatesPrepared,bridgeJudged,bridgeAccepted,bridgeAcceptedAI,bridgeAcceptedFallback,bridgeAcceptedSamples,coreObservationAvailable,coreObservationWrites,coreObservationErrors:coreObservationErrors.slice(0,10),bridgeStats:bridgeDiscovery.getStats(),pairDiagnostics:pairDiagnostics.slice(0,MAX_PAIRS),saved,errors:errors.slice(0,30)};
+  const details={backup:backupConfiguration,users:userCount,interests:interestCount,bridgeProvider:INTELLIGENCE_PROVIDER,bridgeModel:INTELLIGENCE_MODEL,bridgeCallCap:Number(process.env.NEXUS_AI_MAX_CALLS_PER_RUN??4),aiBudgetConfigured:AI_BUDGET_CONFIGURED,aiDailyBudgetMicroUsd:AI_DAILY_BUDGET_UNITS,aiMonthlyBudgetMicroUsd:AI_MONTHLY_BUDGET_UNITS,skippedInterests,knowledgeExtractionEnabled:KNOWLEDGE_EXTRACTION_ENABLED,knowledgeBudgetConfigured:KNOWLEDGE_BUDGET_CONFIGURED,knowledgeSchemaAvailable,knowledgeExtractionBatches,knowledgeBudgetExhausted,knowledgeObservations,knowledgeEntities,knowledgeRelationships,knowledgeExtractionErrors:knowledgeExtractionErrors.slice(0,10),opportunityEngine:{persistenceAvailable:Boolean(schemaRow.opportunities&&schemaRow.opportunity_evidence),persistenceSchema:{opportunities:Boolean(schemaRow.opportunities),evidence:Boolean(schemaRow.opportunity_evidence)},knowledgeGraphAvailable,runs:opportunityRuns,signalsScanned:opportunitySignalsScanned,candidates:opportunityCandidates,opportunities:opportunityItems,persisted:opportunityPersisted,evidenceLinksPersisted:opportunityEvidenceLinksPersisted,validated:opportunityValidated,actionable:opportunityActionable,samples:opportunitySamples,errors:opportunityErrors.slice(0,10)},individualQueries,individualResults,synergyQueries,synergyResults,bridgePlans,bridgeCandidatesPrepared,bridgeJudged,bridgeAccepted,bridgeAcceptedAI,bridgeAcceptedFallback,bridgeAcceptedSamples,coreObservationAvailable,coreObservationWrites,coreObservationErrors:coreObservationErrors.slice(0,10),bridgeStats:bridgeDiscovery.getStats(),pairDiagnostics:pairDiagnostics.slice(0,MAX_PAIRS),saved,errors:errors.slice(0,30)};
   await client.query("UPDATE nexus_worker_runs SET status=$2,finished_at=NOW(),details=$3 WHERE id=$1",[runId,errors.length?'partial':'success',JSON.stringify(details)]);
   console.log('NEXUS_WORKER completed '+JSON.stringify(details));
  }catch(error){

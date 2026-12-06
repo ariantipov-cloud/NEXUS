@@ -38,11 +38,21 @@ export function createPostgresRepositories(db){
    // Keep the JSON snapshot for backwards compatibility, but also create durable,
    // FK-validated evidence links. Only canonical UUID observation IDs can link here.
    const evidenceIds=[...new Set((o.evidence??[]).map(x=>String(x?.id??'')).filter(x=>/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(x)))];
+   const polarityById=new Map();
+   for(const item of o.evidenceAssessment?.supporting??[])polarityById.set(String(item.id),'supporting');
+   for(const item of o.evidenceAssessment?.contradicting??[])polarityById.set(String(item.id),'contradicting');
+   // The persisted schema calls neutral/contextual evidence "context".
+   for(const item of o.evidenceAssessment?.neutral??[])polarityById.set(String(item.id),'context');
+   for(const id of o.contradictingSignalIds??[])if(!polarityById.has(String(id)))polarityById.set(String(id),'contradicting');
+   const evidenceRoles=evidenceIds.map(id=>polarityById.get(id)??'context');
    let linkedEvidence=0;
    if(evidenceIds.length){
     const links=await db.query(`INSERT INTO nexus_opportunity_evidence(user_id,opportunity_id,observation_id,evidence_role,confidence)
-     SELECT $1,$2,obs.id,'supporting',NULL FROM nexus_observations obs WHERE obs.id=ANY($3::uuid[])
-     ON CONFLICT(user_id,opportunity_id,observation_id) DO NOTHING RETURNING observation_id`,[userId,saved.id,evidenceIds]);
+     SELECT $1,$2,obs.id,links.evidence_role,NULL
+     FROM unnest($3::uuid[],$4::text[]) AS links(observation_id,evidence_role)
+     JOIN nexus_observations obs ON obs.id=links.observation_id
+     ON CONFLICT(user_id,opportunity_id,observation_id) DO UPDATE SET evidence_role=EXCLUDED.evidence_role
+     RETURNING observation_id`,[userId,saved.id,evidenceIds,evidenceRoles]);
     linkedEvidence=links.rowCount??links.rows.length;
    }
    return {...saved,evidenceLinkCount:linkedEvidence};

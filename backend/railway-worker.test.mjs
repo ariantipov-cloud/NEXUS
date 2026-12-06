@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {extractOpportunitySignals} from './opportunity-gap-detector.mjs';
-import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,saveCoreObservation,ensureSchema,extractAndPersistKnowledge,buildProfileInterestRows,resolveProfileLocation,buildOpportunitySignalBatch} from './railway-worker.mjs';
+import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,saveCoreObservation,attachOpportunityObservationIds,ensureSchema,extractAndPersistKnowledge,buildProfileInterestRows,resolveProfileLocation,buildOpportunitySignalBatch} from './railway-worker.mjs';
 
 test('overlap requires evidence from the actual interest terms',()=>{
  assert.equal(overlap('photography','Photography workshop for beginners').coverage,1);
@@ -219,6 +219,16 @@ test('worker uses only explicitly enabled coarse profile location for opportunit
  assert.equal(resolveProfileLocation({location:{city:'Nha Trang',country:'Vietnam'},privacy:{useLocation:false}}),null);
  assert.equal(resolveProfileLocation({location:'Nha Trang, Vietnam',privacy:{useLocation:true}}),'Nha Trang, Vietnam');
  assert.equal(resolveProfileLocation({location:{street:'Private street',latitude:12.2,longitude:109.1},privacy:{useLocation:true}}),null);
+});
+
+test('opportunity signals are linked to durable UUID observations before analysis',async()=>{
+ const calls=[];
+ const client={query:async(sql,params)=>{calls.push({sql,params});return{rows:[{id:'11111111-1111-4111-8111-111111111111'}]};}};
+ const linked=await attachOpportunityObservationIds(client,[{id:'https://example.test/a',url:'https://example.test/a',title:'Demand',snippet:'Evidence body',provider:'tavily'}]);
+ assert.equal(calls.length,1);
+ assert.match(calls[0].sql,/INSERT INTO nexus_observations/);
+ assert.equal(linked[0].id,'11111111-1111-4111-8111-111111111111');
+ assert.equal(linked[0].observationId,linked[0].id);
 });
 
 test('opportunity signal batch promotes search snippets into analyzable text',()=>{
