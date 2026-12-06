@@ -9,3 +9,11 @@ test('relationship identity is stable and evidence is deduplicated',()=>{const a
 test('same canonical URL from different providers resolves to one observation identity',()=>{const a=normalizeObservation({provider:'gdelt',url:'https://example.org/shared',title:'Shared story'}),b=normalizeObservation({provider:'rss',url:'https://example.org/shared?utm_campaign=x',title:'Shared story'});assert.equal(a.id,b.id);});
 
 test('relationship preserves direction, temporal bounds, source domains and claim status',()=>{const r=normalizeRelationship({fromEntityId:'a',toEntityId:'b',type:'caused_by_claim',evidenceObservationIds:['o1'],direction:'undirected',validFrom:'2026-12-01T00:00:00Z',validTo:'2026-12-05T00:00:00Z',sourceDomains:['News.Example','news.example'],claimStatus:'attributed_claim'});assert.equal(r.direction,'undirected');assert.equal(r.validFrom,'2026-12-01T00:00:00.000Z');assert.equal(r.validTo,'2026-12-05T00:00:00.000Z');assert.deepEqual(r.sourceDomains,['news.example']);assert.equal(r.claimStatus,'attributed_claim');assert.throws(()=>normalizeRelationship({fromEntityId:'a',toEntityId:'b',type:'related',evidenceObservationIds:['o'],validFrom:'2026-12-06',validTo:'2026-12-01'}),/must not precede/);});
+test('observation preserves bounded, normalized alternate publisher provenance',()=>{
+ const row=normalizeObservation({provider:'brave',url:'https://example.org/story',title:'Primary story',sourceEvidence:[{provider:'rss',matchedQuery:'cycling news',url:'https://www.example.org/story?utm_source=rss',title:'Syndicated title',snippet:'A second source description',publishedAt:'2026-12-05T00:00:00Z'},{provider:'unsafe',url:'javascript:alert(1)',title:'Rejected unsafe URL'}]});
+ assert.equal(row.provenance.sourceEvidence.length,2);
+ assert.equal(row.provenance.sourceEvidence[0].provider,'rss');
+ assert.equal(row.provenance.sourceEvidence[0].url,'https://example.org/story');
+ assert.equal(row.provenance.sourceEvidence[0].publishedAt,'2026-12-05T00:00:00.000Z');
+ assert.equal(row.provenance.sourceEvidence[1].url,null);
+});
