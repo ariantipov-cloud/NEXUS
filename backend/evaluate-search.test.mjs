@@ -10,6 +10,8 @@ test('evaluation reports relevance, duplicates, freshness, location, latency and
   {url:'https://c.test/unrelated',provider:'brave',rank:4,publishedAt:'2026-12-04T12:00:00Z',location:'Nha Trang'}
  ]}]},{now});
  assert.equal(report.metrics.precisionAt5,2/3);
+ assert.equal(report.metrics.ndcgAt5,1);
+ assert.equal(report.metrics.meanReciprocalRank,1);
  assert.equal(report.metrics.recallAtK,1);
  assert.equal(report.metrics.duplicateRate,.25);
  assert.equal(report.metrics.freshnessCoverage,.75);
@@ -21,6 +23,8 @@ test('empty corpus yields explicit null quality metrics instead of perfect score
  const report=evaluateSearchRun({queries:[]});
  assert.equal(report.queriesEvaluated,0);
  assert.equal(report.metrics.precisionAt5,null);
+ assert.equal(report.metrics.ndcgAt5,null);
+ assert.equal(report.metrics.meanReciprocalRank,null);
  assert.equal(report.metrics.recallAtK,null);
  assert.equal(report.metrics.p95LatencyMs,null);
 });
