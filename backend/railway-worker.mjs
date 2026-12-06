@@ -138,7 +138,7 @@ function canonicalUrl(raw){
 async function search(query){
  const url=API_URL+'/api/search?q='+encodeURIComponent(query);
  const response=await fetch(url,{headers:{'x-nexus-internal-token':INTERNAL_TOKEN,'accept':'application/json'},signal:AbortSignal.timeout(45000)});
- if(!response.ok)throw new Error('search_api_http_'+response.status);
+ if(!response.ok){const detail=(await response.text()).replace(/\\s+/g,' ').slice(0,220);throw new Error('search_api_http_'+response.status+(detail?' '+detail:''));}
  const data=await response.json();
  return Array.isArray(data.results)?data.results:[];
 }
