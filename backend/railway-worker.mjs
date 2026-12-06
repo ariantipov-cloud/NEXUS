@@ -203,8 +203,19 @@ export async function loadOpportunityKnowledgeGraph(repository,userId,{entityLim
 }
 export function mergeOpportunitySignalHistory(currentSignals=[],historicalSignals=[]){
  const current=Array.isArray(currentSignals)?currentSignals:[],historical=Array.isArray(historicalSignals)?historicalSignals:[];
- const seen=new Set(current.map(row=>String(row?.id??'')).filter(Boolean));
- return [...current,...historical.filter(row=>row?.id&&!seen.has(String(row.id))&&seen.add(String(row.id)))];
+ const seenIds=new Set(),seenUrls=new Set(),merged=[];
+ const add=(row)=>{
+  if(!row?.id)return;
+  const id=String(row.id),url=canonicalUrl(row.url??row.canonicalUrl??row.signalUrl);
+  if(seenIds.has(id)||(url&&seenUrls.has(url)))return;
+  seenIds.add(id);if(url)seenUrls.add(url);merged.push(row);
+ };
+ // Current search data is fresher and keeps its canonical core-observation ID.
+ for(const row of current)add(row);
+ // Older knowledge-graph observations may have a different ID for the same URL.
+ // URL identity prevents counting one publication twice across the two stores.
+ for(const row of historical)add(row);
+ return merged;
 }
 export async function loadOpportunityKnowledgeSignals(repository,userId,{limit=150}={}){
  if(!repository||typeof repository.listObservations!=='function')return[];
