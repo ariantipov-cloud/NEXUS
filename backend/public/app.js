@@ -30,12 +30,41 @@
   const opportunityCard = (item) => {
     const id = escapeHtml(item.id || item.recordId || '');
     const hypothesis = item.hypothesis || {};
-    const title = item.title || hypothesis.statement || (item.domains || []).join(' × ') || 'Гипотеза возможности';
+    const thesis = item.thesis || hypothesis.commercialThesis || {};
+    const title = thesis.oneLine || item.title || hypothesis.statement || (item.domains || []).join(' × ') || 'Гипотеза возможности';
     const actions = (item.nextActions || []).slice(0,2);
-    const score = Math.round(Number(item.score || 0) * 100);
-    const confidence = Math.round(Number(item.confidence || 0) * 100);
+    const score = Math.round(Number(item.rankScore ?? item.score ?? 0) * 100);
+    const confidence = Math.round(Number(item.rankConfidence ?? item.confidence ?? 0) * 100);
     const evidence = item.evidence || hypothesis.sourceSignals || [];
-    return '<article class="opportunity-card"><div class="card-top"><span class="card-label">ВОЗМОЖНОСТЬ · ' + escapeHtml(item.kind || 'discovery') + '</span><span class="card-status">' + escapeHtml(item.status || 'detected') + '</span></div><h3>' + escapeHtml(title) + '</h3><p class="card-summary">' + escapeHtml(hypothesis.problem || hypothesis.potentialSolution || 'Пересечение подтверждающих сигналов. Проверь предположения перед действием.') + '</p><div class="score-row"><span class="metric">Потенциал <strong>' + score + '%</strong></span><span class="metric">Уверенность <strong>' + confidence + '%</strong></span><span class="metric">Риск <strong>' + Math.round(Number(item.risk || 0) * 100) + '%</strong></span><span class="metric">Источники <strong>' + Number(item.dimensions?.independentSourceCount || 0) + '</strong></span></div>' + (actions.length ? '<div class="next-action"><strong>Следующий шаг:</strong> ' + escapeHtml(actions[0]) + '</div>' : '') + evidenceMarkup(evidence) + '<div class="actions"><button class="button secondary" data-feedback="useful" data-id="' + id + '">Полезно</button><button class="button secondary" data-feedback="save" data-id="' + id + '">Сохранить</button><button class="button ghost" data-feedback="not_relevant" data-id="' + id + '">Не подходит</button></div></article>';
+    const tierLabels = {priority:'Приоритет',investigate:'Проверить',watch:'Наблюдать'};
+    const buyer = thesis.buyer?.value || thesis.targetAudience || hypothesis.targetAudience || 'Покупатель пока не установлен';
+    const problem = thesis.problem?.value || hypothesis.problem || 'Проблема требует подтверждения';
+    return '<article class="opportunity-card"><div class="card-top"><span class="card-label">ВОЗМОЖНОСТЬ · ' + escapeHtml(item.kind || 'discovery') + '</span><span class="card-status">' + escapeHtml(tierLabels[item.rankTier] || item.status || 'Гипотеза') + '</span></div><h3>' + escapeHtml(title) + '</h3><p class="card-summary">' + escapeHtml(problem) + '</p><div class="thesis-preview"><span><small>ПОКУПАТЕЛЬ</small><strong>' + escapeHtml(buyer) + '</strong></span><span><small>РЕЙТИНГ NEXUS</small><strong>' + score + '/100</strong></span></div><div class="score-row"><span class="metric">Уверенность <strong>' + confidence + '%</strong></span><span class="metric">Риск <strong>' + Math.round(Number(item.risk || 0) * 100) + '%</strong></span><span class="metric">Независимые источники <strong>' + Number(item.dimensions?.independentSourceCount || 0) + '</strong></span></div>' + (actions.length ? '<div class="next-action"><strong>Следующий шаг:</strong> ' + escapeHtml(actions[0]) + '</div>' : '') + evidenceMarkup(evidence) + '<div class="actions"><button class="button primary" data-opportunity-detail="' + id + '">Разобрать гипотезу</button><button class="button secondary" data-feedback="useful" data-id="' + id + '">Полезно</button><button class="button ghost" data-feedback="not_relevant" data-id="' + id + '">Не подходит</button></div></article>';
+  };
+  const opportunityDetailMarkup = (item) => {
+    const thesis = item.thesis || item.hypothesis?.commercialThesis || {};
+    const assessment = item.evidenceAssessment || thesis.evidenceAssessment || {};
+    const breakdown = item.rankBreakdown || item.dimensions?.rankBreakdown || {};
+    const components = breakdown.components || {};
+    const explanations = item.explanations || item.hypothesis?.explanations || [];
+    const experiments = thesis.validationExperiments || [];
+    const unknown = 'Пока не установлено';
+    const field = (label, value, basis) => '<div class="detail-field"><small>' + escapeHtml(label) + '</small><strong>' + escapeHtml(value || unknown) + '</strong>' + (basis ? '<span>' + escapeHtml(basis) + '</span>' : '') + '</div>';
+    const componentLabels = {evidenceQuality:'Качество доказательств',supportingSourceDiversity:'Разнообразие источников',demandStrength:'Сила спроса',feasibility:'Реализуемость',novelty:'Новизна',timing:'Актуальность',commercialReadiness:'Коммерческая готовность',marketScale:'Масштаб рынка',contradiction:'Противоречия',barrierPenalty:'Барьеры',risk:'Риск'};
+    const componentMarkup = Object.entries(components).filter(([key,value]) => componentLabels[key] && Number.isFinite(Number(value))).map(([key,value]) => '<div class="rank-component"><span>' + escapeHtml(componentLabels[key]) + '</span><strong>' + Math.round(Number(value)*100) + '%</strong></div>').join('');
+    const supporting = thesis.evidence?.supporting || [];
+    const contradicting = thesis.evidence?.contradicting || [];
+    const rationale = (breakdown.rationale || []).map(x => '<li>' + escapeHtml(x) + '</li>').join('');
+    const explanationMarkup = explanations.map(x => '<li><strong>' + escapeHtml(x.code || 'Объяснение') + ':</strong> ' + escapeHtml(x.text || '') + '</li>').join('');
+    const experimentMarkup = experiments.map(x => '<article class="experiment-card"><h4>' + escapeHtml(x.id || 'Проверка') + '</h4><p>' + escapeHtml(x.question || '') + '</p><p><strong>Метод:</strong> ' + escapeHtml(x.method || '') + '</p><p><strong>Критерий успеха:</strong> ' + escapeHtml(x.successMetric || '') + '</p></article>').join('');
+    return '<div class="detail-intro"><span class="card-status">' + escapeHtml(item.rankTier || item.status || 'Гипотеза') + '</span><h3>' + escapeHtml(thesis.oneLine || item.hypothesis?.statement || item.title || 'Возможность') + '</h3><p>' + escapeHtml(item.hypothesis?.statement || '') + '</p></div>' +
+      '<div class="detail-metrics"><div><small>РЕЙТИНГ</small><strong>' + Math.round(Number(item.rankScore ?? item.score ?? 0)*100) + '/100</strong></div><div><small>УВЕРЕННОСТЬ</small><strong>' + Math.round(Number(item.rankConfidence ?? item.confidence ?? 0)*100) + '%</strong></div><div><small>ПОДТВЕРЖДАЮЩИЕ ИСТОЧНИКИ</small><strong>' + Number(assessment.supportingSourceCount || 0) + '</strong></div><div><small>ПРОТИВОРЕЧИЯ</small><strong>' + Number(assessment.contradictingSourceCount || 0) + '</strong></div></div>' +
+      '<section class="detail-section"><h3>Коммерческая гипотеза</h3><div class="detail-grid">' + field('Покупатель',thesis.buyer?.value,thesis.buyer?.basis) + field('Проблема',thesis.problem?.value,thesis.problem?.basis) + field('Решение',thesis.solution?.value,thesis.solution?.basis) + field('Пользователь',thesis.buyer?.endUser) + field('География',(thesis.buyer?.geography || []).join(', ')) + field('Механизм ценности',thesis.valueMechanism) + '</div><p class="detail-copy"><strong>Почему сейчас:</strong> ' + escapeHtml(thesis.whyNow?.claim || item.hypothesis?.whyNow || unknown) + '</p></section>' +
+      '<section class="detail-section"><h3>Что подтверждено и чего не хватает</h3><div class="detail-grid">' + field('Модель дохода',(thesis.commercialModel?.revenueModel?.candidates || []).join(', '),thesis.commercialModel?.revenueModel?.basis) + field('Ценовые данные',(thesis.commercialModel?.pricingEvidence || []).join(', ')) + field('Конкуренты',(thesis.commercialModel?.competitors || []).join(', ')) + field('Качество доказательств',assessment.quality===undefined?unknown:Math.round(Number(assessment.quality)*100)+'%') + '</div>' + (thesis.missingEvidence?.length ? '<h4>Не хватает данных</h4><ul class="detail-list">' + thesis.missingEvidence.map(x => '<li>' + escapeHtml(x) + '</li>').join('') + '</ul>' : '') + '</section>' +
+      '<section class="detail-section"><h3>Рейтинг и объяснение</h3><div class="rank-components">' + (componentMarkup || '<p class="hint">Разбивка рейтинга отсутствует.</p>') + '</div>' + (rationale ? '<ul class="detail-list">' + rationale + '</ul>' : '') + (explanationMarkup ? '<h4>Цепочка объяснений NEXUS</h4><ul class="detail-list">' + explanationMarkup + '</ul>' : '') + '</section>' +
+      '<section class="detail-section"><h3>Противоречащие данные</h3>' + (contradicting.length ? evidenceMarkup(contradicting) : '<p class="hint">В прикреплённых источниках явных противоречий не найдено. Это не доказывает отсутствие риска.</p>') + '</section>' +
+      '<section class="detail-section"><h3>План проверки</h3>' + (experimentMarkup || '<p class="hint">План экспериментов пока не сформирован.</p>') + '</section>' +
+      '<section class="detail-section"><h3>Все источники</h3>' + evidenceMarkup(item.evidence || thesis.evidence?.supporting || []) + '</section>';
   };
   const discoveryCard = (item) => {
     const id = escapeHtml(item.id || item.matchRecordId || '');
@@ -102,6 +131,21 @@
   });
   document.querySelectorAll('[data-tab]').forEach(button => button.addEventListener('click', () => setTab(button.dataset.tab)));
   document.addEventListener('click', async (event) => {
+    const detailButton = event.target.closest('[data-opportunity-detail]');
+    if (detailButton) {
+      const id = detailButton.dataset.opportunityDetail;
+      if (!id) return;
+      detailButton.disabled = true;
+      try {
+        setMessage('Загружаю доказательства и разбор возможности…');
+        const detail = await api('/api/v1/opportunities/' + encodeURIComponent(id));
+        $('#opportunity-detail-content').innerHTML = opportunityDetailMarkup(detail);
+        $('#opportunity-dialog').showModal();
+        setMessage('Подробный разбор загружен из сохранённой записи.');
+      } catch (error) { setMessage(error.message, true); }
+      finally { detailButton.disabled = false; }
+      return;
+    }
     const button = event.target.closest('[data-feedback],[data-discovery-feedback]');
     if (!button) return;
     const id = button.dataset.id, type = button.dataset.feedback || button.dataset.discoveryFeedback;
