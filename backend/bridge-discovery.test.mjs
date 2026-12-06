@@ -212,3 +212,28 @@ test('provider call cap prevents unbounded paid calls and keeps lexical fallback
  assert.equal(planner.getStats().providerCalls,1);
  assert.match(planner.getStats().queryFallbackReasons.at(-1),/provider_call_cap_reached/);
 });
+
+
+test('paid provider calls reserve and settle actual token cost in the durable budget ledger',async()=>{
+ const calls=[];
+ const budgetStore={async reserve(args){calls.push(['reserve',args]);return{id:'reservation-1'};},async settle(reservation,args){calls.push(['settle',reservation,args]);return{settled:true,overBudget:false};},async release(reservation){calls.push(['release',reservation]);}};
+ const planner=createBridgeDiscovery({apiKey:'test',provider:'grok',budgetStore,estimatedCallUnits:5000,inputMicroUsdPer1kTokens:2000,outputMicroUsdPer1kTokens:6000,fetchImpl:async()=>new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({plans:[{id:'0',bridge:'Photography at cycling events',queries:['photographers at cycling races']}]})}}],usage:{prompt_tokens:1000,completion_tokens:100}}),{status:200})});
+ const plans=await planner.generatePlans([{id:'0',interestA:'photography',interestB:'cycling'}],{userId:'user-1'});
+ assert.equal(plans[0].mode,'grok');
+ assert.equal(calls[0][0],'reserve');
+ assert.equal(calls[0][1].userId,'user-1');
+ assert.equal(calls[1][0],'settle');
+ assert.equal(calls[1][2].actualUnits,2600);
+ assert.equal(planner.getStats().providerSpendMicroUsd,2600);
+ assert.equal(planner.getStats().queryProviderSuccess,1);
+});
+
+test('paid provider call is skipped when durable budget reservation is denied',async()=>{
+ let calls=0;
+ const budgetStore={async reserve(){return null;},async settle(){throw Error('must not settle');},async release(){}};
+ const planner=createBridgeDiscovery({apiKey:'test',provider:'grok',budgetStore,fetchImpl:async()=>{calls++;throw Error('must not call provider');}});
+ const plans=await planner.generatePlans([{id:'0',interestA:'photography',interestB:'cycling'}]);
+ assert.equal(plans[0].mode,'lexical_fallback');
+ assert.equal(calls,0);
+ assert.equal(planner.getStats().budgetRejected,1);
+});
