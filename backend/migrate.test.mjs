@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {loadMigrations,planMigrations,preflightMigrationDependencies,assertBackupConfirmed} from './migrate.mjs';
+import {loadMigrations,planMigrations,preflightMigrationDependencies,assertBackupConfirmed,assertMigrationExecutionEnabled} from './migrate.mjs';
 
 test('migration loader sorts numbered SQL files and computes stable SHA-256 checksums',async()=>{
  const migrations=await loadMigrations();
@@ -35,4 +35,12 @@ test('migration runner refuses schema changes until a restorable backup is confi
  assert.throws(()=>assertBackupConfirmed(plan,false),/verify a restorable database backup first/);
  assert.equal(assertBackupConfirmed(plan,true),true);
  assert.equal(assertBackupConfirmed([{name:'003_rate_limits.sql',status:'applied'}],false),true);
+});
+
+
+test('migration execution requires both explicit opt-in flags',()=>{
+ assert.throws(()=>assertMigrationExecutionEnabled({}),/NEXUS_APPLY_MIGRATIONS/);
+ assert.throws(()=>assertMigrationExecutionEnabled({applyFlag:'true'}),/NEXUS_BACKUP_CONFIRMED/);
+ assert.throws(()=>assertMigrationExecutionEnabled({backupFlag:'true'}),/NEXUS_APPLY_MIGRATIONS/);
+ assert.equal(assertMigrationExecutionEnabled({applyFlag:'true',backupFlag:'true'}),true);
 });
