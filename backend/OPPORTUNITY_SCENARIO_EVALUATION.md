@@ -6,13 +6,9 @@
 positive demand/capability gaps, multi-domain intersections, same-domain gaps,
 coincidental events, single-source bursts, syndicated publisher aliases, stale
 observations, contradiction-heavy evidence, Russian-language signals, and paid-pilot
-commercial proof. It reports a confusion matrix, per-scenario status/rank/evidence
-diagnostics, and a bounded 60-signal runtime measurement.
+commercial proof. It reports separate confusion matrices for validation and actionability, per-scenario status/rank/evidence diagnostics, and a bounded 60-signal runtime measurement. The paid-pilot case must reach actionability; a negated willingness-to-pay case may remain a validated hypothesis but must not become actionable.
 
-Every returned candidate in the benchmark must retain source evidence, a commercial
-thesis, an evidence assessment, a ranking breakdown, and explanation records. The
-benchmark fails on false-positive or missed validated scenarios and on excessive
-runtime. These fixtures are regression tests, not live-market accuracy claims.
+The benchmark fails on false-positive or missed validation/actionability scenarios and on excessive runtime. These fixtures are regression tests, not live-market accuracy claims. They do not replace human-reviewed labels or establish commercial accuracy.
 
 ### Curated public-source snapshot
 
