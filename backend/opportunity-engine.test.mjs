@@ -264,3 +264,19 @@ test('near-duplicate demand-supply and multi-domain candidates consolidate into 
  assert.deepEqual(new Set(candidates[0].signalIds),new Set(rows.map(x=>x.id)));
  assert.equal(candidates[0].evidence.length,3);
 });
+test('Russian profile localizes the primary evidence hypothesis even when every source is English',async()=>{
+ const base=Date.parse('2026-12-06T12:00:00Z');
+ const rows=[
+  {id:'language-need',publisherDomain:'hotel-forum.example',publishedAt:new Date(base-8*86400000).toISOString(),title:'Small hotels need affordable multilingual guest support automation',domains:['tourism'],demandSignals:['unmet_need'],entities:['guest support']},
+  {id:'language-tech',publisherDomain:'developer-news.example',publishedAt:new Date(base-5*86400000).toISOString(),title:'A translation API enables multilingual support automation for service teams',domains:['software'],supplySignals:['technology'],entities:['guest support']},
+  {id:'language-market',publisherDomain:'clinic-wire.example',publishedAt:new Date(base-2*86400000).toISOString(),title:'Clinics report rising demand for automated multilingual patient communication',domains:['healthcare'],demandSignals:['unmet_need'],entities:['guest support']}
+ ];
+ const result=await createOpportunityEngine().discover({signals:rows,profile:{language:'ru'},now:base});
+ const item=result.items.find(x=>x.candidateVariants?.includes('cross_domain:multi_source_intersection'));
+ assert.ok(item);
+ assert.match(item.hypothesis.statement,/Сигналы из нескольких/);
+ assert.match(item.hypothesis.problem,/Признаки потребности/);
+ assert.match(item.hypothesis.potentialSolution,/Доступные возможности/);
+ assert.match(item.hypothesis.targetAudience,/Пока не установлена/);
+ assert.match(item.thesis.oneLine,/Гипотеза на стыке/);
+});
