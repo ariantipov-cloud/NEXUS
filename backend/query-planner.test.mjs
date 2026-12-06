@@ -80,7 +80,7 @@ test('global queries are not silently constrained by profile or device location'
 test('near-me requests may use the supplied user location as explicit local context',()=>{
  const plan=buildQueryPlan('cycling clubs near me',{requiredLocation:'Nha Trang'});
  assert.equal(plan.intent.scope,'local');
- assert.deepEqual(plan.intent.locations,['Nha Trang']);
+ assert.deepEqual(plan.intent.locations,['nha_trang']);
  assert.equal(plan.intent.requiresLocation,true);
 });
 
@@ -89,4 +89,23 @@ test('explicit user location outranks an inferred profile or model default',()=>
  assert.deepEqual(plan.intent.locations,['Da Nang']);
  const match=scoreCandidate(plan,{title:'Cycling clubs in Da Nang',body:'Weekly rides'});
  assert.equal(match.accepted,true);assert.equal(match.locationCoverage,1);
+});
+
+
+test('explicit near-me scope cannot be overwritten by an upstream global default',()=>{
+ const plan=buildQueryPlan('cycling clubs near me',{requiredLocation:'Da Nang',intent:{scope:'global',location:'Nha Trang'}});
+ assert.equal(plan.intent.scope,'local');
+ assert.deepEqual(plan.intent.locations,['da_nang']);
+ assert.equal(plan.intent.requiresLocation,true);
+});
+
+test('upstream local scope activates supplied location context without rewriting global defaults',()=>{
+ const local=buildQueryPlan('emerging battery recycling technologies',{requiredLocation:'Seoul',intent:{scope:'local'}});
+ const global=buildQueryPlan('emerging battery recycling technologies',{requiredLocation:'Seoul',intent:{scope:'global',location:'Seoul'}});
+ assert.equal(local.intent.scope,'local');
+ assert.deepEqual(local.intent.locations,['seoul']);
+ assert.equal(local.intent.requiresLocation,true);
+ assert.equal(global.intent.scope,'global');
+ assert.deepEqual(global.intent.locations,[]);
+ assert.equal(global.intent.requiresLocation,false);
 });
