@@ -24,7 +24,7 @@ export async function runNexusSearch({query,profile={},activeIntent=null,intelli
   return topic?`${query} ${topic}`:null;
  }).filter(Boolean);
  const plan=buildQueryPlan(query,{intent,requiredLocation:intent.location??null,semanticVariants});
- const retrieval=await searchProviders({plan,providers,limitPerVariant:10,signal});
+ const retrieval=await searchProviders({plan,providers,limitPerVariant:10,signal});if(signal?.aborted)throw signal.reason??new Error('Search aborted');
  const intentions=[...(Array.isArray(profile.activeIntentions)?profile.activeIntentions:[]),...(Array.isArray(profile.intentions)?profile.intentions:[]),...(activeIntent?[activeIntent]:[])];
  const geoRows=retrieval.results.filter(candidate=>candidate.provider==='osm');
  const ordinaryRows=retrieval.results.filter(candidate=>candidate.provider!=='osm');
