@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {extractOpportunitySignals} from './opportunity-gap-detector.mjs';
-import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,saveCoreObservation,ensureSchema,extractAndPersistKnowledge,buildProfileInterestRows,resolveProfileLocation,buildOpportunitySignalBatch} from './railway-worker.mjs';
+import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,saveCoreObservation,ensureSchema,extractAndPersistKnowledge,buildProfileInterestRows,resolveProfileLocation,buildOpportunitySignalBatch,loadOpportunityContext} from './railway-worker.mjs';
 
 test('overlap requires evidence from the actual interest terms',()=>{
  assert.equal(overlap('photography','Photography workshop for beginners').coverage,1);
@@ -248,4 +248,28 @@ test('opportunity signal batch canonicalizes URLs, merges duplicates and keeps p
  assert.deepEqual(new Set(rows[0].domains),new Set(['tourism','software']));
  assert.deepEqual(rows[0].demandSignals,['unmet_need']);
  assert.equal(rows[0].provider,'google_news');
+});
+
+test('worker loads persisted opportunity history, feedback and prior lifecycle state',async()=>{
+ const calls=[];
+ const repository={
+  async listForUser(userId,options){calls.push(['opportunities',userId,options]);return[
+   {fingerprint:'fp-a',dimensions:{lifecycle:{state:'developing',momentum:.7}}},
+   {fingerprint:'fp-b',dimensions:{}},
+   {dimensions:{lifecycle:{state:'stale'}}}
+  ];},
+  async listFeedback(userId,options){calls.push(['feedback',userId,options]);return[{type:'useful',features:['reason:demand']}];}
+ };
+ const context=await loadOpportunityContext(repository,'tenant-7');
+ assert.deepEqual(calls,[['opportunities','tenant-7',{limit:100}],['feedback','tenant-7',{limit:500}]]);
+ assert.equal(context.priorOpportunities.length,3);
+ assert.deepEqual(context.feedbackEvents,[{type:'useful',features:['reason:demand']}]);
+ assert.deepEqual(context.previousLifecycleStates,{
+  'fp-a':{state:'developing',momentum:.7},
+  'fp-b':null
+ });
+});
+
+test('worker opportunity history loader rejects incomplete repository contracts',async()=>{
+ await assert.rejects(()=>loadOpportunityContext({},'tenant-7'),/Opportunity repository with history methods is required/);
 });
