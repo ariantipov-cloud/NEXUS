@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,saveCoreObservation,ensureSchema,extractAndPersistKnowledge,buildProfileInterestRows} from './railway-worker.mjs';
+import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,saveCoreObservation,ensureSchema,extractAndPersistKnowledge,buildProfileInterestRows,resolveProfileLocation} from './railway-worker.mjs';
 
 test('overlap requires evidence from the actual interest terms',()=>{
  assert.equal(overlap('photography','Photography workshop for beginners').coverage,1);
@@ -210,4 +210,12 @@ test('profile interest pool deduplicates repeated topics and respects the bounde
  const rows=buildProfileInterestRows({interests:['cycling','cycling','photography','hiking','climbing','running','swimming','skiing','camping']},[]);
  assert.equal(rows.length,8);
  assert.equal(rows.filter(x=>x.topic==='cycling').length,1);
+});
+
+
+test('worker uses only explicitly enabled coarse profile location for opportunity searches',()=>{
+ assert.equal(resolveProfileLocation({location:{city:'Nha Trang',region:'Khanh Hoa',country:'Vietnam'},privacy:{useLocation:true}}),'Nha Trang, Khanh Hoa, Vietnam');
+ assert.equal(resolveProfileLocation({location:{city:'Nha Trang',country:'Vietnam'},privacy:{useLocation:false}}),null);
+ assert.equal(resolveProfileLocation({location:'Nha Trang, Vietnam',privacy:{useLocation:true}}),'Nha Trang, Vietnam');
+ assert.equal(resolveProfileLocation({location:{street:'Private street',latitude:12.2,longitude:109.1},privacy:{useLocation:true}}),null);
 });
