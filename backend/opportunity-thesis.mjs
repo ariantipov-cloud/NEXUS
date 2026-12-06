@@ -1,3 +1,4 @@
+import {assessOpportunityEvidence} from './opportunity-evidence-assessment.mjs';
 const unique=values=>[...new Set((values??[]).filter(x=>typeof x==='string'&&x.trim()).map(x=>x.trim()))];
 const text=value=>typeof value==='string'?value.trim():'';
 const first=values=>values.map(text).find(Boolean)??null;
@@ -58,7 +59,8 @@ export function formulateOpportunityThesis(candidate,signals=[],{now=Date.now()}
  const revenueModel=pricing.length?{candidates:compact(pricing,5),basis:'source_evidence'}:{candidates:hasBuyer&&hasOffer?['subscription','usage-based pricing','service or implementation fee']:[],basis:'commercial_hypothesis_not_observed'};
  const counterEvidence=rows.filter(row=>/(failed|shut down|closed|cancelled|no demand|unprofitable|discontinued|опроверг|закрыл|закрыт|отмен|не востреб|убыт|провал|нет спроса)/iu.test([row.title,row.summary,row.body].join(' '))).map(evidenceRef);
  const evidence=rows.map(evidenceRef);
- const independentPublisherCount=unique(evidence.map(x=>x.source).filter(x=>x&&x!=='unknown')).length;
+ const evidenceAssessment=assessOpportunityEvidence(candidate,signals);
+ const independentPublisherCount=evidenceAssessment.supportingSourceCount,totalIndependentSourceCount=evidenceAssessment.independentSourceCount;
  const confidence=clamp(.3*(hasNeed?1:0)+.2*(hasOffer?1:0)+.15*(hasBuyer?1:0)+.2*clamp(independentPublisherCount/3)+.15*clamp(evidence.length/3)-.15*clamp(counterEvidence.length/Math.max(1,evidence.length)));
  const validationExperiments=[
   {id:'problem_interviews',question:'Do target buyers experience this problem frequently enough to prioritize it?',method:'Interview 8–12 target buyers; ask for recent examples, current workaround, frequency and cost.',successMetric:'At least 5 independent buyers describe the same recurring problem and a current workaround.',evidenceNeeded:['buyer interviews','workflow examples','cost or time baseline']},
@@ -79,7 +81,7 @@ export function formulateOpportunityThesis(candidate,signals=[],{now=Date.now()}
   problem,solution,valueMechanism,
   whyNow:timing,
   commercialModel:{revenueModel,distributionChannels:compact(channels,5),competitors:compact(competitor,8),pricingEvidence:compact(pricing,8),basis:pricing.length?'partly_observed':'unvalidated'},
-  evidence:{supporting:evidence,contradicting:counterEvidence,independentPublisherCount:unique(evidence.map(x=>x.source).filter(x=>x&&x!=='unknown')).length},
+  evidence:{supporting:evidence,contradicting:counterEvidence,independentPublisherCount,independentSourceCount:totalIndependentSourceCount,supportingPublisherCount:evidenceAssessment.supportingSourceCount,contradictingPublisherCount:evidenceAssessment.contradictingSourceCount},
   confidence:Number(confidence.toFixed(3)),
   confidenceLabel:confidence>=.75?'well_supported_components':confidence>=.45?'partially_supported':'early_hypothesis',
   missingEvidence:missing,
