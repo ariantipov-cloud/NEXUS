@@ -70,6 +70,20 @@ test('provider category aliases do not discard compatible local event results',(
  assert.equal(incompatible.accepted,false);assert.equal(incompatible.category,'reject');
 });
 
+test('global queries are not silently constrained by profile or device location',()=>{
+ const plan=buildQueryPlan('emerging battery recycling technologies worldwide',{requiredLocation:'Nha Trang',intent:{location:'Nha Trang'}});
+ assert.equal(plan.intent.scope,'global');
+ assert.deepEqual(plan.intent.locations,[]);
+ assert.equal(plan.intent.requiresLocation,false);
+});
+
+test('near-me requests may use the supplied user location as explicit local context',()=>{
+ const plan=buildQueryPlan('cycling clubs near me',{requiredLocation:'Nha Trang'});
+ assert.equal(plan.intent.scope,'local');
+ assert.deepEqual(plan.intent.locations,['Nha Trang']);
+ assert.equal(plan.intent.requiresLocation,true);
+});
+
 test('explicit user location outranks an inferred profile or model default',()=>{
  const plan=buildQueryPlan('cycling clubs in Da Nang',{requiredLocation:'Nha Trang',intent:{location:'Nha Trang'}});
  assert.deepEqual(plan.intent.locations,['Da Nang']);
