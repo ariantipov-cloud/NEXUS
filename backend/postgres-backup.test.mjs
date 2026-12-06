@@ -86,21 +86,27 @@ test('PostgreSQL backup does not upload when archive validation fails',async()=>
 test('daily backup uploads once to R2 and skips when today's object already exists',async()=>{
  const root=await mkdtemp(join(tmpdir(),'nexus-daily-backup-test-'));
  const {spawn}=fakeSpawn();
- let exists=false,uploaded=0,locked=false,unlocked=false;
+ let uploaded=0,unlocked=false;
+ const objects=new Map();
  const client={query:async(sql)=>{if(sql.includes('pg_try_advisory_lock'))return{rows:[{locked:true}]};if(sql.includes('pg_advisory_unlock')){unlocked=true;return{rows:[]};}return{rows:[]};}};
  const env={DATABASE_URL:'postgres://user:pass@localhost/db',R2_ACCOUNT_ID:'account',R2_ACCESS_KEY_ID:'access',R2_SECRET_ACCESS_KEY:'secret',R2_BUCKET_NAME:'nexus-backups',R2_ENDPOINT:'https://account.r2.cloudflarestorage.com'};
- const storageFactory=()=>({hasObject:async()=>exists,putObject:async()=>{uploaded++;exists=true;return{};},destroy:()=>{}});
+ const storageFactory=()=>({
+  hasObject:async key=>objects.has(key),
+  putObject:async({key,body})=>{objects.set(key,Buffer.from(body));if(key.endsWith('.dump'))uploaded++;return{};},
+  getObject:async key=>objects.get(key),
+  destroy:()=>{}
+ });
  const toolchain={available:true,pgDump:true,pgRestore:true};
  try{
   const first=await runDailyPostgresBackup({client,env,now:new Date('2026-12-07T00:00:00Z'),spawn,workingDirectory:root,toolchain,storageFactory});
-  assert.equal(first.status,'uploaded');
+  assert.equal(first.status,'uploaded_and_verified');
   assert.equal(first.key,'postgres/daily/nexus-2026-12-07.dump');
   assert.ok(first.bytes>0);
   assert.equal(uploaded,1);
   assert.equal(unlocked,true);
   unlocked=false;
   const second=await runDailyPostgresBackup({client,env,now:new Date('2026-12-07T00:30:00Z'),spawn,workingDirectory:root,toolchain,storageFactory});
-  assert.equal(second.status,'already_backed_up');
+  assert.equal(second.status,'already_backed_up_verified');
   assert.equal(uploaded,1);
   assert.equal(unlocked,true);
  }finally{await rm(root,{recursive:true,force:true});}
