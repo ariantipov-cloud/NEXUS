@@ -39,7 +39,7 @@ const entityKeys=raw=>{
   const canonical=norm(entity.canonicalId??entity.canonical_id);
   if(canonical){keys.push('canonical:'+type+':'+canonical);labels.push({key:'canonical:'+type+':'+canonical,name:entity.name,type});}
   for(const [namespace,value] of Object.entries(entity.externalIds??entity.external_ids??{})){
-   if(value){const key='external:'+norm(namespace)+':'+norm(value);keys.push(key);labels.push({key,name:entity.name,type});}
+   if(value){const key='external:'+type+':'+norm(namespace)+':'+norm(value);keys.push(key);labels.push({key,name:entity.name,type});}
   }
  }
  return{keys:uniq(keys),labels};
@@ -65,7 +65,6 @@ function components(rows,threshold){
  return [...groups.values()].filter(g=>g.length>=3);
 }
 export function detectSignalConstellations(signals=[],{now=Date.now(),windowDays=45,minSignals=3,minSources=2,minActiveDays=2}={}){
- const geoTypes=new Set(['place','location','city','country','region','address','geographic_area','landmark','district','state','province']);
  const rows=(signals??[]).map(raw=>({raw,id:canonical(raw),time:timeOf(raw),source:sourceOf(raw),family:sourceFamily(raw),fingerprint:contentFingerprint(raw),domains:domainOf(raw),entities:entityKeys(raw).keys,entityLabels:entityKeys(raw).labels,terms:terms(textOf(raw))}))
   .filter(x=>x.id&&x.time!==null&&x.time<=now+86400000&&x.time>=now-windowDays*86400000&&(x.terms.length>=2||x.entities.length>0));
  const identities=independentIndex(rows);rows.forEach((row,index)=>{row.independenceKey=identities[index];});
