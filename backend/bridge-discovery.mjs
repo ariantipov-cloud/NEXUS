@@ -16,7 +16,7 @@ export function createBridgeDiscovery({apiKey='',model='openai/gpt-oss-20b',fetc
  const activateGroqCooldown=error=>{
   const message=String(error??'');
   if(!/groq_http_429/.test(message))return;
-  const retry=Number(message.match(/retry-after[=: ]+(\\d+)/i)?.[1]??0);
+  const retry=Number(message.match(/retry-after[=: ]+(\d+)/i)?.[1]??0);
   const seconds=Math.max(60,Math.min(86400,Number.isFinite(retry)?retry:0));
   groqCooldownUntil=Math.max(groqCooldownUntil,Date.now()+seconds*1000);
  };
