@@ -298,6 +298,20 @@ export async function ensureSchema(db=pool){
   metadata JSONB NOT NULL DEFAULT '{}'::jsonb
  )`);
  await db.query('CREATE INDEX IF NOT EXISTS nexus_observations_published_idx ON nexus_observations(published_at DESC)');
+ // Provision the paid-AI ledger before any provider call can be reserved.
+ await db.query(`CREATE TABLE IF NOT EXISTS nexus_provider_budget_usage(
+  user_id TEXT NOT NULL,period_type TEXT NOT NULL CHECK(period_type IN('day','month')),period_start DATE NOT NULL,
+  reserved_units BIGINT NOT NULL DEFAULT 0 CHECK(reserved_units>=0),spent_units BIGINT NOT NULL DEFAULT 0 CHECK(spent_units>=0),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),PRIMARY KEY(user_id,period_type,period_start)
+ )`);
+ await db.query(`CREATE TABLE IF NOT EXISTS nexus_provider_budget_reservations(
+  id UUID PRIMARY KEY,user_id TEXT NOT NULL,operation TEXT NOT NULL,estimated_units BIGINT NOT NULL CHECK(estimated_units>0),
+  actual_units BIGINT CHECK(actual_units>=0),state TEXT NOT NULL CHECK(state IN('reserved','settled','released')),
+  day_start DATE NOT NULL,month_start DATE NOT NULL,created_at TIMESTAMPTZ NOT NULL DEFAULT now(),settled_at TIMESTAMPTZ,
+  over_budget BOOLEAN NOT NULL DEFAULT FALSE
+ )`);
+ await db.query('ALTER TABLE nexus_provider_budget_reservations ADD COLUMN IF NOT EXISTS over_budget BOOLEAN NOT NULL DEFAULT FALSE');
+ await db.query('CREATE INDEX IF NOT EXISTS nexus_provider_budget_reservations_user_created_idx ON nexus_provider_budget_reservations(user_id,created_at DESC)');
  await db.query(`CREATE TABLE IF NOT EXISTS nexus_worker_runs(
   id BIGSERIAL PRIMARY KEY,status TEXT NOT NULL,started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   finished_at TIMESTAMPTZ,details JSONB,error TEXT
