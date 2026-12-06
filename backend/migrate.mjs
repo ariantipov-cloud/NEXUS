@@ -6,7 +6,7 @@ import pg from 'pg';
 
 const {Pool}=pg;
 const LOCK_NAME='nexus-schema-migrations';
-const MIGRATION_PATTERN=/^\\d{3}_[a-z0-9_]+\\.sql$/;
+const MIGRATION_PATTERN=/^[0-9]{3}_[a-z0-9_]+[.]sql$/;
 
 export async function loadMigrations(directory=join(dirname(fileURLToPath(import.meta.url)),'migrations')){
  const names=(await readdir(directory)).filter(name=>MIGRATION_PATTERN.test(name)).sort((a,b)=>a.localeCompare(b,'en'));
