@@ -151,7 +151,7 @@ export async function searchProviders({plan,providers,limitPerVariant=8,timeoutM
  for(const batch of batches)for(const row of batch.results){
   const key=row.canonicalUrl||canonicalize(row.url)||`${row.title}|${row.body}`;
   if(!key)continue;
-  const sourceEvidence={provider:batch.provider,matchedQuery:batch.query,url:row.url??null,title:String(row.title??'').slice(0,1000)||null,snippet:String(row.body??'').slice(0,1000)||null,publishedAt:row.publishedAt??null};
+  const sourceEvidence={provider:batch.provider,matchedQuery:batch.query,url:row.url??null,publisherDomain:row.publisherDomain??row.sourceDomain??null,title:String(row.title??'').slice(0,1000)||null,snippet:String(row.body??'').slice(0,1000)||null,publishedAt:row.publishedAt??null};
   const existingIndex=byIdentity.get(key);
   if(existingIndex!==undefined){
    const existing=results[existingIndex];
