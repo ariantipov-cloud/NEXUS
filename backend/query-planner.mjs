@@ -39,22 +39,22 @@ const sameTerm = (a,b) => {
 const hasTerm = (tokens,term)=>tokens.some(t=>sameTerm(t,term));
 function detectLanguage(raw){
  const text=String(raw??'').normalize('NFKC');
- const letters=text.match(/\\p{L}/gu)??[];
+ const letters=text.match(/\p{L}/gu)??[];
  if(!letters.length)return 'und';
  const count=re=>[...text.matchAll(re)].length;
  const scripts=[
   ['ja',/[ぁ-ゟ゠-ヿ]/gu],
   ['ko',/[가-힯㄰-㆏]/gu],
-  ['ar',/[\\u0600-\\u06ff\\u0750-\\u077f]/gu],
-  ['hi',/[\\u0900-\\u097f]/gu],
-  ['th',/[\\u0e00-\\u0e7f]/gu],
-  ['he',/[\\u0590-\\u05ff]/gu],
-  ['el',/[\\u0370-\\u03ff]/gu]
+  ['ar',/[\u0600-\u06ff\u0750-\u077f]/gu],
+  ['hi',/[\u0900-\u097f]/gu],
+  ['th',/[\u0e00-\u0e7f]/gu],
+  ['he',/[\u0590-\u05ff]/gu],
+  ['el',/[\u0370-\u03ff]/gu]
  ];
  let winner='und',winnerCount=0;
  for(const [language,pattern] of scripts){const n=count(pattern);if(n>winnerCount){winner=language;winnerCount=n;}}
  if(winnerCount>=Math.max(2,letters.length*.2))return winner;
- const cyrillic=letters.filter(x=>/[\\u0400-\\u052f]/u.test(x)).length;
+ const cyrillic=letters.filter(x=>/[\u0400-\u052f]/u.test(x)).length;
  const latin=letters.filter(x=>/[a-z]/iu.test(x)).length;
  if(cyrillic>latin){
   const lower=text.toLocaleLowerCase();
