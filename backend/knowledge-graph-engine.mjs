@@ -14,8 +14,8 @@ const publisherFamily=row=>{
  return family?'family:'+family.normalize('NFKC').trim().toLowerCase():'publisher:'+publisherIdentity(row);
 };
 const articleFingerprint=row=>{
- const title=String(row.title??row.content?.title??'').normalize('NFKC').toLocaleLowerCase().replace(/[^\\p{L}\\p{N}]+/gu,' ').trim();
- const body=String(row.body??row.summary??row.description??row.content?.body??'').normalize('NFKC').toLocaleLowerCase().replace(/[^\\p{L}\\p{N}]+/gu,' ').trim();
+ const title=String(row.title??row.content?.title??'').normalize('NFKC').toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+ const body=String(row.body??row.summary??row.description??row.content?.body??'').normalize('NFKC').toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
  if(title.length<18||body.length<120)return null;
  return digest(body.length>=240?body:title+'|'+body);
 };
