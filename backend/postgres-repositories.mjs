@@ -3,7 +3,11 @@ const one = r => r.rows[0] ?? null;
 const parse = v => typeof v === 'string' ? JSON.parse(v) : (v ?? []);
 const profileFrom = r => r && ({userId:r.user_id,language:r.language,timezone:r.timezone,location:r.location,interests:parse(r.interests),exclusions:parse(r.exclusions),preferredSources:parse(r.preferred_sources),privacy:parse(r.privacy),createdAt:r.created_at,updatedAt:r.updated_at});
 const intentionFrom = r => r && ({id:r.id,userId:r.user_id,title:r.title,description:r.description,keywords:parse(r.keywords),category:r.category,location:r.location,status:r.status,priority:r.priority,expiresAt:r.expires_at,createdAt:r.created_at,updatedAt:r.updated_at});
-const opportunityFrom = r => r && ({id:r.id,userId:r.user_id,fingerprint:r.fingerprint,title:r.title,status:r.status,score:Number(r.score),confidence:Number(r.confidence),risk:Number(r.risk),kind:r.kind,subtype:r.subtype,dimensions:parse(r.dimensions),hypothesis:parse(r.hypothesis),evidence:parse(r.evidence),domains:parse(r.domains),nextActions:parse(r.next_actions),firstSeen:r.first_seen,lastSeen:r.last_seen,expiresAt:r.expires_at});
+const opportunityFrom = r => {
+ if(!r)return null;
+ const dimensions=parse(r.dimensions),hypothesis=parse(r.hypothesis),evidence=parse(r.evidence),thesis=hypothesis.commercialThesis??null;
+ return {id:r.id,userId:r.user_id,fingerprint:r.fingerprint,title:r.title,status:r.status,score:Number(r.score),confidence:Number(r.confidence),risk:Number(r.risk),kind:r.kind,subtype:r.subtype,dimensions,hypothesis,evidence,domains:parse(r.domains),nextActions:parse(r.next_actions),rankScore:Number(dimensions.rankScore??r.score),rankTier:dimensions.rankTier??'watch',rankConfidence:Number(dimensions.rankConfidence??0),rankBreakdown:dimensions.rankBreakdown??null,thesis,evidenceAssessment:thesis?.evidenceAssessment??null,explanations:hypothesis.explanations??[],firstSeen:r.first_seen,lastSeen:r.last_seen,expiresAt:r.expires_at};
+};
 export function createPostgresRepositories(db){
  if(!db || typeof db.query!=='function') throw new TypeError('A PostgreSQL query client is required');
  const profiles={
@@ -44,7 +48,7 @@ export function createPostgresRepositories(db){
    return {...saved,evidenceLinkCount:linkedEvidence};
   },
   async getForUser(userId,id){return opportunityFrom(one(await db.query('SELECT * FROM nexus_opportunities WHERE user_id=$1 AND id=$2',[userId,id])));},
-  async listForUser(userId,{limit=20,status=null}={}){const r=await db.query('SELECT * FROM nexus_opportunities WHERE user_id=$1 AND ($2::text IS NULL OR status=$2) ORDER BY score DESC,last_seen DESC LIMIT $3',[userId,status,Math.max(1,Math.min(100,limit))]);return r.rows.map(opportunityFrom);},
+  async listForUser(userId,{limit=20,status=null}={}){const r=await db.query("SELECT * FROM nexus_opportunities WHERE user_id=$1 AND ($2::text IS NULL OR status=$2) ORDER BY COALESCE((dimensions->>'rankScore')::numeric,score) DESC,last_seen DESC LIMIT $3",[userId,status,Math.max(1,Math.min(100,limit))]);return r.rows.map(opportunityFrom);},
   async recordFeedback(userId,opportunityId,event){return one(await db.query(`INSERT INTO nexus_opportunity_feedback(user_id,opportunity_id,feedback_type,features,note)
    SELECT $1,o.id,$3,$4::jsonb,$5 FROM nexus_opportunities o WHERE o.user_id=$1 AND o.id=$2
    RETURNING id,user_id,opportunity_id,feedback_type AS type,features,note,created_at`,[userId,opportunityId,event.type,JSON.stringify(event.features??[]),event.note??'']));},
