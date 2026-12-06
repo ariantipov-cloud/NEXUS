@@ -78,8 +78,8 @@ test('graph provenance collapses publisher families and exact syndicated copies'
  const rows=[
   {id:'family-a',provider:'feed-a',publisherDomain:'daily.example',publisherFamily:'same-network',title:'Daily report about market activity',body:'A sufficiently long detailed report about market activity, customers, production, investment, and the wider regional economy.'},
   {id:'family-b',provider:'feed-b',publisherDomain:'regional.example',publisherFamily:'same-network',title:'Regional report about market activity',body:'A different detailed report with separate information about customers and regional activity, investment, production, and the wider economy.'},
-  {id:'mirror-a',provider:'feed-c',publisherDomain:'mirror-a.example',title:'Identical syndicated article about the market',body:'This is an identical long article about demand, market activity, production, customer adoption, investment, pricing, and the business environment.'},
-  {id:'mirror-b',provider:'feed-d',publisherDomain:'mirror-b.example',title:'Identical syndicated article about the market',body:'This is an identical long article about demand, market activity, production, customer adoption, investment, pricing, and the business environment.'}
+  {id:'mirror-a',provider:'feed-c',publisherDomain:'mirror-a.example',title:'Identical syndicated article about the market',body:'This is an identical long article about demand, market activity, production, customer adoption, investment, pricing, and the business environment. The detailed report repeats the same market facts, customer evidence, deployment examples and commercial figures in full.'},
+  {id:'mirror-b',provider:'feed-d',publisherDomain:'mirror-b.example',title:'A rewritten headline on the same market report',body:'This is an identical long article about demand, market activity, production, customer adoption, investment, pricing, and the business environment. The detailed report repeats the same market facts, customer evidence, deployment examples and commercial figures in full.'}
  ];
  const graph=buildTypedKnowledgeGraph({
   observations:rows,

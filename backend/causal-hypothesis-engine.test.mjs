@@ -24,9 +24,9 @@ test('source-stated relations are counted consistently without claiming causalit
 
 
 test('identical syndicated articles on different domains are not independent causal evidence',()=>{
- const body='A detailed report explains how a new regional battery deployment expands production, attracts investment, and increases customer adoption across multiple industrial markets.';
+ const body='A detailed report explains how a new regional battery deployment expands production, attracts investment, and increases customer adoption across multiple industrial markets. It includes a lengthy identical account of industrial demand, commercial activity, manufacturing output, regional deployment, buyer behavior, market pricing, and the wider investment environment.';
  const a={...first,publisherDomain:'publisher-a.example',title:'A detailed report about a battery deployment',body};
- const b={...second,publisherDomain:'publisher-b.example',title:'A detailed report about a battery deployment',body};
+ const b={...second,publisherDomain:'publisher-b.example',title:'A rewritten headline about battery investment',body};
  const edges=buildCausalHypotheses([a,b]);
  assert.ok(edges.length);
  assert.equal(edges[0].evidence.independentSources,false);

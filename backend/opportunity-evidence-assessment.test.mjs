@@ -57,9 +57,9 @@ test('publisher groups collapse multiple domains into one independent source fam
 });
 
 test('identical syndicated article copies do not count as independent corroboration',()=>{
- const article='A detailed report describes the same commercial launch, customer demand, deployment results, pricing, and market adoption across several regions. The report includes identical analysis and a long matching body of text.';
+ const article='A detailed report describes the same commercial launch, customer demand, deployment results, pricing, and market adoption across several regions. The report includes identical analysis and a long matching body of text. It repeats the same detailed account of customer demand, regional deployment, pricing and commercial adoption without adding new reporting.';
  const rows=[
-  {id:'a',publisherDomain:'publisher-a.example',title:'A detailed report about a commercial launch',body:article,paidPilot:true},
+  {id:'a',publisherDomain:'publisher-a.example',title:'A report on a commercial launch',body:article,paidPilot:true},
   {id:'b',publisherDomain:'publisher-b.example',title:'A detailed report about a commercial launch',body:article,paidPilot:true}
  ];
  const result=assessOpportunityEvidence({signalIds:['a','b']},rows);
