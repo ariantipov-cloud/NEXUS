@@ -201,6 +201,11 @@ export async function loadOpportunityKnowledgeGraph(repository,userId,{entityLim
  const graph=await repository.listGraph(String(userId),{entityLimit,relationshipLimit});
  return{entities:Array.isArray(graph?.entities)?graph.entities:[],relationships:Array.isArray(graph?.relationships)?graph.relationships:[],available:graph?.available!==false};
 }
+export function mergeOpportunitySignalHistory(currentSignals=[],historicalSignals=[]){
+ const current=Array.isArray(currentSignals)?currentSignals:[],historical=Array.isArray(historicalSignals)?historicalSignals:[];
+ const seen=new Set(current.map(row=>String(row?.id??'')).filter(Boolean));
+ return [...current,...historical.filter(row=>row?.id&&!seen.has(String(row.id))&&seen.add(String(row.id)))];
+}
 export async function loadOpportunityKnowledgeSignals(repository,userId,{limit=150}={}){
  if(!repository||typeof repository.listObservations!=='function')return[];
  const observations=await repository.listObservations(String(userId),{limit:Math.max(1,Math.min(200,Number(limit)||150))});
@@ -422,10 +427,8 @@ async function run(){
       try{historicalKnowledgeSignals=await loadOpportunityKnowledgeSignals(knowledgeRepository,String(user.id),{limit:150});}
       catch(error){opportunityErrors.push({userId:String(user.id),stage:'load_historical_knowledge_signals',error:String(error).slice(0,240)});}
      }
-     const currentIds=new Set(opportunitySignals.map(row=>String(row.id)));
-     const historicalOnly=historicalKnowledgeSignals.filter(row=>!currentIds.has(String(row.id)));
-     const engineSignals=[...opportunitySignals,...historicalOnly];
-     opportunityHistoricalSignalsLoaded+=historicalOnly.length;
+     const engineSignals=mergeOpportunitySignalHistory(opportunitySignals,historicalKnowledgeSignals);
+     opportunityHistoricalSignalsLoaded+=engineSignals.length-opportunitySignals.length;
      const result=await createOpportunityEngine({defaultLimit:10,minScore:.2}).discover({signals:engineSignals,profile:user.profile??{},knowledgeGraph:opportunityGraph,...opportunityContext,now:Date.now(),limit:10});
      opportunityRuns++;opportunitySignalsScanned+=engineSignals.length;opportunityCandidates+=result.diagnostics.candidateCount;opportunityItems+=result.items.length;opportunityValidated+=result.diagnostics.validated;opportunityActionable+=result.diagnostics.actionable;
      if(schemaRow.opportunities&&schemaRow.opportunity_evidence){
