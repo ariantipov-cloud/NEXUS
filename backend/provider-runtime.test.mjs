@@ -59,3 +59,5 @@ test('OSM context flows through the real control plane and runtime into personal
  assert.equal(result.results[0]?.provider,'osm');
  assert.match(result.results[0]?.title??'',/Nha Trang Green Park/);
 });
+
+test('an already-aborted search cannot reserve paid providers or persist knowledge',async()=>{let reserves=0,persisted=0;const controller=new AbortController();controller.abort(new Error('client disconnected'));const paid={search:async()=>{throw Error('must not call');}},cp=control({mode:'hybrid',search:[{id:'brave',costClass:'paid',adapter:paid}]}),runtime=createProviderRuntime({controlPlane:cp,budgetStore:{reserve:async()=>{reserves++;return{id:'r'};},settle:async()=>{},release:async()=>{}},searchCostUnits:{brave:10},knowledgeStore:{persistGraph:async()=>{persisted++;return{};}}});await assert.rejects(runtime.discover({query:'cycling club',signal:controller.signal}),/client disconnected/);assert.equal(reserves,0);assert.equal(persisted,0);});
