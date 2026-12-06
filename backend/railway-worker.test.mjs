@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {extractOpportunitySignals} from './opportunity-gap-detector.mjs';
 import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,saveCoreObservation,ensureSchema,extractAndPersistKnowledge,buildProfileInterestRows,resolveProfileLocation,buildOpportunitySignalBatch} from './railway-worker.mjs';
 
 test('overlap requires evidence from the actual interest terms',()=>{
@@ -218,6 +219,21 @@ test('worker uses only explicitly enabled coarse profile location for opportunit
  assert.equal(resolveProfileLocation({location:{city:'Nha Trang',country:'Vietnam'},privacy:{useLocation:false}}),null);
  assert.equal(resolveProfileLocation({location:'Nha Trang, Vietnam',privacy:{useLocation:true}}),'Nha Trang, Vietnam');
  assert.equal(resolveProfileLocation({location:{street:'Private street',latitude:12.2,longitude:109.1},privacy:{useLocation:true}}),null);
+});
+
+test('opportunity signal batch promotes search snippets into analyzable text',()=>{
+ const rows=buildOpportunitySignalBatch([
+  {url:'https://example.test/need',title:'Small hotels',snippet:'Small hotels need an affordable booking API because existing systems are too expensive.'},
+  {url:'https://example.test/tool',title:'New platform',snippet:'A new software platform enables automated booking management for independent hotels.'}
+ ]);
+ assert.equal(rows.length,2);
+ assert.match(rows[0].summary,/need an affordable booking API/);
+ assert.match(rows[0].body,/existing systems are too expensive/);
+ const demand=extractOpportunitySignals(rows[0]);
+ const supply=extractOpportunitySignals(rows[1]);
+ assert.ok(demand.demand.some(x=>x.type==='unmet_need'||x.type==='cost_pressure'));
+ assert.ok(supply.supply.some(x=>x.type==='technology'||x.type==='capability'));
+ assert.ok(demand.domains.includes('tourism')||supply.domains.includes('tourism'));
 });
 
 test('opportunity signal batch canonicalizes URLs, merges duplicates and keeps provenance',()=>{
