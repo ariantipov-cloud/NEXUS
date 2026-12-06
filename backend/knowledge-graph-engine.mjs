@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+import {publisherIdentity} from './evidence-normalization.mjs';
 
 const NODE_KINDS=new Set(['observation','entity','event','need','capability','opportunity']);
 const EDGE_KINDS=new Set(['mentions','describes_event','precedes','co_occurs_with','expresses_need','offers_capability','addresses','supports','contradicts','contextualizes','related_to','caused_by_claim','associated_with','works_for','founded','created','owns','partners_with','competes_with','located_in','part_of','uses','offers','attended','participates_in','funded','acquired','developed','announced']);
@@ -8,6 +9,17 @@ const uniq=a=>[...new Set((Array.isArray(a)?a:[]).map(x=>clean(String(x),128)).f
 const digest=v=>createHash('sha256').update(v).digest('hex');
 const nodeKey=(kind,id)=>kind+':'+id;
 const validTime=v=>{if(v==null||v==='')return null;const d=new Date(v);return Number.isNaN(d.getTime())?null:d.toISOString();};
+const publisherFamily=row=>{
+ const family=[row.publisherFamily,row.publisherGroup,row.publisherOwner,row.parentPublisher,row.sourceFamily,row.sourceNetwork,row.provenance?.publisherFamily,row.provenance?.publisherOwner].find(v=>typeof v==='string'&&v.trim());
+ return family?'family:'+family.normalize('NFKC').trim().toLowerCase():'publisher:'+publisherIdentity(row);
+};
+const articleFingerprint=row=>{
+ const title=String(row.title??row.content?.title??'').normalize('NFKC').toLocaleLowerCase().replace(/[^\\p{L}\\p{N}]+/gu,' ').trim();
+ const body=String(row.body??row.summary??row.description??row.content?.body??'').normalize('NFKC').toLocaleLowerCase().replace(/[^\\p{L}\\p{N}]+/gu,' ').trim();
+ if(title.length<18||body.length<120)return null;
+ return digest(title+'|'+body);
+};
+
 
 /**
  * Builds a typed, provenance-first graph. Edges are associations or attributed
@@ -19,7 +31,10 @@ export function buildTypedKnowledgeGraph(input={}){
  for(const row of observations)addNode('observation',{...row,title:row.title??row.content?.title,temporal:row.temporal??{publishedAt:row.publishedAt??row.published_at}});
  for(const row of entities)addNode('entity',row);
  for(const [kind,key] of [['event','events'],['need','needs'],['capability','capabilities'],['opportunity','opportunities']])for(const row of Array.isArray(input[key])?input[key]:[])addNode(kind,row);
- const observationIds=new Set(observations.map(x=>clean(x.id,256)).filter(Boolean));let acceptedEdgeCount=0,rejectedEdgeCount=0;
+ const observationIds=new Set(observations.map(x=>clean(x.id,256)).filter(Boolean));
+ const observationById=new Map(observations.map(x=>[clean(x.id,256),x]));
+ const provenanceFor=id=>{const row=observationById.get(String(id));if(!row)return null;const fingerprint=articleFingerprint(row),source=publisherFamily(row);return {observationId:String(id),sourceIdentity:source,independenceKey:fingerprint?'article:'+fingerprint:source,sourceDomain:publisherIdentity(row),canonicalUrl:row.canonicalUrl??null,publishedAt:validTime(row.publishedAt??row.published_at)};};
+ let acceptedEdgeCount=0,rejectedEdgeCount=0;
  const addEdge=(raw,defaults={})=>{
   const fromKind=clean(raw.fromKind??defaults.fromKind,40),toKind=clean(raw.toKind??defaults.toKind,40),fromId=clean(raw.fromId??defaults.fromId,256),toId=clean(raw.toId??defaults.toId,256),type=clean(raw.type??defaults.type,80).toLowerCase();
   const evidenceObservationIds=uniq(raw.evidenceObservationIds??defaults.evidenceObservationIds);
@@ -27,8 +42,8 @@ export function buildTypedKnowledgeGraph(input={}){
   if(!evidenceObservationIds.length||evidenceObservationIds.some(id=>!observationIds.has(id))){rejectedEdgeCount++;return false;}
   const confidence=clamp(raw.confidence??defaults.confidence??.5);
   const identity=[fromKind,fromId,type,toKind,toId].join('|'),id='edge_'+digest(identity).slice(0,40),prior=edges.get(id);
-  const sources=uniq(raw.sourceDomains??defaults.sourceDomains);
-  const edge={id,from:{kind:fromKind,id:fromId},to:{kind:toKind,id:toId},type,confidence:Math.max(confidence,prior?.confidence??0),evidenceObservationIds:uniq([...(prior?.evidenceObservationIds??[]),...evidenceObservationIds]),sourceDomains:uniq([...(prior?.sourceDomains??[]),...sources]),temporal:{start:validTime(raw.validFrom??defaults.validFrom)??prior?.temporal?.start??null,end:validTime(raw.validTo??defaults.validTo)??prior?.temporal?.end??null},direction:raw.direction==='undirected'||(!raw.direction&&prior?.direction==='undirected')?'undirected':'directed',claimStatus:['association','attributed_claim','hypothesis'].includes(raw.claimStatus)?raw.claimStatus:(prior?.claimStatus??(type==='caused_by_claim'?'attributed_claim':'association'))};
+  const sources=uniq(raw.sourceDomains??defaults.sourceDomains),evidenceProvenance=evidenceObservationIds.map(provenanceFor).filter(Boolean),sourceIdentities=uniq(evidenceProvenance.map(x=>x.sourceIdentity)),independentEvidenceKeys=uniq(evidenceProvenance.map(x=>x.independenceKey));
+  const edge={id,from:{kind:fromKind,id:fromId},to:{kind:toKind,id:toId},type,confidence:Math.max(confidence,prior?.confidence??0),evidenceObservationIds:uniq([...(prior?.evidenceObservationIds??[]),...evidenceObservationIds]),sourceDomains:uniq([...(prior?.sourceDomains??[]),...sources]),sourceIdentities:uniq([...(prior?.sourceIdentities??[]),...sourceIdentities]),independentEvidenceKeys:uniq([...(prior?.independentEvidenceKeys??[]),...independentEvidenceKeys]),evidenceProvenance:[...(prior?.evidenceProvenance??[]),...evidenceProvenance.filter(x=>!(prior?.evidenceProvenance??[]).some(p=>p.observationId===x.observationId))],temporal:{start:validTime(raw.validFrom??defaults.validFrom)??prior?.temporal?.start??null,end:validTime(raw.validTo??defaults.validTo)??prior?.temporal?.end??null},direction:raw.direction==='undirected'||(!raw.direction&&prior?.direction==='undirected')?'undirected':'directed',claimStatus:['association','attributed_claim','hypothesis'].includes(raw.claimStatus)?raw.claimStatus:(prior?.claimStatus??(type==='caused_by_claim'?'attributed_claim':'association'))};
   edges.set(id,edge);acceptedEdgeCount++;return true;
  };
  for(const row of input.relationships??[])addEdge({fromKind:'entity',toKind:'entity',fromId:row.fromEntityId,toId:row.toEntityId,type:row.type,confidence:row.confidence,direction:row.direction,validFrom:row.validFrom,validTo:row.validTo,claimStatus:row.claimStatus,evidenceObservationIds:row.evidenceObservationIds,sourceDomains:row.sourceDomains});
@@ -49,6 +64,6 @@ export function findEvidencePaths(graph,{from,to,maxDepth=3,limit=30,minConfiden
  const adjacency=new Map();
  for(const edge of graph?.edges??[]){for(const [a,b] of [[nodeKey(edge.from.kind,edge.from.id),nodeKey(edge.to.kind,edge.to.id)],...(edge.direction==='undirected'?[[nodeKey(edge.to.kind,edge.to.id),nodeKey(edge.from.kind,edge.from.id)]]:[])]){const list=adjacency.get(a)??[];list.push({edge,next:b});adjacency.set(a,list);}}
  const queue=[{at:start,pathNodes:[start],pathEdges:[]}],found=[];
- while(queue.length&&found.length<cap){const current=queue.shift();if(current.pathEdges.length>=depth)continue;for(const hop of adjacency.get(current.at)??[]){if(hop.edge.confidence<threshold||current.pathNodes.includes(hop.next))continue;const pathNodes=[...current.pathNodes,hop.next],pathEdges=[...current.pathEdges,hop.edge];if(hop.next===target){const confidence=pathEdges.reduce((n,e)=>n*clamp(e.confidence),1)**(1/pathEdges.length),evidence=[...new Set(pathEdges.flatMap(e=>e.evidenceObservationIds))],sources=[...new Set(pathEdges.flatMap(e=>e.sourceDomains))];found.push({nodes:pathNodes.map(key=>nodes.get(key)),edges:pathEdges,depth:pathEdges.length,confidence:Number(confidence.toFixed(4)),evidenceObservationIds:evidence,independentSourceCount:sources.length,interpretation:'multi_hop_association_not_causation'});if(found.length>=cap)break;}else queue.push({at:hop.next,pathNodes,pathEdges});}}
+ while(queue.length&&found.length<cap){const current=queue.shift();if(current.pathEdges.length>=depth)continue;for(const hop of adjacency.get(current.at)??[]){if(hop.edge.confidence<threshold||current.pathNodes.includes(hop.next))continue;const pathNodes=[...current.pathNodes,hop.next],pathEdges=[...current.pathEdges,hop.edge];if(hop.next===target){const confidence=pathEdges.reduce((n,e)=>n*clamp(e.confidence),1)**(1/pathEdges.length),evidence=[...new Set(pathEdges.flatMap(e=>e.evidenceObservationIds))],sources=[...new Set(pathEdges.flatMap(e=>e.sourceIdentities??e.sourceDomains))],independentEvidence=[...new Set(pathEdges.flatMap(e=>e.independentEvidenceKeys??e.sourceIdentities??e.sourceDomains))];found.push({nodes:pathNodes.map(key=>nodes.get(key)),edges:pathEdges,depth:pathEdges.length,confidence:Number(confidence.toFixed(4)),evidenceObservationIds:evidence,independentSourceCount:independentEvidence.length,sourceIdentityCount:sources.length,interpretation:'multi_hop_association_not_causation'});if(found.length>=cap)break;}else queue.push({at:hop.next,pathNodes,pathEdges});}}
  return found.sort((a,b)=>b.confidence-a.confidence||b.independentSourceCount-a.independentSourceCount||a.depth-b.depth);
 }

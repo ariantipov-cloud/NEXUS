@@ -72,3 +72,24 @@ test('observation evidence links connect separate observations through a shared 
 test('typed graph preserves persisted direction, temporal validity and attributed claim status',()=>{const graph=buildTypedKnowledgeGraph({...graphInput,relationships:[{fromEntityId:'company-1',toEntityId:'product-1',type:'funded',confidence:.8,evidenceObservationIds:['o1'],direction:'undirected',validFrom:'2026-12-01T00:00:00Z',validTo:'2026-12-31T00:00:00Z',sourceDomains:['news.example'],claimStatus:'attributed_claim'}]});const edge=graph.edges.find(x=>x.type==='funded');assert.equal(edge.direction,'undirected');assert.equal(edge.temporal.start,'2026-12-01T00:00:00.000Z');assert.equal(edge.temporal.end,'2026-12-31T00:00:00.000Z');assert.equal(edge.claimStatus,'attributed_claim');});
 
 test('duplicate edge evidence merges without erasing temporal or direction metadata',()=>{const graph=buildTypedKnowledgeGraph({...graphInput,additionalEdges:[{fromKind:'company',fromId:'company-1',toKind:'entity',toId:'product-1',type:'funded'}]});assert.ok(graph.diagnostics.rejectedEdgeCount>0);const merged=buildTypedKnowledgeGraph({...graphInput,relationships:[{fromEntityId:'company-1',toEntityId:'product-1',type:'funded',evidenceObservationIds:['o1'],direction:'undirected',validFrom:'2026-12-01T00:00:00Z',claimStatus:'attributed_claim'},{fromEntityId:'company-1',toEntityId:'product-1',type:'funded',evidenceObservationIds:['o2']}]});const edge=merged.edges.find(x=>x.type==='funded');assert.equal(edge.direction,'undirected');assert.equal(edge.temporal.start,'2026-12-01T00:00:00.000Z');assert.equal(edge.claimStatus,'attributed_claim');assert.deepEqual(new Set(edge.evidenceObservationIds),new Set(['o1','o2']));});
+
+
+test('graph provenance collapses publisher families and exact syndicated copies',()=>{
+ const rows=[
+  {id:'family-a',provider:'feed-a',publisherDomain:'daily.example',publisherFamily:'same-network',title:'Daily report about market activity',body:'A sufficiently long detailed report about market activity, customers, production, investment, and the wider regional economy.'},
+  {id:'family-b',provider:'feed-b',publisherDomain:'regional.example',publisherFamily:'same-network',title:'Regional report about market activity',body:'A different detailed report with separate information about customers and regional activity, investment, production, and the wider economy.'},
+  {id:'mirror-a',provider:'feed-c',publisherDomain:'mirror-a.example',title:'Identical syndicated article about the market',body:'This is an identical long article about demand, market activity, production, customer adoption, investment, pricing, and the business environment.'},
+  {id:'mirror-b',provider:'feed-d',publisherDomain:'mirror-b.example',title:'Identical syndicated article about the market',body:'This is an identical long article about demand, market activity, production, customer adoption, investment, pricing, and the business environment.'}
+ ];
+ const graph=buildTypedKnowledgeGraph({
+  observations:rows,
+  entities:[{id:'e',name:'Shared entity'}],
+  observationEntityLinks:rows.map(x=>({observationId:x.id,entityId:'e'}))
+ });
+ const edge=graph.edges[0];
+ assert.equal(edge.sourceIdentities.length,4);
+ assert.equal(edge.independentEvidenceKeys.length,3);
+ const path=findEvidencePaths(graph,{from:{kind:'observation',id:'family-a'},to:{kind:'observation',id:'mirror-b'},maxDepth:2});
+ assert.equal(path.length,1);
+ assert.equal(path[0].independentSourceCount,3);
+});
