@@ -40,6 +40,10 @@ export function rankOpportunity(opportunity,{signals=[],now=Date.now()}={}){
  const lifecycle=opportunity.lifecycle?.state??'unknown';
  const lifecycleMomentum=['nascent','emerging','accelerating','revived'].includes(lifecycle)?1:['maturing','mature'].includes(lifecycle)?.65:['declining','dormant'].includes(lifecycle)?.2:.5;
  const timingScore=clamp(.8*timing+.2*lifecycleMomentum);
+ const causalEdges=(opportunity.causalHypotheses??opportunity.causalEdges??[]).filter(edge=>!edge.contradicted&&['source_stated_mechanism','plausible_mechanism_hypothesis'].includes(edge.status));
+ const causalConfidence=causalEdges.length?causalEdges.reduce((sum,edge)=>sum+clamp(edge.confidence??edge.confidenceAssessment??0),0)/causalEdges.length:0;
+ const independentCausal=causalEdges.some(edge=>edge.evidence?.independentSources===true);
+ const causalCoherence=clamp(causalConfidence*Math.min(1,causalEdges.length/2)*(independentCausal?1:.65));
  const commercialEvidence=rows.reduce((acc,row)=>{
   if(row.paidPilot||row.signedContract||row.revenue||row.purchaseCount||row.willingnessToPay)acc.paidProof++;
   if(row.pricing||row.price||row.contractValue||row.budget)acc.pricingProof++;
@@ -51,8 +55,8 @@ export function rankOpportunity(opportunity,{signals=[],now=Date.now()}={}){
  const marketScaleScore=marketScale.score===null?.35:marketScale.score;
  const risk=clamp(opportunity.risk??dims.risk??.5),contradiction=clamp(dims.contradiction??assessment.contradictionScore??0),learningAdjustment=clamp((opportunity.learning?.adjustment??0),-.25,.25),statusPenalty=opportunity.status==='invalidated'?.35:opportunity.status==='expired'?.2:0;
  const barrierPenalty=clamp((assessment.barriers?.length??dims.barrierCount??0)/4);
- const components={evidenceQuality,supportingSourceDiversity:supportingSources,demandStrength,feasibility,novelty,timing:timingScore,commercialReadiness,marketScale:marketScaleScore,profileRelevance,contradiction,barrierPenalty,risk,learningAdjustment,statusPenalty};
- const raw=.19*evidenceQuality+.11*supportingSources+.15*demandStrength+.14*feasibility+.10*novelty+.09*timingScore+.10*commercialReadiness+.05*marketScaleScore+.04*(1-contradiction)+.03*(1-barrierPenalty)-.18*risk+learningAdjustment*.08+.04*profileRelevance;
+ const components={evidenceQuality,causalCoherence,causalEdgeCount:causalEdges.length,independentCausalEvidence:independentCausal,supportingSourceDiversity:supportingSources,demandStrength,feasibility,novelty,timing:timingScore,commercialReadiness,marketScale:marketScaleScore,profileRelevance,contradiction,barrierPenalty,risk,learningAdjustment,statusPenalty};
+ const raw=.17*evidenceQuality+.11*supportingSources+.15*demandStrength+.14*feasibility+.08*novelty+.08*timingScore+.10*commercialReadiness+.05*marketScaleScore+.04*(1-contradiction)+.03*(1-barrierPenalty)+.05*causalCoherence-.18*risk+learningAdjustment*.08+.04*profileRelevance;
  const score=clamp(raw-statusPenalty);
  const confidenceCoverage=clamp(.35*evidenceQuality+.25*supportingSources+.2*demandProof+.2*feasibilityProof);
  const tier=statusPenalty>0?'watch':score>=.72&&confidenceCoverage>=.55&&risk<.4?'priority':score>=.5?'investigate':'watch';
