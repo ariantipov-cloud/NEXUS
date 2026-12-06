@@ -2,6 +2,7 @@ import {detectOpportunityGaps,extractOpportunitySignals} from './opportunity-gap
 import {linkObservationEvidence} from './evidence-links.mjs';
 import {discoverCrossDomainBridges} from './cross-domain-discovery.mjs';
 import {detectSignalConstellations} from './signal-constellations.mjs';
+import {buildCausalHypotheses} from './causal-hypothesis-engine.mjs';
 import {discoverCrossDomainIntersections} from './cross-domain-intersections.mjs';
 const unique=v=>[...new Set(v.filter(Boolean))];
 const byId=(signals)=>new Map(signals.map(x=>[String(x.id),x]));
@@ -102,6 +103,20 @@ export function generateOpportunityCandidates({signals=[],knowledgeGraph={}}={})
   if(!compatible||!link.linked)continue;
   const baseIds=[demand.id,supply.id],contradictingSignalIds=relatedContradictions(baseIds,normalized,signalIndex),ids=unique([...baseIds,...contradictingSignalIds]),rows=ids.map(id=>signalIndex.get(id)).filter(Boolean);
   out.push({kind:'supply_demand_match',subtype:'demand_to_capability',signalIds:ids,contradictingSignalIds,domains:unique([...demand.domains,...supply.domains]),evidence:evidenceFor(rows),compatibility:Math.min(.95,.38+link.score*.55),demandTypes:demand.demand.map(x=>x.type),supplyTypes:supply.supply.map(x=>x.type),structured:demand.explicitDemand&&supply.explicitSupply,graphConnections:link.graphConnections??[],evidenceLinks:[{leftId:demand.id,rightId:supply.id,kind:link.kind,sharedTerms:link.sharedTerms,sharedEntities:link.sharedEntities,score:link.score}],entities:unique([...(demand.entities??[]),...(supply.entities??[])]),targetAudience:demand.raw.targetAudience??demand.raw.audience??demand.raw.customerSegments??null,competitiveEvidence:[...(demand.raw.competitors??[]),...(demand.raw.existingSolutions??[]),...(demand.raw.alternatives??[])]});
+ }
+ const causalEdges=buildCausalHypotheses(raw,{limit:200});
+ if(causalEdges.length){
+  const parent=new Map(),find=id=>{if(!parent.has(id))parent.set(id,id);const p=parent.get(id);if(p!==id)parent.set(id,find(p));return parent.get(id);},join=(a,b)=>{a=find(a);b=find(b);if(a!==b)parent.set(b,a);};
+  for(const edge of causalEdges)join(String(edge.fromId),String(edge.toId));
+  const components=new Map();
+  for(const edge of causalEdges){const root=find(String(edge.fromId)),group=components.get(root)??{ids:new Set(),edges:[]};group.ids.add(String(edge.fromId));group.ids.add(String(edge.toId));group.edges.push(edge);components.set(root,group);}
+  for(const group of components.values()){
+   const ids=[...group.ids],rows=ids.map(id=>signalIndex.get(id)).filter(Boolean),publishers=unique(rows.map(row=>String(row.publisherDomain??row.sourceDomain??row.provider??row.source??'unknown').toLowerCase()));
+   const supported=group.edges.some(edge=>['source_stated_mechanism','plausible_mechanism_hypothesis'].includes(edge.status)&&!edge.contradicted);
+   if(ids.length<3||publishers.length<2||!supported)continue;
+   const contradictingSignalIds=relatedContradictions(ids,normalized,signalIndex);
+   out.push({kind:'causal_chain',subtype:'evidence_linked_event_sequence',signalIds:unique([...ids,...contradictingSignalIds]),contradictingSignalIds,domains:unique(rows.flatMap(row=>normalized.find(x=>x.id===String(row.id))?.domains??[])),evidence:evidenceFor(rows),compatibility:Number((group.edges.reduce((sum,edge)=>sum+edge.confidence,0)/group.edges.length).toFixed(4)),causalEdges:group.edges,graphConnections:group.edges.map(edge=>({id:edge.fromId+'>'+edge.toId,type:edge.claimType,confidence:edge.confidence,evidenceObservationIds:[edge.fromId,edge.toId]})),hasDemand:rows.some(row=>normalized.find(x=>x.id===String(row.id))?.demand.length),hasSupply:rows.some(row=>normalized.find(x=>x.id===String(row.id))?.supply.length),entities:unique(rows.flatMap(row=>Array.isArray(row.entities)?row.entities.map(entity=>typeof entity==='string'?entity:entity?.name):[])),targetAudience:null,competitiveEvidence:[],causalityProven:false});
+  }
  }
  const constellations=detectSignalConstellations(raw);
  for(const constellation of constellations){
