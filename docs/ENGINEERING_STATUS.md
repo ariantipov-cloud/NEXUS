@@ -172,3 +172,13 @@ The benchmark is synthetic regression coverage only. It is not evidence of live-
 - Added regression coverage where multiple recent articles from one publisher family must count as one independent source, even when domains differ.
 - Verification status: code and tests committed to the development branch. GitHub workflow runs for the newest commits have not yet been surfaced by the connector, so these latest changes are pending CI verification. Earlier causal-chain integration passed its full CI run; the subsequent ranking calibration regression was corrected but likewise awaits a fresh green run.
 - No production deployment, migration, provider spend, or production cutover.
+
+
+## Unified explainable opportunity evidence graph — 2026-12-06
+- Added `backend/opportunity-evidence-graph.mjs` as a deterministic graph projection over the evidence already collected by the opportunity pipeline.
+- Graph nodes preserve observation, publisher-family and domain provenance; evidence edges preserve supporting, contradicting and neutral polarity; causal hypotheses and recurring weak-signal motifs are represented as explicitly typed, non-proven edges.
+- Every edge carries a basis and evidence observation IDs. The graph includes summary counts and explicit limitations; it does not infer causality from shared domains or motifs.
+- Integrated the graph into standard opportunity discovery and the final enrichment pass so generated mutations also receive an evidence graph.
+- Added unit tests for provenance, polarity, causal/motif links, unknown signal handling, and a pipeline-level assertion that graph output is exposed to clients.
+- Verification: PR #15 backend CI run #937 was observed in progress on the preceding head. The evidence-graph and final integration tests were committed after that run started; no green CI result for the latest head is yet confirmed.
+- Scope remains development-only; no production deploy, schema migration, API cutover or paid-provider activation.
