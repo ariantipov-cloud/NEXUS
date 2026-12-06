@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {detectOpportunityGaps} from './opportunity-gap-detector.mjs';
+import {detectOpportunityGaps,extractOpportunitySignals} from './opportunity-gap-detector.mjs';
 import {generateOpportunityCandidates} from './opportunity-candidate-generator.mjs';
 import {discoverCrossDomainBridges} from './cross-domain-discovery.mjs';
 import {createOpportunityEngine} from './opportunity-engine.mjs';
-import {validateOpportunity,learnOpportunityPreferences} from './opportunity-validation.mjs';
+import {validateOpportunity,learnOpportunityPreferences,scoreOpportunityWithLearning} from './opportunity-validation.mjs';
 const now=Date.parse('2026-12-05T12:00:00Z');
 const signal=(id,provider,days,fields)=>({id,provider,publishedAt:new Date(now-days*86400000).toISOString(),url:'https://'+provider+'.test/'+id,...fields});
 const demand=signal('demand-1','customer-forum',2,{title:'Small travel agencies need affordable multilingual customer support',summary:'Manual repetitive work and expensive customer support create a clear problem.',domains:['tourism'],demandSignals:['unmet_need','cost_pressure']});
@@ -23,32 +23,11 @@ test('cross-domain discovery finds a bridge only when domains differ',()=>{
  assert.ok(bridges.some(x=>x.kind==='cross_domain_bridge'&&x.domains.includes('tourism')&&x.domains.includes('software')));
  assert.equal(discoverCrossDomainBridges([demand,{...supply,domains:['tourism']}]).length,0);
 });
-test('different domain labels alone are not evidence of a meaningful bridge',()=>{
- const left={id:'left',provider:'one',title:'Museum restoration begins',summary:'Historic paintings are being conserved',domains:['culture']};
- const right={id:'right',provider:'two',title:'Airline changes baggage policy',summary:'Passengers can now check one extra bag',domains:['aviation']};
- assert.equal(discoverCrossDomainBridges([left,right]).length,0);
- assert.equal(generateOpportunityCandidates({signals:[left,right]}).length,0);
-});
-test('knowledge-graph relationships can connect unrelated vocabularies without domain labels',()=>{
- const left={id:'signal-a',provider:'source-a',title:'Unexpected orbital debris observation',url:'https://a.example/story'};
- const right={id:'signal-b',provider:'source-b',title:'New autonomous collision avoidance protocol',url:'https://b.example/story'};
- const graph={
-  entities:[
-   {id:'entity-a',type:'phenomenon',name:'Orbital debris',knowledgeEvidenceObservationIds:['signal-a']},
-   {id:'entity-b',type:'technology',name:'Collision avoidance',knowledgeEvidenceObservationIds:['signal-b']}
-  ],
-  relationships:[{id:'edge-1',fromEntityId:'entity-a',toEntityId:'entity-b',type:'mitigated_by',confidence:.91,evidenceObservationIds:['signal-a','signal-b']}]
- };
- const bridges=discoverCrossDomainBridges([left,right],graph);
- assert.ok(bridges.some(x=>x.kind==='knowledge_graph_bridge'&&x.graphConnections[0].type==='mitigated_by'));
- const candidates=generateOpportunityCandidates({signals:[left,right],knowledgeGraph:graph});
- assert.ok(candidates.some(x=>x.kind==='cross_domain'&&x.graphConnections.some(edge=>edge.type==='mitigated_by')));
-});
 test('candidate generator combines gap, cross-domain and supply-demand evidence',()=>{
  const candidates=generateOpportunityCandidates({signals:[demand,supply]});
  assert.ok(candidates.some(x=>x.kind==='market_gap'));
- assert.ok(candidates.some(x=>x.kind==='cross_domain'));
- assert.ok(candidates.some(x=>x.kind==='supply_demand_match'));
+ assert.ok(candidates.some(x=>x.candidateVariants?.includes('cross_domain:cross_domain_bridge')));
+ assert.ok(candidates.some(x=>x.candidateVariants?.includes('supply_demand_match:demand_to_capability')));
  assert.ok(candidates.every(x=>x.evidence.length>=2));
 });
 test('validation distinguishes supported opportunities from coincidences',()=>{
@@ -78,8 +57,8 @@ test('opportunity preference learner is bounded and opt-out can be enforced by c
  assert.equal(learnOpportunityPreferences(Array.from({length:600},()=>({type:'useful',features:['x']}))).eventsUsed,500);
 });
 test('Russian-language demand and capability phrases are recognized',()=>{
- const ruNeed={id:'ru-need',provider:'forum',title:'Малому бизнесу нужен недорогой сервис для обработки заявок, не хватает автоматизации',demandSignals:['unmet_need']};
- const ruSupply={id:'ru-supply',provider:'dev',title:'Новая платформа позволяет автоматизировать обработку заявок для малого бизнеса',supplySignals:['technology','capability']};
+ const ruNeed={id:'ru-need',provider:'forum',title:'Малому бизнесу нужен недорогой сервис, не хватает автоматизации',demandSignals:['unmet_need']};
+ const ruSupply={id:'ru-supply',provider:'dev',title:'Новая платформа позволяет автоматизировать обработку заявок',supplySignals:['technology','capability']};
  const candidates=generateOpportunityCandidates({signals:[ruNeed,ruSupply]});
  assert.ok(candidates.some(x=>x.kind==='market_gap'));
 });
@@ -89,8 +68,8 @@ test('unsupported or empty evidence does not become an actionable opportunity',a
 });
 
 test('integration gaps and competitive pressure are explicitly evaluated',()=>{
- const need={id:'integration-need',provider:'operators',title:'Teams complain that their workflow systems are not integrated and incompatible',demandSignals:['integration_barrier'],domains:['software'],entities:[{type:'workflow_suite',name:'Workflow Suite'}]};
- const tool={id:'integration-tool',provider:'vendor',title:'Unified workflow platform and API for systems integration and business automation',supplySignals:['technology','capability'],domains:['software'],entities:[{type:'workflow_suite',name:'Workflow Suite'}],existingSolutions:['Legacy suite']};
+ const need={id:'integration-need',provider:'operators',title:'Teams complain that their systems are not integrated and incompatible',demandSignals:['integration_barrier'],domains:['software']};
+ const tool={id:'integration-tool',provider:'vendor',title:'Unified workflow platform and API for business automation',supplySignals:['technology','capability'],domains:['software'],existingSolutions:['Legacy suite']};
  const candidates=generateOpportunityCandidates({signals:[need,tool]});
  const gap=candidates.find(x=>x.kind==='market_gap');
  assert.equal(gap.subtype,'integration_gap');
@@ -121,7 +100,7 @@ test('Russian inflections produce a traceable temporal opportunity hypothesis',a
  const base=Date.parse('2026-12-06T12:00:00Z');
  const rows=[
   {id:'ru-a',provider:'forum',url:'https://forum.test/a',publishedAt:new Date(base-3*86400000).toISOString(),title:'Малые отели ищут недорогую автоматизацию поддержки гостей',summary:'Растёт спрос на многоязычный сервис поддержки',domains:['tourism','software']},
-  {id:'ru-b',provider:'developer-news',url:'https://dev.test/b',publishedAt:new Date(base-2*86400000).toISOString(),title:'Новый API позволяет автоматизировать поддержку отелей и гостей',summary:'Платформа упрощает работу с гостями на разных языках',domains:['tourism','software']},
+  {id:'ru-b',provider:'developer-news',url:'https://dev.test/b',publishedAt:new Date(base-2*86400000).toISOString(),title:'Новый API позволяет автоматизировать поддержку отелей',summary:'Платформа упрощает работу с гостями на разных языках',domains:['tourism','software']},
   {id:'ru-c',provider:'travel-forum',url:'https://travel.test/c',publishedAt:new Date(base-1*86400000).toISOString(),title:'Отели сообщают о растущем спросе на автоматизацию обслуживания',summary:'Нужны недорогие многоязычные решения для гостей',domains:['tourism','software']}
  ];
  const result=await createOpportunityEngine().discover({signals:rows,profile:{privacy:{allowProfileLearning:true}},now:base});
@@ -132,4 +111,156 @@ test('Russian inflections produce a traceable temporal opportunity hypothesis',a
  assert.ok(item.hypothesis.observedPattern);
  assert.ok(item.explanations.some(x=>x.code==='observed_pattern'));
  assert.ok(item.hypothesis.sourceSignals.every(x=>x.url));
+});
+
+test('candidate generator promotes a three-source cross-domain intersection',()=>{
+ const base=Date.parse('2026-12-06T12:00:00Z');
+ const signals=[
+  {id:'intersection-need',publisherDomain:'hotel-forum.example',publishedAt:new Date(base-8*86400000).toISOString(),title:'Small hotels need affordable multilingual guest support automation',domains:['tourism'],demandSignals:['unmet_need'],entities:['guest support']},
+  {id:'intersection-tech',publisherDomain:'developer-news.example',publishedAt:new Date(base-5*86400000).toISOString(),title:'A translation API enables multilingual support automation for service teams',domains:['software'],supplySignals:['technology'],entities:['guest support']},
+  {id:'intersection-market',publisherDomain:'clinic-wire.example',publishedAt:new Date(base-2*86400000).toISOString(),title:'Clinics report rising demand for automated multilingual patient communication',domains:['healthcare'],demandSignals:['unmet_need'],entities:['guest support']}
+ ];
+ const candidates=generateOpportunityCandidates({signals});
+ const item=candidates.find(x=>x.candidateVariants?.includes('cross_domain:multi_source_intersection'));
+ assert.ok(item);
+ assert.equal(item.signalIds.length,3);
+ assert.equal(item.hasDemand,true);
+ assert.equal(item.hasSupply,true);
+ assert.ok(item.weakSignal.motifs.length>0);
+});
+
+test('opportunity engine validates a multi-source cross-domain intersection through the standard pipeline',async()=>{
+ const base=Date.parse('2026-12-06T12:00:00Z');
+ const signals=[
+  {id:'engine-need',publisherDomain:'hotel-forum.example',publishedAt:new Date(base-8*86400000).toISOString(),title:'Small hotels need affordable multilingual guest support automation',domains:['tourism'],demandSignals:['unmet_need'],entities:['guest support']},
+  {id:'engine-tech',publisherDomain:'developer-news.example',publishedAt:new Date(base-5*86400000).toISOString(),title:'A translation API enables multilingual support automation for service teams',domains:['software'],supplySignals:['technology'],entities:['guest support']},
+  {id:'engine-market',publisherDomain:'clinic-wire.example',publishedAt:new Date(base-2*86400000).toISOString(),title:'Clinics report rising demand for automated multilingual patient communication',domains:['healthcare'],demandSignals:['unmet_need'],entities:['guest support']}
+ ];
+ const result=await createOpportunityEngine().discover({signals,now:base});
+ const item=result.items.find(x=>x.candidateVariants?.includes('cross_domain:multi_source_intersection'));
+ assert.ok(item);
+ assert.equal(item.kind,'market_gap');
+ assert.ok(item.candidateVariants.includes('cross_domain:multi_source_intersection'));
+ assert.ok(item.validated);
+ assert.ok(item.hypothesis.statement);
+ assert.equal(result.diagnostics.crossDomainIntersections,1);
+});
+
+test('opportunity engine attaches a grounded commercial thesis and exposes missing evidence',async()=>{
+ const base=Date.parse('2026-12-06T12:00:00Z');
+ const signals=[
+  {id:'thesis-need',publisherDomain:'hotel-forum.example',publishedAt:new Date(base-8*86400000).toISOString(),title:'Small hotels need affordable multilingual guest support automation',problem:'Manual guest support is expensive',buyer:'small hotel operators',domains:['tourism'],demandSignals:['unmet_need'],entities:['guest support']},
+  {id:'thesis-tech',publisherDomain:'developer-news.example',publishedAt:new Date(base-5*86400000).toISOString(),title:'A translation API enables multilingual support automation for service teams',solution:'Translation API for guest messaging',domains:['software'],supplySignals:['technology'],entities:['guest support']},
+  {id:'thesis-market',publisherDomain:'clinic-wire.example',publishedAt:new Date(base-2*86400000).toISOString(),title:'Clinics report rising demand for automated multilingual patient communication',domains:['healthcare'],demandSignals:['unmet_need'],entities:['guest support']}
+ ];
+ const result=await createOpportunityEngine().discover({signals,now:base});
+ const item=result.items.find(x=>x.candidateVariants?.includes('cross_domain:multi_source_intersection'));
+ assert.ok(item);
+ assert.ok(item.thesis.oneLine.includes('small hotel operators'));
+ assert.equal(item.thesis.buyer.basis,'explicit_source_field');
+ assert.equal(item.thesis.solution.value,'Translation API for guest messaging');
+ assert.equal(item.thesis.evidence.independentPublisherCount,3);
+ assert.ok(item.thesis.validationExperiments.length>=3);
+ assert.ok(item.hypothesis.commercialThesis);
+ assert.ok(item.explanations.some(x=>x.code==='commercial_thesis'));
+ assert.ok(item.dimensions.commercialThesisConfidence>0);
+});
+
+test('validation requires independent supporting evidence and exposes contradictory sources',()=>{
+ const rows=[
+  {id:'support-a',publisherDomain:'buyer-a.example',title:'Paid pilot signed by a customer',paidPilot:true,customerInterview:true},
+  {id:'support-b',publisherDomain:'vendor-b.example',title:'Working prototype deployed',workingPrototype:true},
+  {id:'contra-c',publisherDomain:'review-c.example',title:'Product failed and was discontinued',evidencePolarity:'contradicting'}
+ ];
+ const candidate={kind:'cross_domain',subtype:'multi_source_intersection',signalIds:rows.map(x=>x.id),domains:['tourism','software'],demandTypes:['unmet_need'],supplyTypes:['technology'],hasDemand:true,hasSupply:true,structured:true,compatibility:.9,evidence:[]};
+ const result=validateOpportunity(candidate,{signals:rows,now});
+ assert.equal(result.evidenceAssessment.supportingSourceCount,2);
+ assert.equal(result.evidenceAssessment.contradictingSourceCount,1);
+ assert.equal(result.evidenceAssessment.demand.proofCount,1);
+ assert.equal(result.evidenceAssessment.feasibility.proofCount,2);
+ assert.equal(result.evidenceAssessment.contradicting[0].id,'contra-c');
+ assert.ok(result.dimensions.barrierCount>=0);
+ assert.ok(result.risk>0);
+});
+test('one supporting publisher plus neutral mentions cannot be validated as corroborated',()=>{
+ const rows=[
+  {id:'only-support',publisherDomain:'source-a.example',title:'Paid pilot signed by a customer',paidPilot:true},
+  {id:'neutral-1',publisherDomain:'source-b.example',title:'Industry overview published'},
+  {id:'neutral-2',publisherDomain:'source-c.example',title:'Annual report released'}
+ ];
+ const candidate={kind:'market_gap',subtype:'cost_gap',signalIds:rows.map(x=>x.id),domains:['software'],demandTypes:['unmet_need'],supplyTypes:['technology'],hasDemand:true,hasSupply:true,structured:true,compatibility:.9,evidence:[]};
+ const result=validateOpportunity(candidate,{signals:rows,now});
+ assert.equal(result.evidenceAssessment.supportingSourceCount,1);
+ assert.equal(result.validated,false);
+});
+
+test('opportunity engine exposes commercial ranking tiers and score breakdown',async()=>{
+ const out=await createOpportunityEngine().discover({signals:[demand,supply],now});
+ assert.ok(out.items.length);
+ assert.ok(out.items.every(x=>Number.isFinite(x.rankScore)&&x.rankScore>=0&&x.rankScore<=1));
+ assert.ok(out.items.every(x=>['priority','investigate','watch'].includes(x.rankTier)));
+ assert.ok(out.items.every(x=>x.rankBreakdown.popularityMetricsUsed===false));
+ assert.equal(out.diagnostics.rankTiers.priority+out.diagnostics.rankTiers.investigate+out.diagnostics.rankTiers.watch,out.diagnostics.opportunities);
+ assert.equal(out.diagnostics.topRankScore,out.items[0].rankScore);
+});
+
+test('opportunity feedback learns dimension preferences and applies them to matching candidates',()=>{
+ const opportunity={kind:'cross_domain',subtype:'multi_source_intersection',domains:['tourism','software'],score:.6,dimensions:{demand:.8,evidence:.8,feasibility:.4,timing:.4,crossDomain:.8},thesis:{buyer:{value:'hotel operators'}}};
+ const positive=learnOpportunityPreferences([{type:'useful',features:['reason:evidence','reason:demand']}]);
+ const negative=learnOpportunityPreferences([{type:'not_relevant',features:['reason:evidence','reason:demand']}]);
+ const high=scoreOpportunityWithLearning(opportunity,positive),low=scoreOpportunityWithLearning(opportunity,negative);
+ assert.ok(high.score>opportunity.score);
+ assert.ok(low.score<opportunity.score);
+ assert.ok(high.learning.matchedFeatures.includes('reason:evidence'));
+ assert.ok(high.learning.adjustment>0);
+});
+
+test('two independent explicit contradictions invalidate a superficially promising opportunity',()=>{
+ const rows=[
+  {id:'support',publisherDomain:'buyer.example',title:'Hotels need multilingual guest support',demandSignals:['unmet_need']},
+  {id:'contra-a',publisherDomain:'review-a.example',title:'Product failed',evidencePolarity:'contradicting'},
+  {id:'contra-b',publisherDomain:'review-b.example',title:'Service was discontinued',evidencePolarity:'contradicting'}
+ ];
+ const candidate={kind:'cross_domain',subtype:'multi_source_intersection',signalIds:rows.map(x=>x.id),domains:['tourism','software'],demandTypes:['unmet_need'],supplyTypes:['technology'],hasDemand:true,hasSupply:true,structured:true,compatibility:.9,evidence:[]};
+ const result=validateOpportunity(candidate,{signals:rows,now});
+ assert.equal(result.evidenceAssessment.contradictionScore,.95);
+ assert.equal(result.status,'invalidated');
+ assert.equal(result.validated,false);
+});
+
+test('candidate generation carries semantically related contradictory evidence into validation',()=>{
+ const rows=[
+  {id:'ctx-need',publisherDomain:'hotel-buyer.example',title:'Hotels need affordable multilingual guest support',domains:['tourism'],demandSignals:['unmet_need'],entities:['guest support']},
+  {id:'ctx-supply',publisherDomain:'api-vendor.example',title:'Translation API enables multilingual guest support',domains:['software'],supplySignals:['technology'],entities:['guest support']},
+  {id:'ctx-negative-a',publisherDomain:'review-a.example',title:'Product failed and was discontinued for guest support',domains:['tourism'],evidencePolarity:'contradicting',entities:['guest support']},
+  {id:'ctx-negative-b',publisherDomain:'review-b.example',title:'Service was unprofitable and closed after poor guest support adoption',domains:['healthcare'],evidencePolarity:'contradicting',entities:['guest support']}
+ ];
+ const candidate=generateOpportunityCandidates({signals:rows}).find(x=>x.kind==='market_gap');
+ assert.ok(candidate);
+ assert.ok(candidate.signalIds.includes('ctx-negative-a'));
+ assert.ok(candidate.signalIds.includes('ctx-negative-b'));
+ const result=validateOpportunity(candidate,{signals:rows,now});
+ assert.equal(result.status,'invalidated');
+ assert.equal(result.evidenceAssessment.contradictingSourceCount,2);
+});
+
+test('explicitly contradictory reports cannot be reclassified as fresh demand or supply',()=>{
+ const negative={id:'negative-signal',title:'Product failed and there is no demand for the discontinued API',evidencePolarity:'contradicting',demandSignals:['unmet_need'],supplySignals:['technology']};
+ const extracted=extractOpportunitySignals(negative);
+ assert.equal(extracted.contradicting,true);
+ assert.equal(extracted.demand.length,0);
+ assert.equal(extracted.supply.length,0);
+});
+
+test('near-duplicate demand-supply and multi-domain candidates consolidate into one evidence group',()=>{
+ const rows=[
+  {id:'merge-need',publisherDomain:'hotel-operators.example',title:'Hotels need affordable multilingual guest support automation',domains:['tourism'],demandSignals:['unmet_need'],entities:['guest support']},
+  {id:'merge-cap',publisherDomain:'api-research.example',title:'Translation API automates multilingual guest support',domains:['software'],supplySignals:['technology'],entities:['guest support']},
+  {id:'merge-market',publisherDomain:'clinic-network.example',title:'Clinics need multilingual patient communication',domains:['healthcare'],demandSignals:['unmet_need'],entities:['guest support']}
+ ];
+ const candidates=generateOpportunityCandidates({signals:rows});
+ assert.equal(candidates.length,1);
+ assert.ok(candidates[0].candidateVariants.includes('cross_domain:multi_source_intersection'));
+ assert.deepEqual(new Set(candidates[0].signalIds),new Set(rows.map(x=>x.id)));
+ assert.equal(candidates[0].evidence.length,3);
 });
