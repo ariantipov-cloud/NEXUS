@@ -44,10 +44,10 @@ function extractLocations(raw){
  const known=LOCATION_ALIASES.filter(x=>x.re.test(source)).map(x=>x.key);
  const found=[...known];
  const addPhrase=value=>{
-  const parts=String(value??'').split(/\\s+(?:and|or|и|или)\\s+|[,;]\\s*/iu);
+  const parts=String(value??'').split(/\s+(?:and|or|и|или)\s+|[,;]\s*/iu);
   for(const part of parts){
    if(LOCATION_ALIASES.some(alias=>alias.re.test(part)))continue;
-   const words=part.trim().split(/\\s+/u),location=[];
+   const words=part.trim().split(/\s+/u),location=[];
    for(const word of words){const token=word.toLocaleLowerCase().replace(/[.!?]+$/u,'');if(GENERIC_LOCATION_STOP.has(token))break;location.push(word.replace(/[.!?]+$/u,''));}
    if(location.length&&location.length<=3){
     const value=location.join(' ').trim();
@@ -56,11 +56,11 @@ function extractLocations(raw){
   }
  };
  // Explicit comparisons are important: a query can intentionally span several countries.
- const between=source.match(/\\bbetween\\s+([\\p{L}][\\p{L}'-]*(?:\\s+[\\p{L}][\\p{L}'-]*){0,2})\\s+and\\s+([\\p{L}][\\p{L}'-]*(?:\\s+[\\p{L}][\\p{L}'-]*){0,2})/iu);
+ const between=source.match(/\bbetween\s+([\p{L}][\p{L}'-]*(?:\s+[\p{L}][\p{L}'-]*){0,2})\s+and\s+([\p{L}][\p{L}'-]*(?:\s+[\p{L}][\p{L}'-]*){0,2})/iu);
  if(between){addPhrase(between[1]);addPhrase(between[2]);}
  const patterns=[
-  /(?:\\b(?:in|near|around|at|across)\\s+)([\\p{L}][\\p{L}'-]*(?:\\s+[\\p{L}][\\p{L}'-]*){0,3})/giu,
-  /(?:^|\\s)(?:в|во|около|возле|рядом\\s+с|недалеко\\s+от)\\s+([\\p{L}][\\p{L}'-]*(?:\\s+[\\p{L}][\\p{L}'-]*){0,3})/giu
+  /(?:\b(?:in|near|around|at|across)\s+)([\p{L}][\p{L}'-]*(?:\s+[\p{L}][\p{L}'-]*){0,3})/giu,
+  /(?:^|\s)(?:в|во|около|возле|рядом\s+с|недалеко\s+от)\s+([\p{L}][\p{L}'-]*(?:\s+[\p{L}][\p{L}'-]*){0,3})/giu
  ];
  for(const pattern of patterns){for(const match of source.matchAll(pattern))addPhrase(match[1]);}
  return unique(found).slice(0,5);
