@@ -57,5 +57,5 @@ export function buildCausalHypotheses(signals=[],{maxGapDays=60,minScore=.18,lim
 }
 export function summarizeCausalNetwork(edges=[]){
  const nodes=new Map();for(const edge of edges){nodes.set(edge.fromId,(nodes.get(edge.fromId)??0)+1);nodes.set(edge.toId,(nodes.get(edge.toId)??0)+1);}
- return {edgeCount:edges.length,nodeCount:nodes.size,hubSignalIds:[...nodes].sort((a,b)=>b[1]-a[1]).slice(0,8).map(([id,degree])=>({id,degree})),explicitAssociationCount:edges.filter(x=>x.claimType==='source_stated_relation').length,causalityProven:false};
+ return {edgeCount:edges.length,nodeCount:nodes.size,hubSignalIds:[...nodes].sort((a,b)=>b[1]-a[1]).slice(0,8).map(([id,degree])=>({id,degree})),explicitAssociationCount:edges.filter(x=>x.claimType==='source_stated_relation').length,mechanismHypothesisCount:edges.filter(x=>['source_stated_mechanism','plausible_mechanism_hypothesis'].includes(x.status)).length,weakAssociationCount:edges.filter(x=>x.status==='weak_association').length,contradictedEdgeCount:edges.filter(x=>x.contradicted).length,averageConfidence:edges.length?Number((edges.reduce((sum,x)=>sum+x.confidence,0)/edges.length).toFixed(4)):0,falsificationCoverage:edges.length?Number((edges.filter(x=>Array.isArray(x.falsification)&&x.falsification.length>=3).length/edges.length).toFixed(4)):0,causalityProven:false};
 }
