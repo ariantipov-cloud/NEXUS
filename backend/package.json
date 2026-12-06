@@ -19,7 +19,9 @@
     "evaluate:search": "node evaluate-search.mjs",
     "test:opportunity": "node --test opportunity-engine.test.mjs opportunity-intelligence.test.mjs signal-constellations.test.mjs signal-constellations.integration.test.mjs discovery-service.test.mjs",
     "export:opportunities:dataset": "node opportunity-dataset-exporter.mjs",
-    "evaluate:opportunities:dataset": "node opportunity-dataset-evaluator.mjs"
+    "evaluate:opportunities:dataset": "node opportunity-dataset-evaluator.mjs",
+    "migrate:check": "node migrate.mjs",
+    "migrate:apply": "NEXUS_APPLY_MIGRATIONS=true node migrate.mjs --apply"
   },
   "engines": {
     "node": ">=20"
