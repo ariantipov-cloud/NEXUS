@@ -82,6 +82,7 @@ export function formulateOpportunityThesis(candidate,signals=[],{now=Date.now(),
   {id:'solution_pilot',question:'Can the proposed capability solve the problem in a real workflow?',method:'Run a narrow pilot with 2–3 target organizations using a measurable before/after baseline.',successMetric:'Pilot users complete the target workflow with measurable improvement and repeat usage.',evidenceNeeded:['pilot completion','before/after metric','repeat usage']},
   {id:'willingness_to_pay',question:'Will a budget owner pay for the improvement?',method:'Offer a priced pilot or letter of intent to qualified buyers.',successMetric:'At least 2 qualified buyers accept a paid pilot or provide a credible procurement commitment.',evidenceNeeded:['named budget owner','price response','paid pilot or LOI']}
  ];
+ const missing=[];
  if(!hasBuyer)missing.push('specific buyer and budget owner');
  if(!hasNeed)missing.push('verified customer problem');
  if(!hasOffer)missing.push('deliverable capability or solution');
