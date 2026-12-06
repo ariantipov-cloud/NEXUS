@@ -66,3 +66,18 @@ test('identical syndicated article copies do not count as independent corroborat
  assert.equal(result.independentSourceCount,1);
  assert.equal(result.supportingSourceCount,1);
 });
+
+
+test('cross-domain mirrors from one publisher family cannot validate an opportunity',()=>{
+ const rows=[
+  {id:'a',publisherDomain:'daily.example',publisherFamily:'same-media-group',title:'Customers are paying for this solution',paidPilot:true,demandSignals:['unmet_need'],domains:['tourism']},
+  {id:'b',publisherDomain:'regional.example',publisherFamily:'same-media-group',title:'A prototype is available for deployment',workingPrototype:true,supplySignals:['technology'],domains:['software']}
+ ];
+ const candidate={kind:'market_gap',subtype:'multi_source_intersection',signalIds:['a','b'],domains:['tourism','software'],demandTypes:['unmet_need'],supplyTypes:['technology'],hasDemand:true,hasSupply:true,structured:true,compatibility:.95,evidence:[]};
+ const result=validateOpportunity(candidate,{signals:rows,now});
+ assert.equal(result.evidenceAssessment.sourceDomainCount,2);
+ assert.equal(result.evidenceAssessment.supportingSourceCount,1);
+ assert.equal(result.dimensions.independentSourceCount,1);
+ assert.notEqual(result.status,'actionable');
+ assert.equal(result.validated,false);
+});
