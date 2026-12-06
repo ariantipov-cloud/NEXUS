@@ -26,7 +26,7 @@ export function createBridgeDiscovery({apiKey='',baseUrl='https://api.groq.com/o
   try{
    if(stats.providerCalls>=Math.max(0,Number(maxCallsPerRun)||0))throw new Error('provider_call_cap_reached');
   stats.providerCalls++;
-  const response=await fetchImpl(baseUrl.replace(/\/+$/,'')+'/chat/completions',{/chat/completions',{
+  const response=await fetchImpl(baseUrl.replace(/\/+$/,'')+'/chat/completions',{
     method:'POST',
     headers:{authorization:'Bearer '+apiKey,'content-type':'application/json'},
     body:JSON.stringify({model,temperature:0.1,max_tokens:160,response_format:{type:'json_object'},messages}),
