@@ -145,3 +145,21 @@ test('lexical fallback rejects interests mentioned in separate source statements
  ]}]);
  assert.equal(rows.length,0);
 });
+
+
+test('batch bridge judge skips a second Groq request after planner receives HTTP 429',async()=>{
+ let calls=0;
+ const planner=createBridgeDiscovery({apiKey:'test',fetchImpl:async()=>{
+  calls++;
+  return new Response('daily token limit',{status:429,headers:{'retry-after':'300'}});
+ }});
+ const plans=await planner.generatePlans([{id:'0',interestA:'photography',interestB:'cycling'}]);
+ assert.equal(plans[0].mode,'lexical_fallback');
+ const accepted=await planner.judgeBatch([{id:'0',interestA:'photography',interestB:'cycling',bridge:'Photography at cycling events',candidates:[
+  {title:'Photography at cycling races',snippet:'Local event coverage',url:'https://example.test/race'}
+ ]}]);
+ assert.equal(calls,1);
+ assert.equal(accepted.length,1);
+ assert.equal(accepted[0].bridgeMode,'lexical_fallback');
+ assert.ok(planner.getStats().judgeFallbackReasons.includes('groq_cooldown_active'));
+});
