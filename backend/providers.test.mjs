@@ -134,3 +134,5 @@ test('Brave adapter does not force an arbitrary language when query language is 
  await p.search('世界の再生可能エネルギー',{language:'und'});
  assert.equal(Object.hasOwn(body,'search_lang'),false);
 });
+
+test('provider orchestration forwards abort signals to in-flight providers',async()=>{const plan=buildQueryPlan('cycling club');const controller=new AbortController();let receivedSignal;const pending=new Promise((resolve,reject)=>{receivedSignal=controller.signal;receivedSignal.addEventListener('abort',()=>reject(new Error('aborted')),{once:true});});const work=searchProviders({plan,providers:[{name:'abort-aware',search:async(q,options)=>{receivedSignal=options.signal;return pending;}}],signal:controller.signal});controller.abort();const result=await work;assert.equal(receivedSignal.aborted,true);assert.ok(result.providerRuns.every(row=>row.error));});
