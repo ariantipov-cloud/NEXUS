@@ -19,6 +19,18 @@ const articleFingerprint=row=>{
  if(title.length<18||body.length<120)return null;
  return digest(title+'|'+body);
 };
+const buildIndependentEvidenceIndex=observations=>{
+ const parent=new Map(),find=x=>{if(!parent.has(x))parent.set(x,x);const p=parent.get(x);if(p!==x)parent.set(x,find(p));return parent.get(x);};
+ const join=(a,b)=>{a=find(a);b=find(b);if(a!==b)parent.set(b,a);};
+ const keysById=new Map();
+ for(const row of observations){
+  const id=clean(row.id,256);if(!id)continue;
+  const keys=[publisherFamily(row)];const fingerprint=articleFingerprint(row);if(fingerprint)keys.push('article:'+fingerprint);
+  keysById.set(id,keys);for(const key of keys)find(key);
+  for(let i=1;i<keys.length;i++)join(keys[0],keys[i]);
+ }
+ return new Map([...keysById].map(([id,keys])=>[id,find(keys[0])]));
+};
 
 
 /**
@@ -33,7 +45,8 @@ export function buildTypedKnowledgeGraph(input={}){
  for(const [kind,key] of [['event','events'],['need','needs'],['capability','capabilities'],['opportunity','opportunities']])for(const row of Array.isArray(input[key])?input[key]:[])addNode(kind,row);
  const observationIds=new Set(observations.map(x=>clean(x.id,256)).filter(Boolean));
  const observationById=new Map(observations.map(x=>[clean(x.id,256),x]));
- const provenanceFor=id=>{const row=observationById.get(String(id));if(!row)return null;const fingerprint=articleFingerprint(row),source=publisherFamily(row);return {observationId:String(id),sourceIdentity:source,independenceKey:fingerprint?'article:'+fingerprint:source,sourceDomain:publisherIdentity(row),canonicalUrl:row.canonicalUrl??null,publishedAt:validTime(row.publishedAt??row.published_at)};};
+ const independentEvidenceIndex=buildIndependentEvidenceIndex(observations);
+ const provenanceFor=id=>{const row=observationById.get(String(id));if(!row)return null;const source=publisherFamily(row);return {observationId:String(id),sourceIdentity:source,independenceKey:independentEvidenceIndex.get(String(id))??source,sourceDomain:publisherIdentity(row),canonicalUrl:row.canonicalUrl??null,publishedAt:validTime(row.publishedAt??row.published_at)};};
  let acceptedEdgeCount=0,rejectedEdgeCount=0;
  const addEdge=(raw,defaults={})=>{
   const fromKind=clean(raw.fromKind??defaults.fromKind,40),toKind=clean(raw.toKind??defaults.toKind,40),fromId=clean(raw.fromId??defaults.fromId,256),toId=clean(raw.toId??defaults.toId,256),type=clean(raw.type??defaults.type,80).toLowerCase();
