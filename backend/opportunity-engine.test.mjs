@@ -7,8 +7,8 @@ import {createOpportunityEngine} from './opportunity-engine.mjs';
 import {validateOpportunity,learnOpportunityPreferences,scoreOpportunityWithLearning} from './opportunity-validation.mjs';
 const now=Date.parse('2026-12-05T12:00:00Z');
 const signal=(id,provider,days,fields)=>({id,provider,publishedAt:new Date(now-days*86400000).toISOString(),url:'https://'+provider+'.test/'+id,...fields});
-const demand=signal('demand-1','customer-forum',2,{title:'Small travel agencies need affordable multilingual customer support',summary:'Manual repetitive work and expensive customer support create a clear problem.',domains:['tourism'],demandSignals:['unmet_need','cost_pressure']});
-const supply=signal('supply-1','developer-news',1,{title:'New AI translation API for customer service automation',summary:'A low-cost API enables multilingual automated customer support.',domains:['software'],supplySignals:['technology','capability']});
+const demand=signal('demand-1','customer-forum',2,{title:'Small travel agencies need affordable multilingual customer support',summary:'Manual repetitive work and expensive customer support create a clear problem.',domains:['tourism'],demandSignals:['unmet_need','cost_pressure'],customerInterview:{participants:8,repeatedProblem:true}});
+const supply=signal('supply-1','developer-news',1,{title:'New AI translation API for customer service automation',summary:'A low-cost API enables multilingual automated customer support.',domains:['software'],supplySignals:['technology','capability'],workingPrototype:{name:'Multilingual support API',status:'deployed'}});
 
 test('gap detector finds an explicit demand-supply gap with evidence provenance',()=>{
  const gaps=detectOpportunityGaps([demand,supply]);
@@ -263,4 +263,30 @@ test('near-duplicate demand-supply and multi-domain candidates consolidate into 
  assert.ok(candidates[0].candidateVariants.includes('cross_domain:multi_source_intersection'));
  assert.deepEqual(new Set(candidates[0].signalIds),new Set(rows.map(x=>x.id)));
  assert.equal(candidates[0].evidence.length,3);
+});
+
+test('keyword-only demand and supply signals never become validated or actionable',()=>{
+ const weakDemand={...demand,customerInterview:undefined};
+ const weakSupply={...supply,workingPrototype:undefined};
+ const candidate={kind:'market_gap',subtype:'cost_gap',signalIds:[weakDemand.id,weakSupply.id],domains:['tourism','software'],demandTypes:['unmet_need','cost_pressure'],supplyTypes:['technology','capability'],compatibility:.95,structured:true};
+ const result=validateOpportunity(candidate,{signals:[weakDemand,weakSupply],now});
+ assert.equal(result.dimensions.directDemandSourceCount,0);
+ assert.equal(result.dimensions.directFeasibilitySourceCount,0);
+ assert.equal(result.validated,false);
+ assert.equal(result.actionable,false);
+});
+test('zero waitlist and purchase counts are not treated as positive demand evidence',()=>{
+ const zeroDemand={...demand,customerInterview:undefined,waitlistCount:0,purchaseCount:0,paidPilot:false,signedContract:false};
+ const candidate={kind:'market_gap',subtype:'cost_gap',signalIds:[zeroDemand.id,supply.id],domains:['tourism','software'],demandTypes:['unmet_need'],supplyTypes:['technology'],compatibility:.8,structured:true};
+ const result=validateOpportunity(candidate,{signals:[zeroDemand,supply],now});
+ assert.equal(result.dimensions.directDemandSourceCount,0);
+ assert.equal(result.validated,false);
+});
+test('actionability requires a commercial commitment rather than an inferred pricing model',()=>{
+ const unpricedSupply={...supply,pricing:undefined,willingnessToPay:undefined,revenue:undefined,paidPilot:undefined,signedContract:undefined,purchaseCount:undefined};
+ const candidate={kind:'market_gap',subtype:'cost_gap',signalIds:[demand.id,unpricedSupply.id],domains:['tourism','software'],demandTypes:['unmet_need'],supplyTypes:['technology'],compatibility:.9,structured:true};
+ const result=validateOpportunity(candidate,{signals:[demand,unpricedSupply],now});
+ assert.equal(result.validated,true);
+ assert.equal(result.actionable,false);
+ assert.equal(result.dimensions.commercialProofSourceCount,0);
 });
