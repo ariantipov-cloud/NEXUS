@@ -131,6 +131,7 @@ export function evaluateCandidateConstraints(plan,candidate={},now=Date.now()){
   const raw=candidate.publishedAt??candidate.published_at??candidate.timestamp;
   const ts=typeof raw==='number'?(raw<1e12?raw*1000:raw):Date.parse(raw??'');
   if(Number.isFinite(ts)){date=ts<=now&&now-ts<=windowDays*86400000?'pass':'reject';if(date==='reject')reasons.push('date_window_mismatch');}
+  else{date='unknown';reasons.push('date_window_unknown');}
  }
  if(intent.category&&intent.category!=='general'){
   const got=String(candidate.category??'').toLowerCase();
@@ -143,6 +144,6 @@ export function rankCandidates(plan,candidates=[],{limit=30}={}){
  const seen=new Set();
  return candidates.map(candidate=>({...candidate,constraints:evaluateCandidateConstraints(plan,candidate),match:scoreCandidate(plan,candidate)}))
   .filter(x=>x.constraints.accepted&&x.match.accepted).sort((a,b)=>b.match.score-a.match.score)
-  .filter(x=>{const key=String(x.canonicalUrl??x.url??`${x.title}|${x.body}`).split('#')[0].replace(/[?&](utm_[^=]+|ref|fbclid)=[^&]*/gi,'').toLowerCase();if(seen.has(key))return false;seen.add(key);return true;})
+  .filter(x=>{let key=String(x.canonicalUrl??x.url??`${x.title}|${x.body}`);try{const u=new URL(key);if(!['http:','https:'].includes(u.protocol))return false;u.hash='';u.hostname=u.hostname.toLowerCase().replace(/^www\\./,'');if((u.protocol==='https:'&&u.port==='443')||(u.protocol==='http:'&&u.port==='80'))u.port='';for(const k of [...u.searchParams.keys()])if(/^(utm_.+|fbclid|gclid|mc_cid|mc_eid|ref|ref_src)$/i.test(k))u.searchParams.delete(k);u.searchParams.sort();if(u.pathname.length>1)u.pathname=u.pathname.replace(/\\/+$/,'');key=u.toString();}catch{}key=key.toLowerCase();if(seen.has(key))return false;seen.add(key);return true;})
   .slice(0,limit);
 }
