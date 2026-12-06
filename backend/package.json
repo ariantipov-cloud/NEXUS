@@ -11,7 +11,7 @@
     "benchmark": "node core-benchmark.mjs",
     "start:worker": "node railway-worker.mjs",
     "check:worker": "node --check railway-worker.mjs",
-    "check:android": "gradle -p . :android:app:assembleDebug",
+    "check:android": "gradle -p . :android:app:testDebugUnitTest :android:app:assembleDebug",
     "start:api": "node server.mjs",
     "integration:smoke": "node integration-smoke.mjs",
     "benchmark:temporal": "node temporal-benchmark.mjs",
