@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createBridgeDiscovery,lexicalFallback} from './bridge-discovery.mjs';
+import {createBridgeDiscovery,lexicalFallback,hasSemanticConflict} from './bridge-discovery.mjs';
 
 test('lexical fallback requires evidence from both interests',()=>{
  const rows=[{title:'Photography workshop',snippet:'Learn photography'},{title:'Cycling club',snippet:'Weekly rides'},{title:'Photography at cycling races',snippet:'Shoot local bike events'}];
@@ -236,4 +236,22 @@ test('paid provider call is skipped when durable budget reservation is denied',a
  assert.equal(plans[0].mode,'lexical_fallback');
  assert.equal(calls,0);
  assert.equal(planner.getStats().budgetRejected,1);
+});
+
+test('semantic contradiction guard distinguishes sunrise from sunset',()=>{
+ assert.equal(hasSemanticConflict('Рассветы','Красивый закат с вершины горы'),true);
+ assert.equal(hasSemanticConflict('sunrise','Sunset viewpoint above the coast'),true);
+ assert.equal(hasSemanticConflict('рассвет','Рассвет и закат над морем'),false);
+ assert.equal(hasSemanticConflict('велосипеды','Велосипедный маршрут по северному склону'),false);
+});
+test('batch AI judge cannot override an explicit semantic contradiction',async()=>{
+ const planner=createBridgeDiscovery({apiKey:'test',fetchImpl:async()=>new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({results:[
+  {id:'0',relevant:true,score:0.99,reason:'The page describes a beautiful sunrise excursion.'}
+ ]})}}]}),{status:200})});
+ const rows=await planner.judgeBatch([{id:'sunrise',interestA:'Рассветы',interestB:'Горы Нячанг',bridge:'Sunrise mountain viewpoint',candidates:[
+  {title:'Красивый закат с вершины горы Ку Лао',snippet:'Панорамный вид на побережье',url:'https://example.test/sunset'}
+ ]}]);
+ assert.equal(rows.length,0);
+ assert.equal(planner.getStats().judgeProviderSuccess,1);
+ assert.equal(planner.getStats().judgeCandidatesAccepted,0);
 });
