@@ -53,3 +53,22 @@ test('causal contradiction is surfaced and reduces confidence',()=>{
  assert.equal(edge.contradicted,true);
  assert.ok(edge.confidenceAssessment<0.5);
 });
+
+test('causal hypotheses connect cross-language observations through verified entity identity',()=>{
+ const japanese={id:'jp',publisherDomain:'jp.example',publishedAt:'2026-12-01T00:00:00Z',title:'蓄電池の新技術',entities:[{type:'technology',name:'蓄電池',aliases:['battery storage'],externalIds:{wikidata:'Q555'}}]};
+ const english={id:'en',publisherDomain:'en.example',publishedAt:'2026-12-04T00:00:00Z',title:'Battery storage deployment expands',entities:[{type:'technology',name:'Battery storage',aliases:['蓄電池'],externalIds:{wikidata:'Q555'}}]};
+ const edges=buildCausalHypotheses([japanese,english]);
+ assert.ok(edges.length>0);
+ assert.ok(edges[0].evidence.sharedEntity);
+ assert.ok(edges[0].sharedEntities.some(key=>key==='external:technology:wikidata:q555'));
+});
+test('shared geography cannot create a causal edge between unrelated events',()=>{
+ const a={id:'geo-a',publisherDomain:'a.example',publishedAt:'2026-12-01T00:00:00Z',title:'Unrelated coastal infrastructure project',entities:[{type:'place',name:'Nha Trang',externalIds:{wikidata:'Q123'}}]};
+ const b={id:'geo-b',publisherDomain:'b.example',publishedAt:'2026-12-02T00:00:00Z',title:'Different marine biology research',entities:[{type:'place',name:'Nha Trang',externalIds:{wikidata:'Q123'}}]};
+ assert.equal(buildCausalHypotheses([a,b]).length,0);
+});
+test('causal entity matching is type-scoped even when external identifiers collide',()=>{
+ const a={id:'type-a',publisherDomain:'a.example',publishedAt:'2026-12-01T00:00:00Z',title:'Mercury research update',entities:[{type:'planet',name:'Mercury',externalIds:{id:'same'}}]};
+ const b={id:'type-b',publisherDomain:'b.example',publishedAt:'2026-12-02T00:00:00Z',title:'Mercury software release',entities:[{type:'product',name:'Mercury',externalIds:{id:'same'}}]};
+ assert.equal(buildCausalHypotheses([a,b]).length,0);
+});
