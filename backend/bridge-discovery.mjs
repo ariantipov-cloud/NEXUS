@@ -145,17 +145,17 @@ export function createBridgeDiscovery({apiKey='',baseUrl='https://api.groq.com/o
     stats.queryFallback++;stats.queryFallbackReasons.push('empty_query_plan');return fallback;
    }catch(error){stats.queryFallback++;stats.queryFallbackReasons.push(String(error).slice(0,180));return fallback;}
   },
-  async judge({interestA,interestB,candidates=[]}){
+  async judge({interestA,interestB,candidates=[],userId='nexus-worker'}){
    const compact=candidates.slice(0,20).map((c,i)=>({id:String(i),title:clean(c.title).slice(0,240),snippet:clean(c.snippet??c.body).slice(0,700),url:c.url}));
    if(!apiKey){stats.judgeFallback++;stats.judgeFallbackReasons.push('missing_api_key');return lexicalFallback(interestA,interestB,candidates);}
    if(!compact.length){stats.judgeNoCandidates++;return [];}
    try{
-    const data=await ask([
+    const {data}=await ask([
      {role:'system',content:'You are a strict evidence-based relevance judge for NEXUS. A candidate is relevant only when its title/snippet provides direct evidence connecting BOTH user interests. A merely imaginable connection, a single-interest match, incidental word overlap, generic directory, address result, unrelated listing, SEO bait or vague page is irrelevant. Never infer details absent from the source. Return JSON only: {results:[{id:string,relevant:boolean,score:number,reason:string}]}. Use score 0..1 and a short source-grounded reason.'},
      {role:'user',content:JSON.stringify({interestA,interestB,candidates:compact})}
-    ]);
+    ],{userId,operation:'bridge_judge_single'});
     const allowed=new Set(compact.map(c=>c.id)),rows=Array.isArray(data.results)?data.results:[];
-    stats.judgeGroqSuccess++;
+    stats.judgeProviderSuccess++;if(provider==='groq')stats.judgeGroqSuccess++;
     return rows.filter(x=>allowed.has(String(x.id))&&x.relevant===true&&clamp(x.score)>=0.72&&clean(x.reason).length>=10)
      .map(x=>({...candidates[Number(x.id)],bridgeScore:clamp(x.score),bridgeMode:provider,bridgeReason:clean(x.reason).slice(0,400)}));
    }catch(error){stats.judgeFallback++;stats.judgeFallbackReasons.push(String(error).slice(0,180));return lexicalFallback(interestA,interestB,candidates);}
