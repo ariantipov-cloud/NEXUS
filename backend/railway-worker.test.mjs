@@ -133,12 +133,17 @@ test('worker bootstraps the shared observation store idempotently before ingesti
  const statements=[];
  const db={query:async(sql)=>{statements.push(sql);return{rows:[]};}};
  await ensureSchema(db);
- assert.equal(statements.length,3);
+ assert.equal(statements.length,8);
  assert.match(statements[0],/CREATE TABLE IF NOT EXISTS nexus_observations/);
  assert.match(statements[0],/canonical_url TEXT NOT NULL UNIQUE/);
  assert.match(statements[0],/metadata JSONB NOT NULL/);
  assert.match(statements[1],/nexus_observations_published_idx/);
- assert.match(statements[2],/CREATE TABLE IF NOT EXISTS nexus_worker_runs/);
+ assert.match(statements[2],/nexus_provider_budget_usage/);
+ assert.match(statements[3],/nexus_provider_budget_reservations/);
+ assert.match(statements[3],/over_budget BOOLEAN NOT NULL DEFAULT FALSE/);
+ assert.match(statements[4],/ADD COLUMN IF NOT EXISTS over_budget/);
+ assert.match(statements[5],/nexus_provider_budget_reservations_user_created_idx/);
+ assert.match(statements[6],/CREATE TABLE IF NOT EXISTS nexus_worker_runs/);
 });
 
 test('worker persists only source-verified extracted entities and relationships',async()=>{
