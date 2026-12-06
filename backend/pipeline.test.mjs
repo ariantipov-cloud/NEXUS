@@ -79,3 +79,10 @@ test('saved active intentions from authenticated profile context participate in 
 });
 
 test('pipeline does not start AI or retrieval after request cancellation',async()=>{let aiCalls=0,providerCalls=0;const controller=new AbortController();controller.abort(new Error('client disconnected'));const intelligence={understandQuery:async()=>{aiCalls++;return{data:{}};},rerankCandidates:async()=>({ranked:[]})};const providers=[{name:'web',search:async()=>{providerCalls++;return[];}}];await assert.rejects(runNexusSearch({query:'global technology',intelligence,providers,signal:controller.signal}),/client disconnected/);assert.equal(aiCalls,0);assert.equal(providerCalls,0);});
+
+test('pipeline propagates cancellation during AI reranking instead of returning fallback results',async()=>{
+ const controller=new AbortController();
+ const intelligence={model:'test',understandQuery:async()=>({data:{category:'general',sourceScope:'all',dateFilter:'none',location:null,discoveryAngles:[]}}),rerankCandidates:async()=>{controller.abort(new Error('client disconnected'));throw new Error('request aborted');}};
+ const providers=[{name:'web',search:async()=>[{title:'Global technology report',body:'Technology research',url:'https://example.test/report'}]}];
+ await assert.rejects(runNexusSearch({query:'global technology',intelligence,providers,signal:controller.signal}),/client disconnected/);
+});
