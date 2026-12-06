@@ -6,6 +6,7 @@ export class ProviderError extends Error {
  constructor(provider,message,status=null){super(message);this.name='ProviderError';this.provider=provider;this.status=status;}
 }
 const clean = v => String(v??'').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim();
+const safeHttpUrl = raw => {try{const u=new URL(String(raw??''));return ['http:','https:'].includes(u.protocol)&&!!u.hostname;}catch{return false;}};
 const canonicalize = raw => {
  try {
   const u=new URL(raw); u.hash='';
@@ -140,9 +141,11 @@ export async function searchProviders({plan,providers,limitPerVariant=8,timeoutM
     const freshness=dateFilter==='48h'?'pd':dateFilter==='7d'?'pw':dateFilter==='30d'?'pm':null;
     const providerOptions={limit:limitPerVariant,topic:plan.intent?.category==='news'?'news':'general',days,freshness,category:plan.intent?.category??'general',locations:plan.intent?.locations??[],language:plan.language??'und',sourceScope:plan.intent?.sourceScope??'all'};
     const timeout=new Promise((_,rej)=>{timer=setTimeout(()=>rej(new ProviderError(provider.name,'orchestrator_timeout')),timeoutMs);});
-    const results=await Promise.race([provider.search(variant.query,providerOptions),timeout]);
-    return {provider:provider.name,query:variant.query,results};
-   }catch(error){return {provider:provider.name,query:variant.query,results:[],error:{name:error.name,message:error.message,status:error.status??null}};}
+    const received=await Promise.race([provider.search(variant.query,providerOptions),timeout]);
+    if(!Array.isArray(received))throw new ProviderError(provider.name,'invalid_provider_response');
+    const results=received.filter(row=>row&&typeof row==='object'&&!Array.isArray(row)&&safeHttpUrl(row.url??row.canonicalUrl)&&(String(row.title??'').trim()||String(row.body??row.description??'').trim()));
+    return {provider:provider.name,query:variant.query,results,rejectedCount:received.length-results.length};
+   }catch(error){return {provider:provider.name,query:variant.query,results:[],rejectedCount:0,error:{name:error.name,message:error.message,status:error.status??null}};}
    finally{if(timer)clearTimeout(timer);}
   })());}
  }
@@ -164,5 +167,5 @@ export async function searchProviders({plan,providers,limitPerVariant=8,timeoutM
   byIdentity.set(key,results.length);
   results.push({...row,matchedQuery:batch.query,matchedQueries:[batch.query],sourceProviders:[batch.provider],sourceProvenance:[sourceEvidence]});
  }
- return {results,providerRuns:batches.map(({provider,query,results,error})=>({provider,query,count:results.length,error:error??null}))};
+ return {results,providerRuns:batches.map(({provider,query,results,error,rejectedCount=0})=>({provider,query,count:results.length,rejectedCount,error:error??null}))};
 }
