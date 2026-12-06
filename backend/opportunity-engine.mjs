@@ -62,6 +62,7 @@ export function createOpportunityEngine({defaultLimit=10,minScore=.2}={}){
   const dnaById=new Map();
   for(const relation of dnaRelations){for(const id of [relation.leftId,relation.rightId]){const list=dnaById.get(id)??[];list.push(relation);dnaById.set(id,list);}}
   for(const opportunity of opportunities){
+   if(!opportunity.evidenceGraph){opportunity.evidenceGraph=buildOpportunityEvidenceGraph(opportunity,{signals,causalEdges:opportunity.causalHypotheses??[]});opportunity.explanations.push({code:'evidence_graph',text:'Собран проверяемый граф происхождения, поддержки, противоречий, временных гипотез и повторяющихся мотивов.',evidence:opportunity.signalIds??[]});}
    opportunity.structuralAnalogies=(dnaById.get(opportunity.id)??[]).slice(0,5);
    opportunity.hypothesis.intelligence={dna:opportunity.dna??null,causalHypotheses:opportunity.causalHypotheses??[],causalNetwork:opportunity.causalNetwork??null,lifecycle:opportunity.lifecycle??null,structuralAnalogies:opportunity.structuralAnalogies??[],mutation:opportunity.mutation??null};
    opportunity.dimensions.commercialThesisConfidence=opportunity.thesis?.confidence??0;
