@@ -14,7 +14,7 @@ test('opportunity upsert creates tenant-scoped normalized links only for canonic
  const db={async query(sql,params=[]){
   calls.push({sql,params});
   if(sql.includes('INSERT INTO nexus_opportunities'))return{rows:[{...opportunityRow,evidence:JSON.parse(params[11])}],rowCount:1};
-  if(sql.includes('INSERT INTO nexus_opportunity_evidence'))return{rows:[{observation_id:params[2][0]},{observation_id:params[2][1]}],rowCount:2};
+  if(sql.includes('INSERT INTO nexus_opportunity_evidence'))return{rows:params[2].map(observation_id=>({observation_id})),rowCount:params[2].length};
   return{rows:[],rowCount:0};
  }};
  const repo=createPostgresRepositories(db);
@@ -24,8 +24,15 @@ test('opportunity upsert creates tenant-scoped normalized links only for canonic
   evidence:[
    {id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'},
    {id:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'},
+   {id:'cccccccc-cccc-4ccc-8ccc-cccccccccccc'},
    {id:'not-a-database-id'}
-  ],domains:['tourism'],nextActions:[]
+  ],
+  evidenceAssessment:{
+   supporting:[{id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'}],
+   contradicting:[{id:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'}],
+   neutral:[{id:'cccccccc-cccc-4ccc-8ccc-cccccccccccc'}]
+  },
+  domains:['tourism'],nextActions:[]
  });
  const link=calls.find(x=>x.sql.includes('INSERT INTO nexus_opportunity_evidence'));
  assert.ok(link);
@@ -33,10 +40,13 @@ test('opportunity upsert creates tenant-scoped normalized links only for canonic
  assert.equal(link.params[1],opportunityRow.id);
  assert.deepEqual(link.params[2],[
   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-  'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+  'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+  'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
  ]);
- assert.equal(result.evidenceLinkCount,2);
- assert.match(link.sql,/FROM nexus_observations obs WHERE obs.id=ANY\(\$3::uuid\[\]\)/);
+ assert.deepEqual(link.params[3],['supporting','contradicting','neutral']);
+ assert.equal(result.evidenceLinkCount,3);
+ assert.match(link.sql,/unnest\(\$3::uuid\[\],\$4::text\[\]\)/);
+ assert.match(link.sql,/DO UPDATE SET evidence_role=EXCLUDED.evidence_role/);
 });
 
 test('opportunity upsert skips normalized evidence query when no canonical IDs exist',async()=>{
