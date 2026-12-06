@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {extractOpportunitySignals} from './opportunity-gap-detector.mjs';
-import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,saveCoreObservation,ensureSchema,extractAndPersistKnowledge,buildProfileInterestRows,resolveProfileLocation,buildOpportunitySignalBatch,loadOpportunityContext,persistOpportunityObservations} from './railway-worker.mjs';
+import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,saveCoreObservation,ensureSchema,extractAndPersistKnowledge,buildProfileInterestRows,resolveProfileLocation,buildOpportunitySignalBatch,loadOpportunityContext,persistOpportunityObservations,loadOpportunityKnowledgeGraph} from './railway-worker.mjs';
 
 test('overlap requires evidence from the actual interest terms',()=>{
  assert.equal(overlap('photography','Photography workshop for beginners').coverage,1);
@@ -333,4 +333,21 @@ test('opportunity observation persistence is bounded to selected candidates',asy
  assert.ok(persisted.rows[1].observationId);
  assert.equal(persisted.rows[2].observationId,undefined);
  assert.equal(persisted.rows[3].observationId,undefined);
+});
+
+
+test('opportunity engine loads persisted tenant knowledge graph without requiring paid extraction',async()=>{
+ const expected={entities:[{id:'entity-a',evidenceObservationIds:['observation-a']}],relationships:[{id:'edge-a',fromEntityId:'entity-a',toEntityId:'entity-b',evidenceObservationIds:['observation-a'],confidence:.9}],available:true};
+ let called=null;
+ const repository={listGraph:async(userId,options)=>{called={userId,options};return expected;}};
+ const result=await loadOpportunityKnowledgeGraph(repository,'tenant-a');
+ assert.deepEqual(result,expected);
+ assert.equal(called.userId,'tenant-a');
+ assert.deepEqual(called.options,{entityLimit:500,relationshipLimit:1000});
+});
+
+test('opportunity graph loader safely degrades when graph repository is unavailable',async()=>{
+ assert.deepEqual(await loadOpportunityKnowledgeGraph(null,'tenant-a'),{entities:[],relationships:[],available:false});
+ const result=await loadOpportunityKnowledgeGraph({listGraph:async()=>({entities:null,relationships:null,available:false})},'tenant-a');
+ assert.deepEqual(result,{entities:[],relationships:[],available:false});
 });
