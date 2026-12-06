@@ -12,7 +12,7 @@ function publisherIdentity(row){
 const NEGATIVE=/(failed|shut down|closed|cancelled|no demand|unprofitable|discontinued|опроверг|закрыл|закрыт|отмен|не востреб|убыт|провал|нет спроса)/iu;
 const POSITIVE=/(growth|demand|shortage|waitlist|revenue|funding|launch|adoption|need|спрос|рост|дефицит|выручк|инвестиц|запуск|внедрен|нужд)/iu;
 const COMPETITION=/(competitor|alternative|existing solution|incumbent|already offered|market leader|конкурент|альтернатив|уже есть решение|существующ.*решен)/iu;
-function makeHypothesis(candidate,signals){
+function makeHypothesis(candidate,signals,evidenceAssessment){
  const demand=(candidate.demandTypes??[]).join(', ')||(candidate.hasDemand?'observed demand signal':'demand not yet established');
  const supply=(candidate.supplyTypes??[]).join(', ')||(candidate.hasSupply?'available capability signal':'supply not yet established');
  const domains=(candidate.domains??[]).join(' × ')||'multiple domains';
@@ -21,16 +21,17 @@ function makeHypothesis(candidate,signals){
  const sourceDomains=unique(signals.map(publisherIdentity).filter(x=>x!=='unknown'));
  const observations=signals.slice(0,6).map(x=>({id:x.id,title:x.title??null,summary:String(x.summary??x.body??'').slice(0,320)||null,source:publisherIdentity(x),url:x.url??null,publishedAt:x.publishedAt??x.published_at??null}));
  const russian=signals.some(x=>/[А-Яа-яЁё]/u.test([x.title,x.summary,x.body].join(' ')));
+ const independentlyCorroborated=(evidenceAssessment?.supportingSourceCount??0)>=2;
  const statement=russian
-  ? 'Несколько сигналов из независимых источников указывают на возможную возможность на пересечении: '+domains+'.'
-  : 'Multiple signals from independent sources indicate a possible opportunity at the intersection of '+domains+'.';
+  ? (independentlyCorroborated?'Сигналы из нескольких независимо идентифицированных групп издателей указывают на возможную возможность на пересечении: ':'Наблюдения указывают на возможную связь на пересечении, но независимое подтверждение пока не установлено: ')+domains+'.'
+  : (independentlyCorroborated?'Signals from multiple independently identified publisher families indicate a possible opportunity at the intersection of ':'Observations suggest a possible connection at the intersection of '+domains+', but independent corroboration has not been established.');
  const observedPattern=motifs.length
   ? (russian?'Повторяющиеся темы в источниках: ':'Recurring motifs across sources: ')+motifs.join(', ')
   : (russian?'Связь основана на сопоставлении наблюдений и доменов.':'The connection is based on the overlap of observations and domains.');
  return {
   statement,problem:(russian?'Признаки потребности: ':'Evidence of need: ')+demand,
   potentialSolution:(russian?'Доступные возможности или ресурсы: ':'Available capabilities or resources: ')+supply,
-  observedPattern,independentSources:sourceDomains.length,observationCount:signals.length,motifs,
+  observedPattern,independentSources:evidenceAssessment?.supportingSourceCount??0,sourceDomains,observationCount:signals.length,motifs,
   whyNow:forecast?(russian?'Временная модель оценивает горизонт ':'Temporal signals estimate a ')+forecast.horizonDays+(russian?' дней ('+String(forecast.label??'эвристическая оценка')+').':'-day significance horizon ('+String(forecast.label??'heuristic')+').'):(russian?'Временная связь требует отдельной проверки.':'Timing requires separate validation.'),
   targetAudience:candidate.targetAudience??(russian?'Пока не установлена по источникам.':'Not yet established from available evidence.'),
   assumptions:russian?['Наблюдаемая потребность характерна для достижимой аудитории.','Выявленные возможности можно адаптировать с приемлемыми затратами.','Существующие решения не закрывают потребность полностью.']:['The observed need is representative of a reachable audience.','The identified capability can be adapted at acceptable cost.','No incumbent solution already closes the gap.'],
@@ -75,7 +76,7 @@ export function validateOpportunity(candidate,{signals=[],now=Date.now()}={}){
  const validated=confidence>=.62&&risk<.48&&rows.length>=2&&evidenceAssessment.supportingSourceCount>=2&&evidenceAssessment.quality>=.35&&demand>=.35&&feasibility>=.3;
  const actionable=validated&&score>=.58&&evidenceCoverage>=.55;
  const stale=newest>0&&now-newest>90*86400000;
- const developing=actionable&&rows.length>=4&&sources.length>=3&&score>=.68;
+ const developing=actionable&&rows.length>=4&&evidenceAssessment.supportingSourceCount>=3&&score>=.68;
  const status=invalidated?'invalidated':stale?'expired':developing?'developing':actionable?'actionable':validated?'validated':score>=.42?'emerging':'detected';
  const actions=[];
  if(!demandEvidence)actions.push('Collect direct evidence of repeated customer demand.');
@@ -86,8 +87,8 @@ export function validateOpportunity(candidate,{signals=[],now=Date.now()}={}){
  if(!rows.some(x=>x.pricing||x.willingnessToPay||x.revenue))actions.push('Test willingness to pay before estimating market size.');
  if(evidenceAssessment.barriers.length)actions.push('Investigate identified barriers before committing to implementation: '+evidenceAssessment.barriers.slice(0,3).join('; ')+'.');
  if(!actions.length)actions.push('Run a small pilot with a clearly defined target audience and success metric.');
- const hypothesis=makeHypothesis(candidate,rows);
- return {...candidate,title:domainsTitle(candidate.domains),hypothesis,dimensions,score:Number(score.toFixed(4)),confidence:Number(confidence.toFixed(4)),risk:Number(risk.toFixed(4)),status,validated,actionable,evidenceAssessment,validation:{independentSources:sources,positiveEvidenceCount:positive,contradictoryEvidenceCount:negative,competitiveEvidenceCount:competitiveRows.length+(candidate.competitiveEvidence?.length??0),limitations:['Heuristic evidence scoring; not proof of demand, causality, market size, or profitability.','Source independence is approximated from publisher domain or URL host; missing publisher metadata can still overcount syndication.']},nextActions:actions,evidence:rows.map(x=>({id:x.id,title:x.title??null,source:x.source??x.provider??x.sourceType??'unknown',url:x.url??null,publishedAt:x.publishedAt??x.published_at??null}))};
+ const hypothesis=makeHypothesis(candidate,rows,evidenceAssessment);
+ return {...candidate,title:domainsTitle(candidate.domains),hypothesis,dimensions,score:Number(score.toFixed(4)),confidence:Number(confidence.toFixed(4)),risk:Number(risk.toFixed(4)),status,validated,actionable,evidenceAssessment,validation:{independentSourceCount:evidenceAssessment.independentSourceCount,supportingSourceCount:evidenceAssessment.supportingSourceCount,sourceDomains:sources,positiveEvidenceCount:positive,contradictoryEvidenceCount:negative,competitiveEvidenceCount:competitiveRows.length+(candidate.competitiveEvidence?.length??0),limitations:['Heuristic evidence scoring; not proof of demand, causality, market size, or profitability.','Publisher-family independence requires explicit family metadata; otherwise domains are treated as separate provisional source identities, and syndication detection is exact-content only.']},nextActions:actions,evidence:rows.map(x=>({id:x.id,title:x.title??null,source:x.source??x.provider??x.sourceType??'unknown',url:x.url??null,publishedAt:x.publishedAt??x.published_at??null}))};
 }
 export function learnOpportunityPreferences(events=[],{priorStrength=10,maxEvents=500}={}){
  const weights={useful:1,save:1.2,validated:1.5,actionable:1.7,not_relevant:-1,already_seen:-.5,dismiss:-.7,invalidated:-1.5},totals=new Map();
