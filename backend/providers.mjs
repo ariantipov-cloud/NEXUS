@@ -135,13 +135,13 @@ export async function searchProviders({plan,providers,limitPerVariant=8,timeoutM
   const scope=plan.intent?.sourceScope??'all';
   const eligible=providers.filter(p=>(scope==='telegram'?p.name==='telegram':scope==='web'?p.name!=='telegram':true)&&(!Number.isSafeInteger(p.maxQueriesPerRun)||(providerCalls.get(p.name)??0)<p.maxQueriesPerRun));
   for(const provider of eligible){providerCalls.set(provider.name,(providerCalls.get(provider.name)??0)+1);tasks.push((async()=>{
-   let timer;
+   let timer;const controller=new AbortController(),abortExternal=()=>controller.abort(signal?.reason);if(signal?.aborted)abortExternal();else signal?.addEventListener('abort',abortExternal,{once:true});
    try{
     const dateFilter=plan.intent?.dateFilter??'none';
     const days=dateFilter==='48h'?2:dateFilter==='7d'?7:dateFilter==='30d'?30:null;
     const freshness=dateFilter==='48h'?'pd':dateFilter==='7d'?'pw':dateFilter==='30d'?'pm':null;
-    const providerOptions={signal,limit:limitPerVariant,topic:plan.intent?.category==='news'?'news':'general',days,freshness,category:plan.intent?.category??'general',locations:plan.intent?.locations??[],language:plan.language??'und',sourceScope:plan.intent?.sourceScope??'all'};
-    const timeout=new Promise((_,rej)=>{timer=setTimeout(()=>rej(new ProviderError(provider.name,'orchestrator_timeout')),timeoutMs);});
+    const providerOptions={signal:controller.signal,limit:limitPerVariant,topic:plan.intent?.category==='news'?'news':'general',days,freshness,category:plan.intent?.category??'general',locations:plan.intent?.locations??[],language:plan.language??'und',sourceScope:plan.intent?.sourceScope??'all'};
+    const timeout=new Promise((_,rej)=>{timer=setTimeout(()=>{controller.abort(new Error('Provider orchestration timed out'));rej(new ProviderError(provider.name,'orchestrator_timeout'));},timeoutMs);});
     if(signal?.aborted)throw new ProviderError(provider.name,'request_aborted');const received=await Promise.race([provider.search(variant.query,providerOptions),timeout]);
     if(!Array.isArray(received))throw new ProviderError(provider.name,'invalid_provider_response');
     const results=received.filter(row=>row&&typeof row==='object'&&!Array.isArray(row)&&safeHttpUrl(row.url??row.canonicalUrl)&&(String(row.title??'').trim()||String(row.body??row.description??'').trim()));
