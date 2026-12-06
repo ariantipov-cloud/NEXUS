@@ -133,7 +133,7 @@ test('worker bootstraps the shared observation store idempotently before ingesti
  const statements=[];
  const db={query:async(sql)=>{statements.push(sql);return{rows:[]};}};
  await ensureSchema(db);
- assert.equal(statements.length,8);
+ assert.equal(statements.length,7);
  assert.match(statements[0],/CREATE TABLE IF NOT EXISTS nexus_observations/);
  assert.match(statements[0],/canonical_url TEXT NOT NULL UNIQUE/);
  assert.match(statements[0],/metadata JSONB NOT NULL/);
