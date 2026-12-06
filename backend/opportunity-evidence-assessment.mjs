@@ -1,7 +1,18 @@
+import {createHash} from 'node:crypto';
 const unique=values=>[...new Set((values??[]).filter(Boolean))];
 const clamp=n=>Math.max(0,Math.min(1,Number.isFinite(Number(n))?Number(n):0));
 const text=row=>[row.title,row.summary,row.body,row.description,row.content].filter(x=>typeof x==='string').join(' ');
 const sourceOf=row=>{const raw=row.publisherDomain??row.sourceDomain??row.canonicalUrl??row.url??row.provenance?.url;try{if(raw)return new URL(String(raw).includes('://')?raw:'https://'+raw).hostname.toLowerCase().replace(/^www\./,'');}catch{}return String(row.provider??row.source??row.sourceType??'unknown').toLowerCase();};
+const sourceFamilyOf=row=>{
+ const explicit=[row.publisherFamily,row.publisherGroup,row.publisherOwner,row.parentPublisher,row.sourceFamily,row.sourceNetwork,row.provenance?.publisherFamily,row.provenance?.publisherOwner].find(x=>typeof x==='string'&&x.trim());
+ return explicit?'family:'+explicit.normalize('NFKC').trim().toLowerCase():'domain:'+sourceOf(row);
+};
+const contentFingerprint=row=>{
+ const title=String(row.title??'').normalize('NFKC').toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu,' ').trim();
+ const body=String(row.body??row.description??row.content??row.summary??'').normalize('NFKC').toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu,' ').trim();
+ if(title.length<18||body.length<120)return null;
+ return createHash('sha256').update(title+'|'+body).digest('hex');
+};
 const POSITIVE=/(growth|demand|shortage|waitlist|revenue|funding|launch|adoption|need|purchase|paid pilot|signed contract|booked|customers? pay|спрос|рост|дефицит|выручк|инвестиц|запуск|внедрен|нужд|покуп|оплат|контракт)/iu;
 const NEGATIVE=/(failed|shut down|closed|cancelled|no demand|unprofitable|discontinued|rejected|low adoption|опроверг|закрыл|закрыт|отмен|не востреб|убыт|провал|нет спроса|низк.*спрос)/iu;
 const BARRIERS=/(regulatory|regulation|compliance|licen[cs]e|integration barrier|security risk|privacy risk|capital intensive|high cost|procurement barrier|distribution barrier|shortage of skills|законодательн|регулятор|лиценз|интеграц.*барьер|риск безопасност|конфиденциаль|дорогостоящ|высок.*затрат|закупочн.*барьер|нехватк.*специалист)/iu;
@@ -24,10 +35,15 @@ export function assessOpportunityEvidence(candidate,signals=[]){
   const barriers=unique([...(Array.isArray(row.barriers)?row.barriers:[]),...(Array.isArray(row.risks)?row.risks:[]),...(Array.isArray(row.constraints)?row.constraints:[]),...(BARRIERS.test(content)?[content.slice(0,240)]:[])]);
   const direct=demandProof||feasibilityProof;
   const strength=polarity==='neutral'?.15:clamp((explicit?.95:direct?.95:.55)+(row.sourceQuality?clamp(row.sourceQuality)*.05:0));
-  return {id:String(row.id),source:sourceOf(row),polarity,strength:Number(strength.toFixed(3)),directEvidence:direct,demandProof,feasibilityProof,barriers,reason:explicit??(negative?'negative_language':direct?'structured_business_evidence':positive?'positive_language':'no_clear_polarity'),url:row.url??row.canonicalUrl??null,publishedAt:row.publishedAt??row.published_at??null};
+  return {id:String(row.id),source:sourceOf(row),sourceFamily:sourceFamilyOf(row),contentFingerprint:contentFingerprint(row),polarity,strength:Number(strength.toFixed(3)),directEvidence:direct,demandProof,feasibilityProof,barriers,reason:explicit??(negative?'negative_language':direct?'structured_business_evidence':positive?'positive_language':'no_clear_polarity'),url:row.url??row.canonicalUrl??null,publishedAt:row.publishedAt??row.published_at??null};
  });
  const supporting=items.filter(x=>x.polarity==='supporting'),contradicting=items.filter(x=>x.polarity==='contradicting'),neutral=items.filter(x=>x.polarity==='neutral');
- const sources=rows.map(sourceOf).filter(x=>x&&x!=='unknown'),supportingSources=unique(supporting.map(x=>x.source).filter(x=>x&&x!=='unknown')),contradictingSources=unique(contradicting.map(x=>x.source).filter(x=>x&&x!=='unknown'));
+ const sources=rows.map(sourceOf).filter(x=>x&&x!=='unknown');
+ const independentKeys=items.map(item=>item.contentFingerprint?'content:'+item.contentFingerprint:item.sourceFamily);
+ const independentById=new Map(items.map((item,index)=>[item.id,independentKeys[index]]));
+ const independentCount=unique(independentKeys).length;
+ const supportingSources=unique(supporting.map(x=>independentById.get(x.id)).filter(Boolean)),contradictingSources=unique(contradicting.map(x=>independentById.get(x.id)).filter(Boolean));
+ const domainSupportingSources=unique(supporting.map(x=>x.source).filter(x=>x&&x!=='unknown')),domainContradictingSources=unique(contradicting.map(x=>x.source).filter(x=>x&&x!=='unknown'));
  const mean=items.length?items.reduce((n,x)=>n+x.strength,0)/items.length:0;
  const supportScore=supporting.length?clamp(supporting.reduce((n,x)=>n+x.strength,0)/supporting.length*Math.min(1,supportingSources.length/2)):0;
  const contradictionScore=contradicting.length?clamp(contradicting.reduce((n,x)=>n+x.strength,0)/contradicting.length*Math.min(1,contradictingSources.length/2)):0;
@@ -35,5 +51,5 @@ export function assessOpportunityEvidence(candidate,signals=[]){
  const barriers=unique(items.flatMap(x=>x.barriers));
  const directProofs=supporting.filter(x=>x.directEvidence);
  const quality=clamp(.35*mean+.25*clamp(supportingSources.length/3)+.2*clamp(directProofs.length/2)+.2*(items.length?1:0));
- return {model:'opportunity-evidence-assessment-v1',observationCount:items.length,independentSourceCount:unique(sources).length,supportingSourceCount:supportingSources.length,contradictingSourceCount:contradictingSources.length,supporting,contradicting,neutral,supportScore:Number(supportScore.toFixed(4)),contradictionScore:Number(contradictionScore.toFixed(4)),quality:Number(quality.toFixed(4)),demand:{proofCount:demandProofs.length,sourceCount:unique(demandProofs.map(x=>x.source)).length,signalIds:demandProofs.map(x=>x.id)},feasibility:{proofCount:feasibilityProofs.length,sourceCount:unique(feasibilityProofs.map(x=>x.source)).length,signalIds:feasibilityProofs.map(x=>x.id)},barriers,limitations:['Polarity uses explicit metadata and conservative heuristics; it is not a human fact-check.','Publisher-domain diversity does not prove editorial or ownership independence.']};
+ return {model:'opportunity-evidence-assessment-v2',observationCount:items.length,sourceDomainCount:unique(sources).length,independentSourceCount:independentCount,supportingSourceCount:supportingSources.length,contradictingSourceCount:contradictingSources.length,supportingDomainCount:domainSupportingSources.length,contradictingDomainCount:domainContradictingSources.length,supporting,contradicting,neutral,supportScore:Number(supportScore.toFixed(4)),contradictionScore:Number(contradictionScore.toFixed(4)),quality:Number(quality.toFixed(4)),demand:{proofCount:demandProofs.length,sourceCount:unique(demandProofs.map(x=>x.source)).length,signalIds:demandProofs.map(x=>x.id)},feasibility:{proofCount:feasibilityProofs.length,sourceCount:unique(feasibilityProofs.map(x=>x.source)).length,signalIds:feasibilityProofs.map(x=>x.id)},barriers,limitations:['Polarity uses explicit metadata and conservative heuristics; it is not a human fact-check.','Publisher-domain diversity does not prove editorial or ownership independence.']};
 }

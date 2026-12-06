@@ -40,3 +40,29 @@ test('publisher aliases do not inflate independent evidence counts',()=>{
  assert.equal(result.independentSourceCount,1);
  assert.equal(result.supportingSourceCount,1);
 });
+
+
+test('publisher groups collapse multiple domains into one independent source family',()=>{
+ const rows=[
+  {id:'a',publisherDomain:'daily.example',publisherFamily:'global-media-network',title:'Demand for the service is rising',paidPilot:true},
+  {id:'b',publisherDomain:'regional.example',publisherFamily:'global-media-network',title:'Customers need the service',customerInterview:true},
+  {id:'c',publisherDomain:'buyer.example',publisherFamily:'independent-buyer',title:'A customer signed a paid pilot',paidPilot:true}
+ ];
+ const result=assessOpportunityEvidence({signalIds:rows.map(x=>x.id)},rows);
+ assert.equal(result.sourceDomainCount,3);
+ assert.equal(result.independentSourceCount,2);
+ assert.equal(result.supportingSourceCount,2);
+ assert.equal(result.supportingDomainCount,3);
+});
+
+test('identical syndicated article copies do not count as independent corroboration',()=>{
+ const article='A detailed report describes the same commercial launch, customer demand, deployment results, pricing, and market adoption across several regions. The report includes identical analysis and a long matching body of text.';
+ const rows=[
+  {id:'a',publisherDomain:'publisher-a.example',title:'A detailed report about a commercial launch',body:article,paidPilot:true},
+  {id:'b',publisherDomain:'publisher-b.example',title:'A detailed report about a commercial launch',body:article,paidPilot:true}
+ ];
+ const result=assessOpportunityEvidence({signalIds:['a','b']},rows);
+ assert.equal(result.sourceDomainCount,2);
+ assert.equal(result.independentSourceCount,1);
+ assert.equal(result.supportingSourceCount,1);
+});
