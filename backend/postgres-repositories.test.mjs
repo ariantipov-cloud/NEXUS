@@ -14,7 +14,7 @@ test('opportunity upsert creates tenant-scoped normalized links only for canonic
  const db={async query(sql,params=[]){
   calls.push({sql,params});
   if(sql.includes('INSERT INTO nexus_opportunities'))return{rows:[{...opportunityRow,evidence:JSON.parse(params[11])}],rowCount:1};
-  if(sql.includes('INSERT INTO nexus_opportunity_evidence'))return{rows:[{observation_id:params[2][0]},{observation_id:params[2][1]}],rowCount:2};
+  if(sql.includes('INSERT INTO nexus_opportunity_evidence'))return{rows:params[2].map(id=>({observation_id:id})),rowCount:params[2].length};
   return{rows:[],rowCount:0};
  }};
  const repo=createPostgresRepositories(db);
@@ -22,8 +22,8 @@ test('opportunity upsert creates tenant-scoped normalized links only for canonic
   fingerprint:'fp-1',title:'Opportunity',status:'emerging',score:.7,confidence:.8,risk:.2,
   kind:'market_gap',subtype:'demand_gap',dimensions:{},hypothesis:{},
   evidence:[
-   {id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'},
-   {id:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'},
+   {id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',evidenceRole:'supporting',evidenceConfidence:.95},
+   {id:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',evidenceRole:'contradicting',evidenceConfidence:.8},
    {id:'not-a-database-id'}
   ],domains:['tourism'],nextActions:[]
  });
@@ -35,6 +35,9 @@ test('opportunity upsert creates tenant-scoped normalized links only for canonic
   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
   'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
  ]);
+ assert.deepEqual(link.params[3],['supporting','contradicting']);
+ assert.deepEqual(link.params[4],[.95,.8]);
+ assert.match(link.sql,/DO UPDATE SET evidence_role=EXCLUDED.evidence_role,confidence=EXCLUDED.confidence/);
  assert.equal(result.evidenceLinkCount,2);
  assert.match(link.sql,/FROM nexus_observations obs WHERE obs.id=ANY\(\$3::uuid\[\]\)/);
 });
