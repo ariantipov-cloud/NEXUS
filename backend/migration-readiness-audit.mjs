@@ -13,12 +13,12 @@ export const MIGRATION_REQUIREMENTS={
  '003_rate_limits.sql':{tables:['nexus_rate_limits'],indexes:['nexus_rate_limits_window_idx']},
  '004_provider_control_plane.sql':{tables:['nexus_provider_config','nexus_provider_metrics'],indexes:['nexus_provider_metrics_provider_created_idx']},
  '005_provider_budget_ledger.sql':{tables:['nexus_provider_budget_usage','nexus_provider_budget_reservations'],indexes:['nexus_provider_budget_reservations_user_created_idx']},
- '006_provider_budget_overrun_flag.sql':{columns:{nexus_provider_budget_reservations:['over_budget']}},
+ '006_provider_budget_overrun_flag.sql':{tables:['nexus_provider_budget_reservations'],columns:{nexus_provider_budget_reservations:['over_budget']}},
  '007_knowledge_graph.sql':{tables:['nexus_knowledge_observations','nexus_knowledge_observation_sources','nexus_knowledge_entities','nexus_knowledge_relationships','nexus_knowledge_relationship_evidence'],indexes:['nexus_knowledge_observations_canonical_idx','nexus_knowledge_observation_sources_provider_idx','nexus_knowledge_observations_recent_idx','nexus_knowledge_entities_name_idx','nexus_knowledge_relationships_from_idx','nexus_knowledge_relationships_to_idx','nexus_knowledge_evidence_observation_idx']},
  '008_knowledge_entity_evidence.sql':{tables:['nexus_knowledge_entity_evidence'],indexes:['nexus_knowledge_entity_evidence_observation_idx']},
  '009_opportunities.sql':{tables:['nexus_opportunities','nexus_opportunity_feedback'],indexes:['nexus_opportunities_user_status_score_idx','nexus_opportunity_feedback_user_created_idx']},
  '010_opportunity_evidence.sql':{tables:['nexus_observations','nexus_opportunities','nexus_opportunity_evidence'],indexes:['nexus_observations_published_idx','nexus_opportunities_user_id_id_idx','nexus_opportunity_evidence_observation_idx','nexus_opportunity_evidence_opportunity_idx']},
- '011_knowledge_relationship_metadata.sql':{columns:{nexus_knowledge_relationships:['direction','valid_from','valid_to','source_domains','claim_status']},indexes:['nexus_knowledge_relationships_temporal_idx'],constraints:['nexus_knowledge_relationships_valid_range_check']}
+ '011_knowledge_relationship_metadata.sql':{tables:['nexus_knowledge_relationships'],columns:{nexus_knowledge_relationships:['direction','valid_from','valid_to','source_domains','claim_status']},indexes:['nexus_knowledge_relationships_temporal_idx'],constraints:['nexus_knowledge_relationships_valid_range_check']}
 };
 
 export async function auditMigrationReadiness(client){
