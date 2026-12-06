@@ -147,11 +147,17 @@ export function buildOpportunitySignalBatch(rows=[],{limit=150}={}){
  const byUrl=new Map();
  for(const row of Array.isArray(rows)?rows:[]){
   const url=canonicalUrl(row?.url??row?.canonicalUrl??row?.link??row?.href);if(!url)continue;
-  const provider=String(row.provider??row.source??row.sourceType??'web').slice(0,120),normalized={...row,id:url,url,canonicalUrl:url,provider,source:String(row.source??provider).slice(0,120)};
+  const provider=String(row.provider??row.source??row.sourceType??'web').slice(0,120);
+  const title=String(row.title??row.headline??row.content?.title??'').slice(0,1000);
+  const snippet=String(row.snippet??row.description??row.summary??row.body??row.content?.body??'').slice(0,20000);
+  let publisherDomain=String(row.publisherDomain??row.sourceDomain??row.domain??'').toLowerCase();
+  if(!publisherDomain){try{publisherDomain=new URL(url).hostname.toLowerCase().replace(/^www\\./,'');}catch{}}
+  // Opportunity extraction reads summary/body. Preserve the provider snippet in both fields.
+  const normalized={...row,id:url,url,canonicalUrl:url,provider,source:String(row.source??provider).slice(0,120),title,snippet,summary:String(row.summary??snippet).slice(0,20000),body:String(row.body??snippet).slice(0,20000),publisherDomain,publishedAt:row.publishedAt??row.published_at??null};
   const prior=byUrl.get(url);
   if(!prior){byUrl.set(url,normalized);continue;}
   const preferred=Number(normalized.relevance??0)>Number(prior.relevance??0)?normalized:prior;
-  byUrl.set(url,{...prior,...preferred,domains:unique([...(prior.domains??[]),...(normalized.domains??[])]),entities:unique([...(prior.entities??[]),...(normalized.entities??[])]),demandSignals:unique([...(prior.demandSignals??[]),...(normalized.demandSignals??[])]),supplySignals:unique([...(prior.supplySignals??[]),...(normalized.supplySignals??[])])});
+  byUrl.set(url,{...prior,...preferred,title:preferred.title||prior.title,snippet:preferred.snippet||prior.snippet,summary:[prior.summary,normalized.summary].filter(Boolean).sort((a,b)=>b.length-a.length)[0]??'',body:[prior.body,normalized.body].filter(Boolean).sort((a,b)=>b.length-a.length)[0]??'',publisherDomain:preferred.publisherDomain||prior.publisherDomain,domains:unique([...(prior.domains??[]),...(normalized.domains??[])]),entities:unique([...(prior.entities??[]),...(normalized.entities??[])]),demandSignals:unique([...(prior.demandSignals??[]),...(normalized.demandSignals??[])]),supplySignals:unique([...(prior.supplySignals??[]),...(normalized.supplySignals??[])]),needs:unique([...(prior.needs??[]),...(normalized.needs??[])]),problems:unique([...(prior.problems??[]),...(normalized.problems??[])]),capabilities:unique([...(prior.capabilities??[]),...(normalized.capabilities??[])]),solutions:unique([...(prior.solutions??[]),...(normalized.solutions??[])]),tags:unique([...(prior.tags??[]),...(normalized.tags??[])]),topics:unique([...(prior.topics??[]),...(normalized.topics??[])])});
  }
  return [...byUrl.values()].slice(0,Math.max(1,Math.min(500,limit)));
 }
