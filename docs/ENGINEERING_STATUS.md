@@ -125,3 +125,13 @@ The benchmark is synthetic regression coverage only. It is not evidence of live-
 - Evaluation corpus must be geographically balanced and multilingual. Include global/no-location queries, explicit city/country queries across multiple regions, near-me queries with injected location context, cross-border signal pairs, and hard negatives where location is mentioned but is not the topic.
 - Do not tune retrieval thresholds or benchmarks solely against Nha Trang or any single city. Local Nha Trang examples may remain as one small slice of the evaluation set.
 - Current implementation adds explicit global/local query scope and prevents profile/device location from silently constraining global queries. Regression tests cover global-query neutrality and explicit near-me context. Await full CI before treating this change as verified.
+
+
+## Global retrieval hardening — 2026-12-06
+- Query planning now preserves explicit local intent over conflicting upstream global defaults, and activates required-location semantics when an upstream caller explicitly requests local scope.
+- Explicit multi-region queries can retain up to five named locations, including generic country/city names outside the small alias catalogue (for example, comparisons between Brazil and Indonesia or Kenya and Chile). Canonical known aliases are deduplicated against their original text forms.
+- Brave search no longer silently forces Russian for unknown or unsupported query languages. A language hint is sent only when the query language is confidently supported or an explicit provider default is configured.
+- GDELT's unconstrained searches now use a seven-day default window. Previously, the orchestrator passed `days: null`, which bypassed the adapter's JavaScript default and was clamped to a one-day search window. Explicit requested windows remain bounded to 1–90 days.
+- Regression tests were added for local/global scope precedence, multi-country extraction, unknown-language neutrality, and GDELT's default horizon.
+- Verification status: the previous CI run exposed assertion-expectation mismatches in the new scope tests; those expectations were corrected. Later commits containing the multi-location and provider changes have not yet produced a CI run in GitHub Actions. Do not treat this iteration as verified until the full backend CI, syntax checks, benchmarks, and PostgreSQL/API smoke pass.
+- These changes are confined to the development branch. No production Search API cutover, production migration, paid provider activation, or production deployment was performed.
