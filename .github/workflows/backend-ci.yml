@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - nexus/rebuild-search-core-2026-12-05
+      - nexus/fix-opportunity-language-context-2026-12-06
   pull_request:
   workflow_dispatch:
 
