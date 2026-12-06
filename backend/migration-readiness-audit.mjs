@@ -12,9 +12,9 @@ export const MIGRATION_REQUIREMENTS={
  '002_discovery_worker.sql':{tables:['nexus_discovery_attempts','nexus_discovery_worker_lock'],indexes:['nexus_discovery_attempts_interest_time_idx']},
  '003_rate_limits.sql':{tables:['nexus_rate_limits'],indexes:['nexus_rate_limits_window_idx']},
  '004_provider_control_plane.sql':{tables:['nexus_provider_config','nexus_provider_metrics'],indexes:['nexus_provider_metrics_provider_created_idx']},
- '005_provider_budget_ledger.sql':{tables:['nexus_provider_budget_usage','nexus_provider_budget_reservations'],indexes:['nexus_provider_budget_reservations_user_created_idx']},
+ '005_provider_budget_ledger.sql':{tables:['nexus_provider_budget_usage','nexus_provider_budget_reservations'],excludeColumns:{nexus_provider_budget_reservations:['over_budget']},indexes:['nexus_provider_budget_reservations_user_created_idx']},
  '006_provider_budget_overrun_flag.sql':{tables:['nexus_provider_budget_reservations'],columns:{nexus_provider_budget_reservations:['over_budget']}},
- '007_knowledge_graph.sql':{tables:['nexus_knowledge_observations','nexus_knowledge_observation_sources','nexus_knowledge_entities','nexus_knowledge_relationships','nexus_knowledge_relationship_evidence'],indexes:['nexus_knowledge_observations_canonical_idx','nexus_knowledge_observation_sources_provider_idx','nexus_knowledge_observations_recent_idx','nexus_knowledge_entities_name_idx','nexus_knowledge_relationships_from_idx','nexus_knowledge_relationships_to_idx','nexus_knowledge_evidence_observation_idx']},
+ '007_knowledge_graph.sql':{tables:['nexus_knowledge_observations','nexus_knowledge_observation_sources','nexus_knowledge_entities','nexus_knowledge_relationships','nexus_knowledge_relationship_evidence'],excludeColumns:{nexus_knowledge_relationships:['direction','valid_from','valid_to','source_domains','claim_status']},indexes:['nexus_knowledge_observations_canonical_idx','nexus_knowledge_observation_sources_provider_idx','nexus_knowledge_observations_recent_idx','nexus_knowledge_entities_name_idx','nexus_knowledge_relationships_from_idx','nexus_knowledge_relationships_to_idx','nexus_knowledge_evidence_observation_idx']},
  '008_knowledge_entity_evidence.sql':{tables:['nexus_knowledge_entity_evidence'],indexes:['nexus_knowledge_entity_evidence_observation_idx']},
  '009_opportunities.sql':{tables:['nexus_opportunities','nexus_opportunity_feedback'],indexes:['nexus_opportunities_user_status_score_idx','nexus_opportunity_feedback_user_created_idx']},
  '010_opportunity_evidence.sql':{tables:['nexus_observations','nexus_opportunities','nexus_opportunity_evidence'],indexes:['nexus_observations_published_idx','nexus_opportunities_user_id_id_idx','nexus_opportunity_evidence_observation_idx','nexus_opportunity_evidence_opportunity_idx']},
@@ -51,7 +51,10 @@ export async function auditMigrationReadiness(client){
  const migrations=Object.entries(MIGRATION_REQUIREMENTS).map(([name,requirements])=>{
   const missingTables=(requirements.tables??[]).filter(table=>!(columnsByTable.get(table)?.size));
   const requiredColumns=new Map();
-  for(const table of requirements.tables??[])requiredColumns.set(table,REQUIRED_SCHEMA[table]??[]);
+  for(const table of requirements.tables??[]){
+   const excluded=new Set(requirements.excludeColumns?.[table]??[]);
+   requiredColumns.set(table,(REQUIRED_SCHEMA[table]??[]).filter(column=>!excluded.has(column)));
+  }
   for(const [table,columns] of Object.entries(requirements.columns??{}))requiredColumns.set(table,[...(requiredColumns.get(table)??[]),...columns]);
   const missingColumns=[...requiredColumns].flatMap(([table,required])=>required.filter(column=>!columnsByTable.get(table)?.has(column)).map(column=>({table,column})));
   const missingIndexes=(requirements.indexes??[]).filter(name=>!indexes.has(name));
