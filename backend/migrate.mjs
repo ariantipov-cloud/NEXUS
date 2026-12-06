@@ -6,6 +6,14 @@ import pg from 'pg';
 
 const {Pool}=pg;
 const LOCK_NAME='nexus-schema-migrations';
+const MANAGED_SCHEMA_TABLES=[
+ 'nexus_user_profiles','nexus_intentions','nexus_observations','nexus_candidate_matches','nexus_feedback',
+ 'nexus_discovery_attempts','nexus_discovery_worker_lock','nexus_rate_limits','nexus_provider_config',
+ 'nexus_provider_metrics','nexus_provider_budget_usage','nexus_provider_budget_reservations',
+ 'nexus_knowledge_observations','nexus_knowledge_observation_sources','nexus_knowledge_entities',
+ 'nexus_knowledge_relationships','nexus_knowledge_relationship_evidence','nexus_knowledge_entity_evidence',
+ 'nexus_opportunities','nexus_opportunity_feedback','nexus_opportunity_evidence'
+];
 const MIGRATION_PATTERN=/^[0-9]{3}_[a-z0-9_]+[.]sql$/;
 
 export async function loadMigrations(directory=join(dirname(fileURLToPath(import.meta.url)),'migrations')){
@@ -30,6 +38,14 @@ export async function planMigrations(client,migrations){
  await preflightMigrationDependencies(client,migrations);
  const ledger=await client.query("SELECT to_regclass('nexus_schema_migrations') AS table_name");
  const exists=Boolean(ledger.rows[0]?.table_name);
+ if(!exists){
+  const existing=await client.query(
+   'SELECT table_name FROM information_schema.tables WHERE table_schema=current_schema() AND table_name=ANY($1::text[]) ORDER BY table_name',
+   [MANAGED_SCHEMA_TABLES]
+  );
+  const untracked=(existing.rows??[]).map(row=>row.table_name).filter(Boolean);
+  if(untracked.length)throw new Error('Untracked NEXUS schema detected without nexus_schema_migrations ('+untracked.join(', ')+'). Refusing automatic migration; audit and explicitly baseline the existing schema first.');
+ }
  const applied=exists?await client.query('SELECT name,checksum FROM nexus_schema_migrations ORDER BY name'): {rows:[]};
  const known=new Map(applied.rows.map(row=>[row.name,row.checksum]));
  const plan=[];
@@ -41,6 +57,12 @@ export async function planMigrations(client,migrations){
  const unknown=[...known.keys()].filter(name=>!migrations.some(x=>x.name===name));
  if(unknown.length)throw new Error('Migration ledger contains files absent from this release: '+unknown.join(', '));
  return plan;
+}
+
+export function assertMigrationExecutionEnabled({applyFlag,backupFlag}={}){
+ if(applyFlag!=='true')throw new Error('Refusing to apply migrations: NEXUS_APPLY_MIGRATIONS must be explicitly true.');
+ if(backupFlag!=='true')throw new Error('Refusing to apply migrations: NEXUS_BACKUP_CONFIRMED must be explicitly true.');
+ return true;
 }
 
 export function assertBackupConfirmed(plan,confirmed=false){

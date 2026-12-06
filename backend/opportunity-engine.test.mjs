@@ -170,17 +170,20 @@ test('validation requires independent supporting evidence and exposes contradict
  const rows=[
   {id:'support-a',publisherDomain:'buyer-a.example',title:'Paid pilot signed by a customer',paidPilot:true,customerInterview:true},
   {id:'support-b',publisherDomain:'vendor-b.example',title:'Working prototype deployed',workingPrototype:true},
-  {id:'contra-c',publisherDomain:'review-c.example',title:'Product failed and was discontinued',evidencePolarity:'contradicting'}
+  {id:'contra-c',publisherDomain:'review-c.example',title:'Product failed and was discontinued',evidencePolarity:'contradicting'},
+  {id:'contra-d',publisherDomain:'analyst-d.example',title:'The product has no demand and was discontinued',evidencePolarity:'contradicting'}
  ];
  const candidate={kind:'cross_domain',subtype:'multi_source_intersection',signalIds:rows.map(x=>x.id),domains:['tourism','software'],demandTypes:['unmet_need'],supplyTypes:['technology'],hasDemand:true,hasSupply:true,structured:true,compatibility:.9,evidence:[]};
  const result=validateOpportunity(candidate,{signals:rows,now});
  assert.equal(result.evidenceAssessment.supportingSourceCount,2);
- assert.equal(result.evidenceAssessment.contradictingSourceCount,1);
+ assert.equal(result.evidenceAssessment.contradictingSourceCount,2);
  assert.equal(result.evidenceAssessment.demand.proofCount,1);
  assert.equal(result.evidenceAssessment.feasibility.proofCount,2);
  assert.equal(result.evidenceAssessment.contradicting[0].id,'contra-c');
  assert.ok(result.dimensions.barrierCount>=0);
  assert.ok(result.risk>0);
+ assert.equal(result.validated,false,'contradiction-heavy evidence must invalidate the opportunity');
+ assert.equal(result.status,'invalidated');
 });
 test('one supporting publisher plus neutral mentions cannot be validated as corroborated',()=>{
  const rows=[

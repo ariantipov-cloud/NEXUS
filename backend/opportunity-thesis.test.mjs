@@ -22,7 +22,7 @@ test('formulates buyer, problem, solution, timing, commercial evidence and valid
  assert.ok(thesis.guardrails.length>=3);
 });
 test('does not invent a buyer, pricing or a solution when the signals do not support them',()=>{
- const thesis=formulateOpportunityThesis({signalIds:['x'],domains:['aviation']},[{id:'x',provider:'feed',title:'Airport terminal renovation begins'}],{now});
+ const thesis=formulateOpportunityThesis({signalIds:['x'],domains:['aviation'],language:'ru'},[{id:'x',provider:'feed',title:'Airport terminal renovation begins'}],{now});
  assert.match(thesis.buyer.value,/авиации/);
  assert.equal(thesis.buyer.basis,'domain_level_inference');
  assert.equal(thesis.solution.value,null);
@@ -59,4 +59,14 @@ test('early Russian opportunity hypotheses avoid synthetic English capability bo
  assert.match(thesis.problem.value,/Наблюдаются признаки спроса/);
  assert.match(thesis.solution.value,/Доступные возможности/);
  assert.doesNotMatch([thesis.buyer.value,thesis.problem.value,thesis.solution.value].join(' '),/Organizations operating|Evidence indicates|Combine available capabilities/);
+});
+
+
+test('keeps English thesis boilerplate for English-only evidence',()=>{
+ const thesis=formulateOpportunityThesis({signalIds:['en-1'],domains:['aviation'],demandTypes:['unmet_need'],supplyTypes:['technology'],language:'en'},[
+  {id:'en-1',publisherDomain:'airport.example',title:'Airport terminal renovation begins',summary:'A new terminal expansion project has started.'}
+ ],{now});
+ assert.match(thesis.buyer.value,/Organizations operating in aviation/);
+ assert.match(thesis.problem.value,/Evidence indicates demand signals/);
+ assert.match(thesis.solution.value,/Combine available capabilities/);
 });

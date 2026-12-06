@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {loadMigrations,planMigrations,preflightMigrationDependencies,assertBackupConfirmed} from './migrate.mjs';
+import {loadMigrations,planMigrations,preflightMigrationDependencies,assertBackupConfirmed,assertMigrationExecutionEnabled} from './migrate.mjs';
 
 test('migration loader sorts numbered SQL files and computes stable SHA-256 checksums',async()=>{
  const migrations=await loadMigrations();
@@ -17,7 +17,7 @@ test('preflight refuses migration 002 before any write when legacy prerequisites
 test('migration plan is read-only and reports pending migrations',async()=>{
  const migrations=[{name:'001_first.sql',checksum:'a'.repeat(64)},{name:'002_second.sql',checksum:'b'.repeat(64)}];
  const statements=[];
- const client={async query(sql){statements.push(sql);if(sql.includes('to_regclass'))return{rows:[{users:'nexus_demo_users',interests:'nexus_demo_interests',table_name:null}]};return{rows:[]};}};
+ const client={async query(sql){statements.push(sql);if(sql.includes('to_regclass'))return{rows:[{users:'nexus_demo_users',interests:'nexus_demo_interests',table_name:null}]};if(sql.includes('information_schema.tables'))return{rows:[]};return{rows:[]};}};
  const plan=await planMigrations(client,migrations);
  assert.deepEqual(plan.map(x=>x.status),['pending','pending']);
  assert.equal(statements.some(sql=>/^\\s*(CREATE|INSERT|UPDATE|DELETE|ALTER)/i.test(sql)),false);
@@ -35,4 +35,23 @@ test('migration runner refuses schema changes until a restorable backup is confi
  assert.throws(()=>assertBackupConfirmed(plan,false),/verify a restorable database backup first/);
  assert.equal(assertBackupConfirmed(plan,true),true);
  assert.equal(assertBackupConfirmed([{name:'003_rate_limits.sql',status:'applied'}],false),true);
+});
+
+
+test('migration execution requires both explicit opt-in flags',()=>{
+ assert.throws(()=>assertMigrationExecutionEnabled({}),/NEXUS_APPLY_MIGRATIONS/);
+ assert.throws(()=>assertMigrationExecutionEnabled({applyFlag:'true'}),/NEXUS_BACKUP_CONFIRMED/);
+ assert.throws(()=>assertMigrationExecutionEnabled({backupFlag:'true'}),/NEXUS_APPLY_MIGRATIONS/);
+ assert.equal(assertMigrationExecutionEnabled({applyFlag:'true',backupFlag:'true'}),true);
+});
+
+
+test('migration plan refuses to guess the baseline when managed tables exist without a ledger',async()=>{
+ const migrations=[{name:'001_first.sql',checksum:'a'.repeat(64)}];
+ const client={async query(sql){
+  if(sql.includes('to_regclass'))return{rows:[{users:'nexus_demo_users',interests:'nexus_demo_interests',table_name:null}]};
+  if(sql.includes('information_schema.tables'))return{rows:[{table_name:'nexus_observations'},{table_name:'nexus_provider_budget_usage'}]};
+  throw new Error('Unexpected query');
+ }};
+ await assert.rejects(()=>planMigrations(client,migrations),/Untracked NEXUS schema detected.*nexus_observations.*nexus_provider_budget_usage/);
 });

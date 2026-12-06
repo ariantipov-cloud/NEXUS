@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {extractOpportunitySignals} from './opportunity-gap-detector.mjs';
-import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,saveCoreObservation,ensureSchema,extractAndPersistKnowledge,buildProfileInterestRows,resolveProfileLocation,buildOpportunitySignalBatch} from './railway-worker.mjs';
+import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,saveCoreObservation,ensureSchema,extractAndPersistKnowledge,buildProfileInterestRows,resolveProfileLocation,buildOpportunitySignalBatch,loadOpportunityContext,persistOpportunityObservations,loadOpportunityKnowledgeGraph} from './railway-worker.mjs';
 
 test('overlap requires evidence from the actual interest terms',()=>{
  assert.equal(overlap('photography','Photography workshop for beginners').coverage,1);
@@ -73,6 +73,30 @@ test('core observation ingest stores normalized evidence without guessing fixed 
  assert.equal(metadata.semanticExtraction,'pending');
  assert.equal(metadata.publisherDomain,'example.test');
  assert.equal(captured.params[5],'2026-12-05T12:00:00.000Z');
+});
+
+test('core observation persists bounded structured evidence needed by later discovery cycles',async()=>{
+ let captured=null;
+ const client={query:async(sql,params)=>{captured={sql,params};return{rows:[{id:'structured-observation'}]};}};
+ await saveCoreObservation(client,{
+  url:'https://evidence.test/story',title:'Paid pilot confirms demand',provider:'research',
+  domains:['tourism','software'],demandSignals:['unmet_need'],supplySignals:['technology'],
+  evidencePolarity:'contradicting',publisherFamily:'media-group',
+  paidPilot:true,customerInterview:{participants:9,repeatedProblem:true,problemStatement:'Repeated buyer issue'},
+  workingPrototype:{name:'Support API',status:'deployed',verified:true},
+  temporal:{weakSignalScore:.8,trendStrength:.7},
+  privateUserNote:'must never persist arbitrary fields'
+ });
+ const metadata=JSON.parse(captured.params[6]);
+ assert.deepEqual(metadata.domains,['tourism','software']);
+ assert.deepEqual(metadata.demandSignals,['unmet_need']);
+ assert.deepEqual(metadata.supplySignals,['technology']);
+ assert.equal(metadata.evidencePolarity,'contradicting');
+ assert.equal(metadata.publisherFamily,'media-group');
+ assert.equal(metadata.customerInterview.participants,9);
+ assert.equal(metadata.workingPrototype.status,'deployed');
+ assert.equal(metadata.temporal.weakSignalScore,.8);
+ assert.equal(metadata.privateUserNote,undefined);
 });
 
 test('bridge expansion remains domain-neutral and does not inject a topic template',()=>{
@@ -248,4 +272,82 @@ test('opportunity signal batch canonicalizes URLs, merges duplicates and keeps p
  assert.deepEqual(new Set(rows[0].domains),new Set(['tourism','software']));
  assert.deepEqual(rows[0].demandSignals,['unmet_need']);
  assert.equal(rows[0].provider,'google_news');
+});
+
+test('worker loads persisted opportunity history, feedback and prior lifecycle state',async()=>{
+ const calls=[];
+ const repository={
+  async listForUser(userId,options){calls.push(['opportunities',userId,options]);return[
+   {fingerprint:'fp-a',dimensions:{lifecycle:{state:'developing',momentum:.7}}},
+   {fingerprint:'fp-b',dimensions:{}},
+   {dimensions:{lifecycle:{state:'stale'}}}
+  ];},
+  async listFeedback(userId,options){calls.push(['feedback',userId,options]);return[{type:'useful',features:['reason:demand']}];}
+ };
+ const context=await loadOpportunityContext(repository,'tenant-7');
+ assert.deepEqual(calls,[['opportunities','tenant-7',{limit:100}],['feedback','tenant-7',{limit:500}]]);
+ assert.equal(context.priorOpportunities.length,3);
+ assert.deepEqual(context.feedbackEvents,[{type:'useful',features:['reason:demand']}]);
+ assert.deepEqual(context.previousLifecycleStates,{
+  'fp-a':{state:'developing',momentum:.7},
+  'fp-b':null
+ });
+});
+
+test('worker opportunity history loader rejects incomplete repository contracts',async()=>{
+ await assert.rejects(()=>loadOpportunityContext({},'tenant-7'),/Opportunity repository with history methods is required/);
+});
+
+
+test('opportunity evidence signals carry canonical persisted observation UUIDs',async()=>{
+ const ids=['11111111-1111-4111-8111-111111111111','22222222-2222-4222-8222-222222222222'];
+ const calls=[];
+ const client={async query(sql,args){calls.push({sql,args});return{rows:[{id:ids[calls.length-1]}]};}};
+ const input=[
+  {url:'https://www.example.test/story?utm_source=one',title:'Original',snippet:'First source text'},
+  {url:'https://example.test/story',title:'Better',snippet:'Longer source text',relevance:.9},
+  {url:'https://example.test/second',title:'Second',snippet:'Second source text'}
+ ];
+ const persisted=await persistOpportunityObservations(client,input);
+ assert.equal(persisted.writes,2,'canonical duplicate URLs are persisted once');
+ assert.equal(persisted.errors.length,0);
+ assert.equal(persisted.rows[0].observationId,ids[0]);
+ assert.equal(persisted.rows[1].observationId,ids[0]);
+ assert.equal(persisted.rows[2].observationId,ids[1]);
+ const signals=buildOpportunitySignalBatch(persisted.rows);
+ assert.equal(signals[0].id,ids[0]);
+ assert.equal(signals[0].signalUrl,'https://example.test/story');
+ assert.equal(signals[1].id,ids[1]);
+});
+
+
+test('opportunity observation persistence is bounded to selected candidates',async()=>{
+ const calls=[];
+ const client={async query(sql,args){calls.push(args[0]);return{rows:[{id:'33333333-3333-4333-8333-333333333333'}]};}};
+ const input=Array.from({length:4},(_,i)=>({url:'https://example.test/'+i,title:'Candidate '+i,snippet:'Evidence '+i,relevance:4-i}));
+ const persisted=await persistOpportunityObservations(client,input,{limit:2});
+ assert.equal(persisted.selected,2);
+ assert.equal(persisted.writes,2);
+ assert.equal(calls.length,2);
+ assert.ok(persisted.rows[0].observationId);
+ assert.ok(persisted.rows[1].observationId);
+ assert.equal(persisted.rows[2].observationId,undefined);
+ assert.equal(persisted.rows[3].observationId,undefined);
+});
+
+
+test('opportunity engine loads persisted tenant knowledge graph without requiring paid extraction',async()=>{
+ const expected={entities:[{id:'entity-a',evidenceObservationIds:['observation-a']}],relationships:[{id:'edge-a',fromEntityId:'entity-a',toEntityId:'entity-b',evidenceObservationIds:['observation-a'],confidence:.9}],available:true};
+ let called=null;
+ const repository={listGraph:async(userId,options)=>{called={userId,options};return expected;}};
+ const result=await loadOpportunityKnowledgeGraph(repository,'tenant-a');
+ assert.deepEqual(result,expected);
+ assert.equal(called.userId,'tenant-a');
+ assert.deepEqual(called.options,{entityLimit:500,relationshipLimit:1000});
+});
+
+test('opportunity graph loader safely degrades when graph repository is unavailable',async()=>{
+ assert.deepEqual(await loadOpportunityKnowledgeGraph(null,'tenant-a'),{entities:[],relationships:[],available:false});
+ const result=await loadOpportunityKnowledgeGraph({listGraph:async()=>({entities:null,relationships:null,available:false})},'tenant-a');
+ assert.deepEqual(result,{entities:[],relationships:[],available:false});
 });

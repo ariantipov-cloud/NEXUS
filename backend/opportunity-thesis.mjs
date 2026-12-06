@@ -7,7 +7,7 @@ const sourceOf=row=>{try{const raw=row.publisherDomain??row.sourceDomain??row.ur
 const evidenceRef=row=>({signalId:String(row.id),title:text(row.title)||null,source:sourceOf(row),url:text(row.url??row.canonicalUrl)||null,publishedAt:row.publishedAt??row.published_at??null});
 const fieldValues=(rows,keys)=>unique(rows.flatMap(row=>keys.flatMap(key=>Array.isArray(row[key])?row[key].map(x=>typeof x==='string'?x:x?.name??x?.label??''):[row[key]])));
 function compact(values,max=4){return unique(values).slice(0,max);}
-const isRussian=(rows)=>rows.some(row=>/[А-Яа-яЁё]/u.test([row.title,row.summary,row.body].join(' ')));
+const isRussian=(rows,candidate={})=>{const declared=String(candidate.language??candidate.locale??rows.map(row=>row.language??row.lang).find(Boolean)??'').toLowerCase();if(declared)return declared==='ru'||declared.startsWith('ru-');const sample=rows.flatMap(row=>[row.title,row.summary,row.body]).filter(value=>typeof value==='string').join(' ');const cyrillic=(sample.match(/[А-Яа-яЁё]/gu)??[]).length;const latin=(sample.match(/[A-Za-z]/gu)??[]).length;return cyrillic>0&&cyrillic>=latin*.08;};
 const RU_TAXONOMY={
  sports:'спорта',photography:'фотографии',tourism:'туризма',software:'разработки ПО',healthcare:'здравоохранения',
  aviation:'авиации',finance:'финансов',education:'образования',retail:'розничной торговли',technology:'технологий',
@@ -18,25 +18,28 @@ function localizedTerms(values,russian){
  return russian?items.map(value=>RU_TAXONOMY[value]??String(value).replaceAll('_',' ')):items;
 }
 function inferBuyer(candidate,rows){
+ const russian=isRussian(rows,candidate);
  const explicit=first([candidate.targetAudience,...fieldValues(rows,['buyer','customer','customerSegment','customerSegments','targetAudience','audience','userSegment'])]);
  if(explicit)return {value:explicit,basis:'explicit_source_field'};
  const industries=compact(candidate.domains??[],3);
- if(industries.length)return {value:(isRussian(rows)?'Организации в смежных отраслях: ':'Organizations operating in ')+localizedTerms(industries,isRussian(rows)).join(', '),basis:'domain_level_inference'};
+ if(industries.length)return {value:(russian?'Организации в сфере ':'Organizations operating in ')+localizedTerms(industries,russian).join(', '),basis:'domain_level_inference'};
  return {value:null,basis:'not_established'};
 }
 function inferProblem(candidate,rows){
+ const russian=isRussian(rows,candidate);
  const candidateProblem=candidate.problem&&candidate.demandTypes?.length&&candidate.problem===(candidate.demandTypes??[]).join(', ')?null:candidate.problem;
  const explicit=first([...fieldValues(rows,['problem','painPoint','unmetNeed','need','challenge']),candidateProblem]);
  if(explicit)return {value:explicit,basis:candidate.demandTypes?.length&&explicit===(candidate.demandTypes??[]).join(', ')?'demand_type_inference':'explicit_or_extracted_signal'};
  const demand=compact(candidate.demandTypes??[],4);
- return demand.length?{value:(isRussian(rows)?'Наблюдаются признаки спроса: ':'Evidence indicates demand signals: ')+localizedTerms(demand,isRussian(rows)).join(', '),basis:'demand_type_inference'}:{value:null,basis:'not_established'};
+ return demand.length?{value:(russian?'Наблюдаются признаки спроса: ':'Evidence indicates demand signals: ')+localizedTerms(demand,russian).join(', '),basis:'demand_type_inference'}:{value:null,basis:'not_established'};
 }
 function inferSolution(candidate,rows){
+ const russian=isRussian(rows,candidate);
  const candidateSolution=candidate.solution&&candidate.supplyTypes?.length&&candidate.solution===(candidate.supplyTypes??[]).join(', ')?null:candidate.solution;
  const explicit=first([...fieldValues(rows,['solution','capability','product','technology','offering']),candidateSolution]);
  if(explicit)return {value:explicit,basis:candidate.supplyTypes?.length&&explicit===(candidate.supplyTypes??[]).join(', ')?'capability_type_inference':'explicit_or_extracted_signal'};
  const supply=compact(candidate.supplyTypes??[],4);
- return supply.length?{value:(isRussian(rows)?'Доступные возможности: ':'Combine available capabilities: ')+localizedTerms(supply,isRussian(rows)).join(', '),basis:'capability_type_inference'}:{value:null,basis:'not_established'};
+ return supply.length?{value:(russian?'Доступные возможности: ':'Combine available capabilities: ')+localizedTerms(supply,russian).join(', '),basis:'capability_type_inference'}:{value:null,basis:'not_established'};
 }
 function timingAssessment(candidate,rows,now){
  const dates=rows.map(row=>{const raw=row.publishedAt??row.published_at??row.observedAt;const n=typeof raw==='number'?(raw<1e12?raw*1000:raw):Date.parse(raw??'');return Number.isFinite(n)?n:null;}).filter(x=>x!==null);

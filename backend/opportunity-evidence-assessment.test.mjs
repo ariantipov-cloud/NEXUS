@@ -124,3 +124,19 @@ test('explicitly confirmed commitment requires supporting details',()=>{
  assert.equal(assessOpportunityEvidence({signalIds:[noDetails.id]},[noDetails]).commercial.sourceCount,0);
  assert.equal(assessOpportunityEvidence({signalIds:[withDetails.id]},[withDetails]).commercial.sourceCount,1);
 });
+
+
+test('validated opportunity snapshots retain supporting, contradictory and context evidence roles',()=>{
+ const rows=[
+  {id:'support',publisherDomain:'buyer.example',title:'Customers signed paid pilots',paidPilot:true},
+  {id:'against',publisherDomain:'review.example',title:'The product failed and was discontinued'},
+  {id:'context',publisherDomain:'analyst.example',title:'A neutral market overview'}
+ ];
+ const candidate={kind:'market_gap',subtype:'multi_source_intersection',signalIds:rows.map(x=>x.id),domains:['software'],demandTypes:['unmet_need'],supplyTypes:['technology'],hasDemand:true,hasSupply:true,structured:true,compatibility:.8,evidence:[]};
+ const result=validateOpportunity(candidate,{signals:rows,now:Date.parse('2026-12-06T12:00:00Z')});
+ const byId=Object.fromEntries(result.evidence.map(x=>[x.id,x]));
+ assert.equal(byId.support.evidenceRole,'supporting');
+ assert.equal(byId.against.evidenceRole,'contradicting');
+ assert.equal(byId.context.evidenceRole,'context');
+ assert.ok(byId.against.evidenceConfidence>0);
+});

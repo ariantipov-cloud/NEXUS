@@ -9,6 +9,7 @@ import {normalizeObservation,normalizeEntity,normalizeRelationship} from './info
 import {createPostgresRepositories} from './postgres-repositories.mjs';
 import {saveCoreObservation,ensureSchema} from './railway-worker.mjs';
 import {createOpportunityEngine} from './opportunity-engine.mjs';
+import {validateOpportunity} from './opportunity-validation.mjs';
 import {exportTenantOpportunityDataset} from './opportunity-dataset-exporter.mjs';
 import {createDiscoveryService} from './discovery-service.mjs';
 import {createApiV1Handler} from './api-v1-handler.mjs';
@@ -104,7 +105,50 @@ try{
  assert.ok(stored.id);
  const feedbackRow=await opportunityRepo.recordFeedback('ci-opportunity-user',stored.id,{type:'useful',features:['market_gap'],note:'integration'});
  assert.ok(feedbackRow.id);
+
  assert.equal((await opportunityRepo.listFeedback('ci-opportunity-user')).length,1);
+
+ // Exercise contradiction handling, normalized evidence polarity, durable lifecycle history,
+ // and feedback retrieval against a real PostgreSQL instance.
+ const evidenceRows=[
+  {url:'https://ci.test/buyer-proof',provider:'buyer-report',title:'Customer signed a paid pilot for multilingual support',snippet:'Repeated buyer interviews confirm the problem.',paidPilot:true,customerInterview:{participants:8,repeatedProblem:true},publisherDomain:'buyer-proof.example'},
+  {url:'https://ci.test/vendor-proof',provider:'vendor-report',title:'A deployed multilingual support prototype is operating',snippet:'The working service is deployed for customers.',workingPrototype:{name:'Support prototype',status:'deployed'},publisherDomain:'vendor-proof.example'},
+  {url:'https://ci.test/contradiction-a',provider:'independent-review-a',title:'The product failed and was discontinued',snippet:'Independent review reports failure.',evidencePolarity:'contradicting',publisherDomain:'review-a.example'},
+  {url:'https://ci.test/contradiction-b',provider:'independent-review-b',title:'No demand and the service was closed',snippet:'Independent report confirms the service closed.',evidencePolarity:'contradicting',publisherDomain:'review-b.example'}
+ ];
+ const evidenceIds=[];
+ for(const row of evidenceRows)evidenceIds.push(await saveCoreObservation(client,row));
+ const validationSignals=(await createPostgresRepositories(pool).observations.listRecent({limit:100})).filter(row=>evidenceIds.includes(row.id));
+ assert.equal(validationSignals.length,evidenceRows.length,'Structured evidence must be rehydrated from PostgreSQL');
+ assert.ok(validationSignals.some(row=>row.evidencePolarity==='contradicting'));
+ assert.ok(validationSignals.some(row=>row.workingPrototype?.status==='deployed'));
+ assert.ok(validationSignals.some(row=>row.customerInterview?.repeatedProblem===true));
+ const contradictionCandidate={kind:'cross_domain',subtype:'multi_source_intersection',signalIds:evidenceIds,domains:['tourism','software'],demandTypes:['unmet_need'],supplyTypes:['technology'],hasDemand:true,hasSupply:true,structured:true,compatibility:.9,evidence:[]};
+ const contradicted=validateOpportunity(contradictionCandidate,{signals:validationSignals,now:Date.now()});
+ assert.equal(contradicted.status,'invalidated','Two independent contradictions must invalidate the hypothesis');
+ assert.equal(contradicted.validated,false);
+ assert.equal(contradicted.evidence.filter(x=>x.evidenceRole==='contradicting').length,2);
+ const historyFingerprint='ci-lifecycle-history';
+ const historyBase={fingerprint:historyFingerprint,title:'Lifecycle history regression',kind:'cross_domain',subtype:'multi_source_intersection',score:contradicted.score,confidence:contradicted.confidence,risk:contradicted.risk,hypothesis:contradicted.hypothesis,evidence:contradicted.evidence,domains:contradicted.domains,nextActions:contradicted.nextActions};
+ await opportunityRepo.upsert('ci-opportunity-user',{...historyBase,status:'emerging',dimensions:{...contradicted.dimensions,lifecycle:{state:'emerging'}}});
+ await opportunityRepo.upsert('ci-opportunity-user',{...historyBase,status:'invalidated',dimensions:{...contradicted.dimensions,lifecycle:{state:'maturing'}}});
+ await opportunityRepo.upsert('ci-opportunity-user',{...historyBase,status:'invalidated',dimensions:{...contradicted.dimensions,lifecycle:{state:'dormant'}}});
+ const historyItem=(await opportunityRepo.listForUser('ci-opportunity-user',{limit:100})).find(x=>x.fingerprint===historyFingerprint);
+ assert.ok(historyItem);
+ assert.equal(historyItem.status,'invalidated');
+ assert.equal(historyItem.dimensions.lifecycleHistory.length,3,'Lifecycle transitions must survive repeated upserts');
+ assert.deepEqual(historyItem.dimensions.lifecycleHistory.map(x=>[x.from,x.to]),[[null,'emerging'],['emerging','maturing'],['maturing','dormant']]);
+ const normalizedRoles=await pool.query('SELECT observation_id,evidence_role,confidence FROM nexus_opportunity_evidence WHERE user_id=$1 AND opportunity_id=$2',['ci-opportunity-user',historyItem.id]);
+ assert.equal(normalizedRoles.rows.filter(x=>x.evidence_role==='contradicting').length,2,'Contradicting evidence must not be stored as supporting');
+ assert.ok(normalizedRoles.rows.every(x=>Number(x.confidence)>=0&&Number(x.confidence)<=1));
+ const storedLearning=await opportunityRepo.recordFeedback('ci-opportunity-user',historyItem.id,{type:'useful',features:['cross_domain','multi_source_intersection','tourism','reason:evidence'],note:'integration learning'});
+ assert.ok(storedLearning.id);
+ const learnedEvents=await opportunityRepo.listFeedback('ci-opportunity-user',{limit:20});
+ assert.ok(learnedEvents.some(x=>x.features.includes('reason:evidence')),'Opportunity feedback must be available to the learning loop');
+ const learnedEngine=await createOpportunityEngine().discover({signals:validationSignals,feedbackEvents:learnedEvents,previousLifecycleStates:{[historyFingerprint]:'dormant'},priorOpportunities:[historyItem],now:Date.now()});
+ assert.equal(learnedEngine.diagnostics.personalized,true,'Persisted feedback must activate bounded preference learning');
+ assert.equal(learnedEngine.diagnostics.feedbackEventsUsed,learnedEvents.length);
+
 }finally{client.release();await pool.end();}
 
 const env={

@@ -81,7 +81,7 @@ export function assessOpportunityEvidence(candidate,signals=[]){
   const polarity=negative?'contradicting':positive?'supporting':'neutral';
   const directDemandProof=directDemand(row),directFeasibilityProof=directFeasibility(row),commercialProof=directCommercial(row);
   const demandProof=directDemandProof||(row.demandSignals??[]).length>0||/(customer interview|waitlist|paid pilot|signed contract|purchase|paying customer|willingness to pay|плат.*клиент|лист ожидания|интервью.*клиент|оплат.*пилот)/iu.test(content);
-  const feasibilityProof=directFeasibilityProof||(row.supplySignals??[]).length>0;
+  const feasibilityProof=directFeasibilityProof||commercialProof||(row.supplySignals??[]).length>0;
   const barriers=unique([...(Array.isArray(row.barriers)?row.barriers:[]),...(Array.isArray(row.risks)?row.risks:[]),...(Array.isArray(row.constraints)?row.constraints:[]),...(BARRIERS.test(content)?[content.slice(0,240)]:[])]);
   const direct=demandProof||feasibilityProof;
   const strength=polarity==='neutral'?.15:clamp((explicit?.95:direct?.95:.55)+(row.sourceQuality?clamp(row.sourceQuality)*.05:0));
@@ -92,7 +92,7 @@ export function assessOpportunityEvidence(candidate,signals=[]){
  const independentKeys=buildIndependentKeys(items);
  const independentById=new Map(items.map((item,index)=>[item.id,independentKeys[index]]));
  const independentCount=unique(independentKeys).length;
- const supportingSources=unique(supporting.map(x=>independentById.get(x.id)).filter(Boolean)),contradictingSources=unique(contradicting.map(x=>independentById.get(x.id)).filter(Boolean));
+ const supportingSources=unique(supporting.map(x=>independentById.get(x.id)??x.sourceFamily??x.source).filter(Boolean)),contradictingSources=unique(contradicting.map(x=>independentById.get(x.id)??x.sourceFamily??x.source).filter(Boolean));
  const domainSupportingSources=unique(supporting.map(x=>x.source).filter(x=>x&&x!=='unknown')),domainContradictingSources=unique(contradicting.map(x=>x.source).filter(x=>x&&x!=='unknown'));
  const mean=items.length?items.reduce((n,x)=>n+x.strength,0)/items.length:0;
  const supportScore=supporting.length?clamp(supporting.reduce((n,x)=>n+x.strength,0)/supporting.length*Math.min(1,supportingSources.length/2)):0;

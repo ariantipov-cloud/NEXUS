@@ -5,8 +5,8 @@ export function evaluateOpportunityLifecycle(opportunity,{signals=[],now=Date.no
  const times=rows.map(x=>x.time),firstSeen=times[0]??null,lastSeen=times.at(-1)??null,ageDays=firstSeen===null?0:Math.max(0,(now-firstSeen)/86400000),days=[...new Set(times.map(t=>new Date(t).toISOString().slice(0,10)))],split=times.length?times[Math.floor(times.length/2)]:0,older=times.filter(t=>t<=split).length,recent=times.filter(t=>t>split).length;
  const acceleration=clamp((recent/Math.max(1,older)-.65)/1.8),gapDays=lastSeen===null?Infinity:Math.max(0,(now-lastSeen)/86400000),sourceCount=new Set(rows.map(x=>x.source)).size;
  let state='nascent';
- if(gapDays>45)state='dormant';
- else if(gapDays>18)state='declining';
+ if(lastSeen!==null&&gapDays>45)state='dormant';
+ else if(lastSeen!==null&&gapDays>18)state='declining';
  else if(rows.length>=6&&ageDays>=21&&acceleration<.2)state='mature';
  else if(rows.length>=4&&days.length>=3)state='maturing';
  else if(rows.length>=2&&acceleration>=.35)state='accelerating';
