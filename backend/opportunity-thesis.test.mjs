@@ -55,4 +55,8 @@ test('early Russian opportunity hypotheses avoid synthetic English capability bo
  assert.match(thesis.oneLine,/Гипотеза на стыке/);
  assert.doesNotMatch(thesis.oneLine,/Combine available capabilities|Evidence indicates demand signals/);
  assert.match(thesis.oneLine,/Нужны подтверждения/);
+ assert.match(thesis.buyer.value,/Организации в сфере/);
+ assert.match(thesis.problem.value,/Наблюдаются признаки спроса/);
+ assert.match(thesis.solution.value,/Доступные возможности/);
+ assert.doesNotMatch([thesis.buyer.value,thesis.problem.value,thesis.solution.value].join(' '),/Organizations operating|Evidence indicates|Combine available capabilities/);
 });
