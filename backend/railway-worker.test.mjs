@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,saveCoreObservation,ensureSchema,extractAndPersistKnowledge,buildProfileInterestRows,resolveProfileLocation} from './railway-worker.mjs';
+import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,saveCoreObservation,ensureSchema,extractAndPersistKnowledge,buildProfileInterestRows,resolveProfileLocation,buildOpportunitySignalBatch} from './railway-worker.mjs';
 
 test('overlap requires evidence from the actual interest terms',()=>{
  assert.equal(overlap('photography','Photography workshop for beginners').coverage,1);
@@ -218,4 +218,18 @@ test('worker uses only explicitly enabled coarse profile location for opportunit
  assert.equal(resolveProfileLocation({location:{city:'Nha Trang',country:'Vietnam'},privacy:{useLocation:false}}),null);
  assert.equal(resolveProfileLocation({location:'Nha Trang, Vietnam',privacy:{useLocation:true}}),'Nha Trang, Vietnam');
  assert.equal(resolveProfileLocation({location:{street:'Private street',latitude:12.2,longitude:109.1},privacy:{useLocation:true}}),null);
+});
+
+test('opportunity signal batch canonicalizes URLs, merges duplicates and keeps provenance',()=>{
+ const rows=buildOpportunitySignalBatch([
+  {url:'https://www.example.test/story?utm_source=a',title:'Original title',provider:'tavily',relevance:.4,domains:['tourism'],entities:['guest support']},
+  {url:'https://example.test/story',title:'Better title',provider:'google_news',relevance:.9,domains:['software'],entities:['guest support'],demandSignals:['unmet_need']},
+  {url:'not-a-url',title:'Invalid source'}
+ ]);
+ assert.equal(rows.length,1);
+ assert.equal(rows[0].id,'https://example.test/story');
+ assert.equal(rows[0].title,'Better title');
+ assert.deepEqual(new Set(rows[0].domains),new Set(['tourism','software']));
+ assert.deepEqual(rows[0].demandSignals,['unmet_need']);
+ assert.equal(rows[0].provider,'google_news');
 });
