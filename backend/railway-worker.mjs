@@ -303,7 +303,16 @@ async function run(){
    if(opportunitySignals.length){
     try{
      const result=await createOpportunityEngine({defaultLimit:10,minScore:.2}).discover({signals:opportunitySignals,profile:user.profile??{},knowledgeGraph:{},feedbackEvents:[],priorOpportunities:[],now:Date.now(),limit:10});
-     opportunityRuns++;opportunitySignalsScanned+=opportunitySignals.length;opportunityCandidates+=result.diagnostics.candidateCount;opportunityItems+=result.items.length;opportunityValidated+=result.diagnostics.validated;opportunityActionable+=result.diagnostics.actionable;\n     if(schemaRow.opportunities){\n      const opportunityRepository=createPostgresRepositories(client).opportunities;\n      for(const item of result.items){\n       try{\n        await opportunityRepository.upsert(String(user.id),{fingerprint:String(item.fingerprint??item.id),title:String(item.title??item.thesis?.oneLine??'Untitled opportunity').slice(0,500),status:String(item.status??'detected'),score:Number(item.score??item.rankScore??0),confidence:Number(item.confidence??0),risk:Number(item.risk??1),kind:String(item.kind??'emerging_opportunity'),subtype:String(item.subtype??'general'),dimensions:item.dimensions??{},hypothesis:item.hypothesis??{},evidence:Array.isArray(item.evidence)?item.evidence:[],domains:Array.isArray(item.domains)?item.domains:[],nextActions:Array.isArray(item.nextActions)?item.nextActions:[]});\n        opportunityPersisted++;\n       }catch(error){opportunityErrors.push({userId:String(user.id),fingerprint:String(item.fingerprint??item.id),error:String(error).slice(0,240)});}\n      }\n     }
+     opportunityRuns++;opportunitySignalsScanned+=opportunitySignals.length;opportunityCandidates+=result.diagnostics.candidateCount;opportunityItems+=result.items.length;opportunityValidated+=result.diagnostics.validated;opportunityActionable+=result.diagnostics.actionable;
+     if(schemaRow.opportunities){
+      const opportunityRepository=createPostgresRepositories(client).opportunities;
+      for(const item of result.items){
+       try{
+        await opportunityRepository.upsert(String(user.id),{fingerprint:String(item.fingerprint??item.id),title:String(item.title??item.thesis?.oneLine??'Untitled opportunity').slice(0,500),status:String(item.status??'detected'),score:Number(item.score??item.rankScore??0),confidence:Number(item.confidence??0),risk:Number(item.risk??1),kind:String(item.kind??'emerging_opportunity'),subtype:String(item.subtype??'general'),dimensions:item.dimensions??{},hypothesis:item.hypothesis??{},evidence:Array.isArray(item.evidence)?item.evidence:[],domains:Array.isArray(item.domains)?item.domains:[],nextActions:Array.isArray(item.nextActions)?item.nextActions:[]});
+        opportunityPersisted++;
+       }catch(error){opportunityErrors.push({userId:String(user.id),fingerprint:String(item.fingerprint??item.id),error:String(error).slice(0,240)});}
+      }
+     }
      if(opportunitySamples.length<8)opportunitySamples.push(...result.items.slice(0,8-opportunitySamples.length).map(item=>({title:item.thesis?.oneLine??item.title,kind:item.kind,subtype:item.subtype,score:item.rankScore,confidence:item.confidence,risk:item.risk,status:item.status,validated:item.validated,actionable:item.actionable,rankTier:item.rankTier,domains:item.domains,signalCount:item.dimensions?.signalCount,independentSources:item.dimensions?.independentSourceCount,missingEvidence:item.thesis?.missingEvidence??[]})));
     }catch(error){opportunityErrors.push({userId:String(user.id),error:String(error).slice(0,240)});}
    }
