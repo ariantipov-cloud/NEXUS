@@ -16,7 +16,7 @@ const overlap=(a,b)=>{if(!a.size||!b.size)return 0;let n=0;for(const t of a)if(b
 const CAUSE=/(because|due to|driven by|caused by|result of|leads? to|triggered by|therefore|из-за|вследствие|привел[аои]? к|причин[аы]|спровоцир)/iu;
 const TEMPORAL=/(following|after|после|вслед за)/iu;
 const NEGATION=/(not|no longer|without|failed to|did not|не\s|нет\s|без\s|не удалось|не привел|не вызвал)/iu;
-const BENEFICIARY=/(customers?|buyers?|users?|suppliers?|manufacturers?|farmers?|patients?|schools?|hospitals?|businesses|consumers?|покупател|клиент|пользовател|поставщик|производител|фермер|пациент|школ|больниц|предприяти|потребител)/iu;
+const BENEFICIARY=/(customers?|buyers?|users?|suppliers?|manufacturers?|farmers?|patients?|schools?|hospitals?|businesses|consumers?|покупател|клиент|пользовател|поставщик|производител|фермер|пациент|школ|больниц|предприяти|потребител)/giu;
 const MECHANISM=/(because|due to|driven by|caused by|result of|leads? to|triggered by|therefore|as a result|из-за|вследствие|поскольку|привел[аои]? к|причин[аы]|спровоцир|в результате|из-за|что вызвало)/iu;
 const CONTRADICTION=/(no evidence|did not lead|failed to cause|unrelated|not associated|не привел|не вызвал|не связано|связи не обнаружено|не повлияло)/iu;
 function relationAssessment(a,b,{explicit,temporalWording,entity,lexical,independentSources,gap}){
