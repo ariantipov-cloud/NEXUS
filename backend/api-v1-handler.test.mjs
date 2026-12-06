@@ -62,5 +62,5 @@ test('malformed percent-encoding in resource IDs returns a client error',async()
  const h=createApiV1Handler({authenticate:async()=>({id:'tenant-a'}),sources:{listPublicStatus:async()=>[]},discovery:{getOpportunity:async()=>({})}});
  const response=await h(req('/api/v1/opportunities/%E0%A4%A','GET'));
  assert.equal(response.status,400);
- assert.deepEqual(await response.json(),{error:'invalid_path_encoding'});
+ assert.deepEqual(await response.json(),{error:'invalid_opportunity_id'});
 });
