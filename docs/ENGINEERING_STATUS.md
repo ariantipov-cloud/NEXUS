@@ -115,3 +115,13 @@ The benchmark is synthetic regression coverage only. It is not evidence of live-
 - Added a generic evidence-link helper using explicit shared entities, graph relationships, or multiple specific shared terms with common noise words excluded.
 - Knowledge extraction now accepts open-vocabulary entity types and relation predicates. The Worker has an opt-in, bounded extraction path that validates exact source quotes and checks all tenant graph and budget tables before persisting. It remains disabled unless `NEXUS_KNOWLEDGE_EXTRACTION_ENABLED=true`, a server-side key, daily/monthly micro-USD limits, per-batch estimates and input/output token rates are configured. Budget reservations are per user; exhaustion skips extraction.
 - Production migrations were not applied, production Search API was not replaced, and no live knowledge extraction was enabled. CI must pass before this iteration is considered verified; labelled live-data precision remains unmeasured.
+
+
+## Global discovery and geographic neutrality — 2026-12-06
+- NEXUS retrieval is domain- and geography-neutral by default. User/device/profile location is contextual metadata, not an implicit hard filter for global queries.
+- Explicit locations in a query take precedence. Device/profile location may constrain retrieval only when the query explicitly requests local context (for example, “near me”) or the caller explicitly sets `useUserLocation=true` / `scope=local`.
+- Global queries must remain eligible for evidence from any country. Cross-region relationships are evaluated by evidence, entities, time and causal/structural links; geographic proximity alone neither creates nor blocks a relationship.
+- Local discovery is a specialized scope, not the default behavior of the intelligence core. OSM remains a location-only context provider and must not define the global retrieval strategy.
+- Evaluation corpus must be geographically balanced and multilingual. Include global/no-location queries, explicit city/country queries across multiple regions, near-me queries with injected location context, cross-border signal pairs, and hard negatives where location is mentioned but is not the topic.
+- Do not tune retrieval thresholds or benchmarks solely against Nha Trang or any single city. Local Nha Trang examples may remain as one small slice of the evaluation set.
+- Current implementation adds explicit global/local query scope and prevents profile/device location from silently constraining global queries. Regression tests cover global-query neutrality and explicit near-me context. Await full CI before treating this change as verified.
