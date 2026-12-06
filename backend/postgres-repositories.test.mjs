@@ -79,3 +79,20 @@ test('persisted opportunity restores rank breakdown, commercial thesis, evidence
  assert.equal(result.evidenceAssessment.supportingSourceCount,3);
  assert.equal(result.explanations[0].code,'evidence_coverage');
 });
+
+
+test('opportunity upsert initializes and bounds lifecycle transition history in the durable snapshot',async()=>{
+ let sql='';
+ const db={async query(statement,params=[]){sql=statement;return{rows:[{...opportunityRow,dimensions:JSON.parse(params[9])}],rowCount:1};}};
+ const repo=createPostgresRepositories(db);
+ await repo.opportunities.upsert('tenant-history',{
+  fingerprint:'fp-history',title:'Lifecycle test',status:'emerging',score:.5,confidence:.5,risk:.4,
+  kind:'market_gap',subtype:'demand_gap',dimensions:{lifecycle:{state:'emerging',transition:null}},
+  hypothesis:{},evidence:[],domains:['software'],nextActions:[]
+ });
+ assert.match(sql,/lifecycleHistory/);
+ assert.match(sql,/jsonb_array_elements/);
+ assert.match(sql,/LIMIT 50/);
+ assert.match(sql,/IS DISTINCT FROM EXCLUDED\.dimensions #>> '\{lifecycle,state\}'/);
+ assert.match(sql,/jsonb_build_object\('from',NULL,'to'/);
+});
