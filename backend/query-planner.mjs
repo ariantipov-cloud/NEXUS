@@ -40,16 +40,29 @@ const hasTerm = (tokens,term)=>tokens.some(t=>sameTerm(t,term));
 function detectLanguage(raw){const t=tokenize(raw),ru=t.filter(x=>/[а-яё]/i.test(x)).length,en=t.filter(x=>/[a-z]/i.test(x)).length;return ru>en?'ru':en>ru?'en':'und';}
 const GENERIC_LOCATION_STOP=new Set('the this next last today tomorrow tonight weekend week month year events event meetup meetups concerts concert news latest recent buy buying sell sale rent rental lease for to with and or near me internet online world network интернете онлайн мире сети мероприятие мероприятия концерт концерты афиша сегодня завтра выходные неделе месяц купить куплю продать продажа аренда снять ищу найди найти'.split(' '));
 function extractLocations(raw){
- const known=LOCATION_ALIASES.filter(x=>x.re.test(raw)).map(x=>x.key);
- if(known.length)return known;
- const patterns=[/(?:\b(?:in|near|around|at)\s+)([\p{L}][\p{L}'-]*(?:\s+[\p{L}][\p{L}'-]*){0,2})/iu,/(?:^|\s)(?:в|во|около|возле|рядом\s+с|недалеко\s+от)\s+([\p{L}][\p{L}'-]*(?:\s+[\p{L}][\p{L}'-]*){0,2})/iu];
- for(const pattern of patterns){
-  const match=String(raw??'').match(pattern);if(!match)continue;
-  const words=match[1].trim().split(/\s+/u),location=[];
-  for(const word of words){const token=word.toLocaleLowerCase();if(GENERIC_LOCATION_STOP.has(token))break;location.push(word);}
-  if(location.length&&location.length<=3)return [location.join(' ')];
- }
- return [];
+ const source=String(raw??'');
+ const known=LOCATION_ALIASES.filter(x=>x.re.test(source)).map(x=>x.key);
+ const found=[...known];
+ const addPhrase=value=>{
+  const parts=String(value??'').split(/\\s+(?:and|or|и|или)\\s+|[,;]\\s*/iu);
+  for(const part of parts){
+   const words=part.trim().split(/\\s+/u),location=[];
+   for(const word of words){const token=word.toLocaleLowerCase().replace(/[.!?]+$/u,'');if(GENERIC_LOCATION_STOP.has(token))break;location.push(word.replace(/[.!?]+$/u,''));}
+   if(location.length&&location.length<=3){
+    const value=location.join(' ').trim();
+    if(value&&!found.some(x=>x.toLocaleLowerCase()===value.toLocaleLowerCase()))found.push(value);
+   }
+  }
+ };
+ // Explicit comparisons are important: a query can intentionally span several countries.
+ const between=source.match(/\\bbetween\\s+([\\p{L}][\\p{L}'-]*(?:\\s+[\\p{L}][\\p{L}'-]*){0,2})\\s+and\\s+([\\p{L}][\\p{L}'-]*(?:\\s+[\\p{L}][\\p{L}'-]*){0,2})/iu);
+ if(between){addPhrase(between[1]);addPhrase(between[2]);}
+ const patterns=[
+  /(?:\\b(?:in|near|around|at|across)\\s+)([\\p{L}][\\p{L}'-]*(?:\\s+[\\p{L}][\\p{L}'-]*){0,3})/giu,
+  /(?:^|\\s)(?:в|во|около|возле|рядом\\s+с|недалеко\\s+от)\\s+([\\p{L}][\\p{L}'-]*(?:\\s+[\\p{L}][\\p{L}'-]*){0,3})/giu
+ ];
+ for(const pattern of patterns){for(const match of source.matchAll(pattern))addPhrase(match[1]);}
+ return unique(found).slice(0,5);
 }
 function extractDate(raw){
  const q=raw.toLocaleLowerCase();
