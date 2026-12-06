@@ -305,3 +305,22 @@ test('empty customer interview objects and zero counts do not qualify as direct 
  assert.equal(result.dimensions.directDemandSourceCount,0);
  assert.equal(result.validated,false);
 });
+
+test('non-substantive evidence payloads cannot satisfy direct demand or feasibility gates',()=>{
+ const weakDemand={id:'weak-interview',publisherDomain:'buyer-a.example',title:'Customers discuss a new tool',customerInterview:{notes:'Some people discussed an idea'}};
+ const weakSupply={id:'planned-prototype',publisherDomain:'vendor-b.example',title:'Prototype is planned',workingPrototype:{name:'Future platform',status:'planned'}};
+ const candidate={kind:'market_gap',subtype:'cost_gap',signalIds:[weakDemand.id,weakSupply.id],domains:['tourism','software'],demandTypes:['unmet_need'],supplyTypes:['technology'],compatibility:.9,structured:true};
+ const result=validateOpportunity(candidate,{signals:[weakDemand,weakSupply],now});
+ assert.equal(result.dimensions.directDemandSourceCount,0);
+ assert.equal(result.dimensions.directFeasibilitySourceCount,0);
+ assert.equal(result.validated,false);
+});
+test('substantive interview and deployed prototype evidence pass direct evidence gates',()=>{
+ const buyer={id:'buyer-proof',publisherDomain:'buyer-a.example',title:'Operators report a repeated support problem',customerInterview:{participants:7,repeatedProblem:true}};
+ const vendor={id:'vendor-proof',publisherDomain:'vendor-b.example',title:'A deployed prototype is operating',workingPrototype:{name:'Support platform',status:'deployed'}};
+ const candidate={kind:'market_gap',subtype:'cost_gap',signalIds:[buyer.id,vendor.id],domains:['tourism','software'],demandTypes:['unmet_need'],supplyTypes:['technology'],compatibility:.9,structured:true};
+ const result=validateOpportunity(candidate,{signals:[buyer,vendor],now});
+ assert.equal(result.dimensions.directDemandSourceCount,1);
+ assert.equal(result.dimensions.directFeasibilitySourceCount,1);
+ assert.ok(result.validated);
+});
