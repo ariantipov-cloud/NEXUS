@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {extractOpportunitySignals} from './opportunity-gap-detector.mjs';
-import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,saveCoreObservation,ensureSchema,extractAndPersistKnowledge,buildProfileInterestRows,resolveProfileLocation,buildOpportunitySignalBatch,loadOpportunityContext} from './railway-worker.mjs';
+import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,saveCoreObservation,ensureSchema,extractAndPersistKnowledge,buildProfileInterestRows,resolveProfileLocation,buildOpportunitySignalBatch,loadOpportunityContext,persistOpportunityObservations} from './railway-worker.mjs';
 
 test('overlap requires evidence from the actual interest terms',()=>{
  assert.equal(overlap('photography','Photography workshop for beginners').coverage,1);
@@ -272,4 +272,26 @@ test('worker loads persisted opportunity history, feedback and prior lifecycle s
 
 test('worker opportunity history loader rejects incomplete repository contracts',async()=>{
  await assert.rejects(()=>loadOpportunityContext({},'tenant-7'),/Opportunity repository with history methods is required/);
+});
+
+
+test('opportunity evidence signals carry canonical persisted observation UUIDs',async()=>{
+ const ids=['11111111-1111-4111-8111-111111111111','22222222-2222-4222-8222-222222222222'];
+ const calls=[];
+ const client={async query(sql,args){calls.push({sql,args});return{rows:[{id:ids[calls.length-1]}]};}};
+ const input=[
+  {url:'https://www.example.test/story?utm_source=one',title:'Original',snippet:'First source text'},
+  {url:'https://example.test/story',title:'Better',snippet:'Longer source text',relevance:.9},
+  {url:'https://example.test/second',title:'Second',snippet:'Second source text'}
+ ];
+ const persisted=await persistOpportunityObservations(client,input);
+ assert.equal(persisted.writes,2,'canonical duplicate URLs are persisted once');
+ assert.equal(persisted.errors.length,0);
+ assert.equal(persisted.rows[0].observationId,ids[0]);
+ assert.equal(persisted.rows[1].observationId,ids[0]);
+ assert.equal(persisted.rows[2].observationId,ids[1]);
+ const signals=buildOpportunitySignalBatch(persisted.rows);
+ assert.equal(signals[0].id,ids[0]);
+ assert.equal(signals[0].signalUrl,'https://example.test/story');
+ assert.equal(signals[1].id,ids[1]);
 });
