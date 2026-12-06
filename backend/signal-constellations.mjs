@@ -13,6 +13,10 @@ const norm=s=>String(s??'').normalize('NFKC').toLocaleLowerCase();
 const terms=s=>uniq(normalizedTokens(norm(s)).filter(x=>!STOP.has(x)&&!GENERIC.has(x)&&!['новост','обновлен','технолог'].includes(x)));
 const timeOf=x=>{const v=x.publishedAt??x.published_at??x.observedAt??x.createdAt;const n=typeof v==='number'?(v<1e12?v*1000:v):Date.parse(v??'');return Number.isFinite(n)?n:null;};
 const sourceOf=x=>publisherIdentity(x);
+const sourceFamily=x=>{
+ const family=[x.publisherFamily,x.publisherGroup,x.publisherOwner,x.parentPublisher,x.sourceFamily,x.sourceNetwork,x.provenance?.publisherFamily,x.provenance?.publisherOwner].find(v=>typeof v==='string'&&v.trim());
+ return family?'family:'+family.normalize('NFKC').trim().toLowerCase():publisherIdentity(x);
+};
 const domainOf=x=>(Array.isArray(x.domains)?x.domains:Array.isArray(x.categories)?x.categories:[x.domain??x.category]).filter(Boolean).map(v=>norm(v).trim()).filter(Boolean);
 const textOf=x=>[x.title,x.summary,x.body,x.description,x.problem,x.solution].filter(Boolean).join(' ');
 const overlap=(a,b)=>{const A=new Set(a),B=new Set(b);if(!A.size||!B.size)return 0;let n=0;for(const t of A)if(B.has(t))n++;return n/(A.size+B.size-n);};
@@ -35,15 +39,15 @@ function components(rows,threshold){
 }
 export function detectSignalConstellations(signals=[],{now=Date.now(),windowDays=45,minSignals=3,minSources=2,minActiveDays=2}={}){
  const geoTypes=new Set(['place','location','city','country','region','address','geographic_area','landmark','district','state','province']);
- const rows=(signals??[]).map(raw=>({raw,id:canonical(raw),time:timeOf(raw),source:sourceOf(raw),domains:domainOf(raw),entities:(raw.entities??[]).filter(e=>typeof e==='object'&&e?.name&&!geoTypes.has(norm(e?.type).replaceAll(' ','_'))).map(e=>norm(e.name)).filter(Boolean),terms:terms(textOf(raw))}))
+ const rows=(signals??[]).map(raw=>({raw,id:canonical(raw),time:timeOf(raw),source:sourceOf(raw),family:sourceFamily(raw),domains:domainOf(raw),entities:(raw.entities??[]).filter(e=>typeof e==='object'&&e?.name&&!geoTypes.has(norm(e?.type).replaceAll(' ','_'))).map(e=>norm(e.name)).filter(Boolean),terms:terms(textOf(raw))}))
   .filter(x=>x.id&&x.time!==null&&x.time<=now+86400000&&x.time>=now-windowDays*86400000&&x.terms.length>=2);
  const groups=components(rows,.13),out=[];
  for(const group of groups){
-  const sources=uniq(group.map(x=>x.source).filter(x=>x!=='unknown'));
+  const sources=uniq(group.map(x=>x.family).filter(x=>x!=='unknown'));
   const days=uniq(group.map(x=>new Date(x.time).toISOString().slice(0,10)));
   if(group.length<minSignals||sources.length<minSources||days.length<minActiveDays)continue;
   const freq=new Map();
-  for(const row of group)for(const term of row.terms){const x=freq.get(term)??{count:0,sources:new Set(),days:new Set(),ids:[]};x.count++;x.sources.add(row.source);x.days.add(new Date(row.time).toISOString().slice(0,10));x.ids.push(row.id);freq.set(term,x);}
+  for(const row of group)for(const term of row.terms){const x=freq.get(term)??{count:0,sources:new Set(),days:new Set(),ids:[]};x.count++;x.sources.add(row.family);x.days.add(new Date(row.time).toISOString().slice(0,10));x.ids.push(row.id);freq.set(term,x);}
   const motifs=[...freq.entries()].filter(([term,x])=>term.length>=4&&x.count>=2&&x.sources.size>=2).map(([term,x])=>({term,count:x.count,sourceCount:x.sources.size,activeDays:x.days.size,signalIds:uniq(x.ids)})).sort((a,b)=>b.sourceCount-a.sourceCount||b.activeDays-a.activeDays||b.count-a.count).slice(0,8);
   if(!motifs.length)continue;
   const ordered=[...group].sort((a,b)=>a.time-b.time),split=ordered[Math.floor(ordered.length/2)],older=ordered.filter(x=>x.time<=split.time),recent=ordered.filter(x=>x.time>split.time);

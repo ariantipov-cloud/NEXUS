@@ -57,3 +57,14 @@ test('syndicated provider aliases from one publisher do not count as independent
  ];
  assert.equal(detectSignalConstellations(rows,{now}).length,0);
 });
+
+
+test('publisher family metadata prevents affiliated outlets from forming false multi-source constellations',()=>{
+ const rows=[
+  {id:'a',publisherDomain:'daily.example',publisherFamily:'same-network',publishedAt:new Date(now-20*86400000).toISOString(),title:'Rare quantum battery storage deployment expands'},
+  {id:'b',publisherDomain:'regional.example',publisherFamily:'same-network',publishedAt:new Date(now-12*86400000).toISOString(),title:'Rare quantum battery storage deployment grows'},
+  {id:'c',publisherDomain:'independent.example',publisherFamily:'independent-network',publishedAt:new Date(now-5*86400000).toISOString(),title:'Rare quantum battery storage deployment accelerates'}
+ ];
+ const result=detectSignalConstellations(rows,{now,minSignals:3,minSources:2,minActiveDays:2});
+ assert.ok(result.every(x=>x.weakSignal.sourceCount===2));
+});
