@@ -31,8 +31,26 @@ export function createPostgresRepositories(db){
  const feedback={async insert(userId,e){return one(await db.query(`INSERT INTO nexus_feedback(user_id,candidate_match_id,feedback_type,confidence,note,created_at) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,user_id,candidate_match_id,feedback_type AS type,confidence,note,created_at`,[userId,e.candidateId,e.type,e.confidence,e.note,e.createdAt]));},async listForUser(userId,{limit=500}={}){const r=await db.query(`SELECT f.feedback_type AS type,f.confidence,f.created_at AS "createdAt",m.observation_id::text AS "candidateId",m.explanation,o.source_type AS source FROM nexus_feedback f JOIN nexus_candidate_matches m ON m.user_id=f.user_id AND m.id=f.candidate_match_id LEFT JOIN nexus_observations o ON o.id=m.observation_id WHERE f.user_id=$1 AND f.candidate_match_id IS NOT NULL ORDER BY f.created_at DESC LIMIT $2`,[userId,Math.max(1,Math.min(1000,limit))]);return r.rows;}};
  const opportunities={
   async upsert(userId,o){const r=one(await db.query(`INSERT INTO nexus_opportunities(user_id,fingerprint,title,status,score,confidence,risk,kind,subtype,dimensions,hypothesis,evidence,domains,next_actions,last_seen)
-   VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11::jsonb,$12::jsonb,$13::jsonb,$14::jsonb,now())
-   ON CONFLICT(user_id,fingerprint) DO UPDATE SET title=EXCLUDED.title,status=EXCLUDED.status,score=EXCLUDED.score,confidence=EXCLUDED.confidence,risk=EXCLUDED.risk,kind=EXCLUDED.kind,subtype=EXCLUDED.subtype,dimensions=jsonb_set(EXCLUDED.dimensions,'{lifecycle,previousState}',COALESCE(nexus_opportunities.dimensions #> '{lifecycle,state}','null'::jsonb),true),hypothesis=EXCLUDED.hypothesis,evidence=EXCLUDED.evidence,domains=EXCLUDED.domains,next_actions=EXCLUDED.next_actions,last_seen=now()
+   VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,
+    jsonb_set($10::jsonb,'{lifecycleHistory}',
+     CASE WHEN $10::jsonb #>> '{lifecycle,state}' IS NULL THEN '[]'::jsonb
+      ELSE jsonb_build_array(jsonb_build_object('from',NULL,'to',$10::jsonb #>> '{lifecycle,state}','at',now())) END,true),
+    $11::jsonb,$12::jsonb,$13::jsonb,$14::jsonb,now())
+   ON CONFLICT(user_id,fingerprint) DO UPDATE SET
+    title=EXCLUDED.title,status=EXCLUDED.status,score=EXCLUDED.score,confidence=EXCLUDED.confidence,risk=EXCLUDED.risk,kind=EXCLUDED.kind,subtype=EXCLUDED.subtype,
+    dimensions=jsonb_set(
+     jsonb_set(EXCLUDED.dimensions,'{lifecycle,previousState}',COALESCE(nexus_opportunities.dimensions #> '{lifecycle,state}','null'::jsonb),true),
+     '{lifecycleHistory}',
+     CASE WHEN EXCLUDED.dimensions #>> '{lifecycle,state}' IS NOT NULL
+       AND COALESCE(nexus_opportunities.dimensions #>> '{lifecycle,state}','') IS DISTINCT FROM EXCLUDED.dimensions #>> '{lifecycle,state}'
+      THEN (SELECT COALESCE(jsonb_agg(entry ORDER BY ordinal),'[]'::jsonb) FROM (
+       SELECT value AS entry,ordinality AS ordinal
+       FROM jsonb_array_elements(COALESCE(nexus_opportunities.dimensions->'lifecycleHistory','[]'::jsonb)||
+        jsonb_build_array(jsonb_build_object('from',nexus_opportunities.dimensions #>> '{lifecycle,state}','to',EXCLUDED.dimensions #>> '{lifecycle,state}','at',now())))
+        WITH ORDINALITY ORDER BY ordinality DESC LIMIT 50
+      ) AS bounded_history)
+      ELSE COALESCE(nexus_opportunities.dimensions->'lifecycleHistory','[]'::jsonb) END,true),
+    hypothesis=EXCLUDED.hypothesis,evidence=EXCLUDED.evidence,domains=EXCLUDED.domains,next_actions=EXCLUDED.next_actions,last_seen=now()
    RETURNING *`,[userId,o.fingerprint,o.title,o.status,o.score,o.confidence,o.risk,o.kind,o.subtype,JSON.stringify(o.dimensions),JSON.stringify(o.hypothesis),JSON.stringify(o.evidence),JSON.stringify(o.domains),JSON.stringify(o.nextActions)]));
    const saved=opportunityFrom(r);
    // Keep the JSON snapshot for backwards compatibility, but also create durable,
