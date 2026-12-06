@@ -11,14 +11,14 @@ function lexicalFallback(a,b,candidates){
 }
 export function createBridgeDiscovery({apiKey='',baseUrl='https://api.groq.com/openai/v1',model='openai/gpt-oss-20b',provider='groq',maxCallsPerRun=4,fetchImpl=fetch,timeoutMs=12000}={}){
  const stats={provider,providerCalls:0,queryGroqSuccess:0,queryFallback:0,queryDeterministicPlans:0,judgeGroqSuccess:0,judgeFallback:0,judgeNoCandidates:0,judgeCandidatesSubmitted:0,judgeCandidatesFallback:0,judgeCandidatesEvaluated:0,judgeCandidatesAccepted:0,queryFallbackReasons:[],judgeFallbackReasons:[]};
- let groqCooldownUntil=0;
- const isGroqCoolingDown=()=>Date.now()<groqCooldownUntil;
- const activateGroqCooldown=error=>{
+ let providerCooldownUntil=0;
+ const isProviderCoolingDown=()=>Date.now()<providerCooldownUntil;
+ const activateProviderCooldown=error=>{
   const message=String(error??'');
-  if(!/groq_http_429/.test(message))return;
+  if(!/http_429/.test(message))return;
   const retry=Number(message.match(/retry-after[=: ]+(\d+)/i)?.[1]??0);
   const seconds=Math.max(60,Math.min(86400,Number.isFinite(retry)?retry:0));
-  groqCooldownUntil=Math.max(groqCooldownUntil,Date.now()+seconds*1000);
+  providerCooldownUntil=Math.max(providerCooldownUntil,Date.now()+seconds*1000);
  };
  async function ask(messages){
   if(isProviderCoolingDown())throw new Error(provider==='groq'?'groq_cooldown_active':'provider_cooldown_active');
