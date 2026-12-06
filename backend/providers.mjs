@@ -153,7 +153,8 @@ export async function searchProviders({plan,providers,limitPerVariant=8,timeoutM
  const batches=await Promise.all(tasks);
  const byIdentity=new Map(),results=[];
  for(const batch of batches)for(const row of batch.results){
-  const key=row.canonicalUrl||canonicalize(row.url)||`${row.title}|${row.body}`;
+  const normalizedUrl=canonicalize(row.url??row.canonicalUrl);
+  const key=normalizedUrl||`${row.title}|${row.body}`;
   if(!key)continue;
   const sourceEvidence={provider:batch.provider,matchedQuery:batch.query,url:row.url??null,publisherDomain:row.publisherDomain??row.sourceDomain??null,title:String(row.title??'').slice(0,1000)||null,snippet:String(row.body??'').slice(0,1000)||null,publishedAt:row.publishedAt??null};
   const existingIndex=byIdentity.get(key);
@@ -166,7 +167,7 @@ export async function searchProviders({plan,providers,limitPerVariant=8,timeoutM
    continue;
   }
   byIdentity.set(key,results.length);
-  results.push({...row,matchedQuery:batch.query,matchedQueries:[batch.query],sourceProviders:[batch.provider],sourceProvenance:[sourceEvidence]});
+  results.push({...row,canonicalUrl:normalizedUrl,matchedQuery:batch.query,matchedQueries:[batch.query],sourceProviders:[batch.provider],sourceProvenance:[sourceEvidence]});
  }
  return {results,providerRuns:batches.map(({provider,query,results,error,rejectedCount=0})=>({provider,query,count:results.length,rejectedCount,error:error??null}))};
 }
