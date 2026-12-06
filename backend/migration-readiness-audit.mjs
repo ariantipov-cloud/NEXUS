@@ -1,3 +1,6 @@
+import pg from 'pg';
+import {fileURLToPath} from 'node:url';
+const {Pool}=pg;
 import {REQUIRED_SCHEMA} from './schema-audit.mjs';
 
 export const MIGRATION_REQUIREMENTS={
@@ -62,3 +65,18 @@ export async function auditMigrationReadiness(client){
  });
  return{readOnly:true,mode:'structural-readiness-not-checksum-proof',status:migrations.every(x=>x.status==='complete')?'ready':'incomplete',migrations,complete:migrations.filter(x=>x.status==='complete').map(x=>x.name),partial:migrations.filter(x=>x.status==='partial').map(x=>x.name),absent:migrations.filter(x=>x.status==='absent').map(x=>x.name)};
 }
+
+async function main(){
+ const databaseUrl=process.env.DATABASE_URL;
+ if(!databaseUrl)throw new Error('DATABASE_URL is required.');
+ const pool=new Pool({connectionString:databaseUrl,ssl:process.env.PGSSLMODE==='disable'?false:{rejectUnauthorized:false},max:1,connectionTimeoutMillis:10000});
+ try{
+  const client=await pool.connect();
+  try{
+   const report=await auditMigrationReadiness(client);
+   console.log(JSON.stringify(report,null,2));
+   if(report.status!=='ready')process.exitCode=2;
+  }finally{client.release();}
+ }finally{await pool.end();}
+}
+if(process.argv[1]&&import.meta.url===new URL(process.argv[1],'file://').href)main().catch(error=>{console.error('NEXUS migration readiness audit:',error.message);process.exitCode=1;});
