@@ -56,7 +56,7 @@ export function rankOpportunity(opportunity,{signals=[],now=Date.now()}={}){
  const risk=clamp(opportunity.risk??dims.risk??.5),contradiction=clamp(dims.contradiction??assessment.contradictionScore??0),learningAdjustment=clamp((opportunity.learning?.adjustment??0),-.25,.25),statusPenalty=opportunity.status==='invalidated'?.35:opportunity.status==='expired'?.2:0;
  const barrierPenalty=clamp((assessment.barriers?.length??dims.barrierCount??0)/4);
  const components={evidenceQuality,causalCoherence,causalEdgeCount:causalEdges.length,independentCausalEvidence:independentCausal,supportingSourceDiversity:supportingSources,demandStrength,feasibility,novelty,timing:timingScore,commercialReadiness,marketScale:marketScaleScore,profileRelevance,contradiction,barrierPenalty,risk,learningAdjustment,statusPenalty};
- const raw=.17*evidenceQuality+.11*supportingSources+.15*demandStrength+.14*feasibility+.08*novelty+.08*timingScore+.10*commercialReadiness+.05*marketScaleScore+.04*(1-contradiction)+.03*(1-barrierPenalty)+.05*causalCoherence-.18*risk+learningAdjustment*.08+.04*profileRelevance;
+ const raw=.19*evidenceQuality+.11*supportingSources+.15*demandStrength+.14*feasibility+.10*novelty+.09*timingScore+.10*commercialReadiness+.05*marketScaleScore+.04*(1-contradiction)+.03*(1-barrierPenalty)+.05*causalCoherence-.18*risk+learningAdjustment*.08+.04*profileRelevance;
  const score=clamp(raw-statusPenalty);
  const confidenceCoverage=clamp(.35*evidenceQuality+.25*supportingSources+.2*demandProof+.2*feasibilityProof);
  const tier=statusPenalty>0?'watch':score>=.72&&confidenceCoverage>=.55&&risk<.4?'priority':score>=.5?'investigate':'watch';
