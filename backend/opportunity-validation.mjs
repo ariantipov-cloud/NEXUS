@@ -23,8 +23,8 @@ function makeHypothesis(candidate,signals,evidenceAssessment){
  const russian=signals.some(x=>/[А-Яа-яЁё]/u.test([x.title,x.summary,x.body].join(' ')));
  const independentlyCorroborated=(evidenceAssessment?.supportingSourceCount??0)>=2;
  const statement=russian
-  ? (independentlyCorroborated?'Сигналы из нескольких независимо идентифицированных групп издателей указывают на возможную возможность на пересечении: ':'Наблюдения указывают на возможную связь на пересечении, но независимое подтверждение пока не установлено: ')+domains+'.'
-  : (independentlyCorroborated?'Signals from multiple independently identified publisher families indicate a possible opportunity at the intersection of ':'Observations suggest a possible connection at the intersection of '+domains+', but independent corroboration has not been established.');
+  ? (independentlyCorroborated?'Сигналы из нескольких доменов предварительно указывают на возможную возможность на пересечении: ':'Наблюдения указывают на возможную связь на пересечении, но независимое подтверждение пока не установлено: ')+domains+'.'
+  : (independentlyCorroborated?'Signals across multiple domains provisionally indicate a possible opportunity at the intersection of ':'Observations suggest a possible connection at the intersection of '+domains+', but independent corroboration has not been established.');
  const observedPattern=motifs.length
   ? (russian?'Повторяющиеся темы в источниках: ':'Recurring motifs across sources: ')+motifs.join(', ')
   : (russian?'Связь основана на сопоставлении наблюдений и доменов.':'The connection is based on the overlap of observations and domains.');
@@ -69,11 +69,11 @@ export function validateOpportunity(candidate,{signals=[],now=Date.now()}={}){
  const monetization=clamp(.5*demand+.25*gap+.25*(candidate.kind==='market_gap' ? .65 : .35));
  const evidence=clamp(.35*evidenceCoverage+.25*sourceSupport+.2*(candidate.structured?1:0)+.2*evidenceAssessment.quality);
  const risk=clamp(.35*contradiction+.25*(1-sourceSupport)+.18*(1-supplyEvidence)+.1*(1-timing)+.12*competitivePressure+.1*(1-evidenceAssessment.quality));
+ const directDemandSourceCount=evidenceAssessment.demand.directSourceCount??0,directFeasibilitySourceCount=evidenceAssessment.feasibility.directSourceCount??0,commercialProofSourceCount=evidenceAssessment.commercial?.sourceCount??0;
  const dimensions={demand,gap,feasibility,timing,temporalStrength,weakSignal:constellationStrength,signalAcceleration:Number(candidate.weakSignal?.acceleration??0),signalNovelty:Number(candidate.weakSignal?.novelty??0),crossDomain,monetization,evidence,contradiction,competitivePressure,risk,evidenceCoverage,independentSourceCount:evidenceAssessment.independentSourceCount,directDemandSourceCount,directFeasibilitySourceCount,commercialProofSourceCount,signalCount:rows.length,evidenceQuality:evidenceAssessment.quality,supportingSourceCount:evidenceAssessment.supportingSourceCount,contradictingSourceCount:evidenceAssessment.contradictingSourceCount,demandProofCount:evidenceAssessment.demand.proofCount,feasibilityProofCount:evidenceAssessment.feasibility.proofCount,barrierCount:evidenceAssessment.barriers.length};
  const score=clamp(.20*demand+.15*gap+.15*feasibility+.15*timing+.10*crossDomain+.10*monetization+.15*evidence-.12*risk-.12*contradiction);
  const confidence=clamp(.32*evidence+.2*sourceSupport+.16*(rows.length>=2?1:0)+.1*(candidate.structured?1:0)+.1*constellationStrength+.12*evidenceAssessment.quality);
  const invalidated=contradiction>=.75&&rows.length>=2;
- const directDemandSourceCount=evidenceAssessment.demand.directSourceCount??0,directFeasibilitySourceCount=evidenceAssessment.feasibility.directSourceCount??0,commercialProofSourceCount=evidenceAssessment.commercial?.sourceCount??0;
  const validated=confidence>=.62&&risk<.48&&rows.length>=2&&evidenceAssessment.supportingSourceCount>=2&&evidenceAssessment.quality>=.35&&demand>=.35&&feasibility>=.3&&directDemandSourceCount>=1&&directFeasibilitySourceCount>=1;
  const actionable=validated&&score>=.58&&evidenceCoverage>=.55&&commercialProofSourceCount>=1;
  const stale=newest>0&&now-newest>90*86400000;
