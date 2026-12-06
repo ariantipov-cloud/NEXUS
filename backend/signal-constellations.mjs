@@ -84,7 +84,11 @@ export function detectSignalConstellations(signals=[],{now=Date.now(),windowDays
   if(!motifs.length)continue;
   const ordered=[...group].sort((a,b)=>a.time-b.time),split=ordered[Math.floor(ordered.length/2)],older=ordered.filter(x=>x.time<=split.time),recent=ordered.filter(x=>x.time>split.time);
   const oldSet=new Set(older.flatMap(x=>x.terms)),newSet=new Set(recent.flatMap(x=>x.terms));
-  const acceleration=clamp((recent.length/Math.max(1,older.length)-.7)/1.8);
+  // Compare equal-duration windows and count independent publisher families, not raw articles.
+  const newestTime=ordered.at(-1).time,windowMs=14*86400000,recentWindow=ordered.filter(x=>x.time>newestTime-windowMs&&x.time<=newestTime),baselineWindow=ordered.filter(x=>x.time>newestTime-2*windowMs&&x.time<=newestTime-windowMs);
+  const recentIndependent=new Set(recentWindow.map(x=>x.independenceKey).filter(x=>x!=='unknown')).size;
+  const baselineIndependent=new Set(baselineWindow.map(x=>x.independenceKey).filter(x=>x!=='unknown')).size;
+  const acceleration=baselineWindow.length?clamp((recentIndependent/Math.max(1,baselineIndependent)-.7)/1.8):.5;
   const novelty=clamp([...newSet].filter(x=>!oldSet.has(x)).length/Math.max(1,newSet.size));
   const domainMap=new Map();for(const row of group)for(const d of row.domains){const ids=domainMap.get(d)??[];ids.push(row.id);domainMap.set(d,ids);}
   const domains=[...domainMap.keys()];
@@ -99,7 +103,7 @@ export function detectSignalConstellations(signals=[],{now=Date.now(),windowDays
   if(weakSignalScore<.34||risk>.72)continue;
   const signalIds=uniq(group.map(x=>x.id));
   const evidence=group.map(x=>({id:x.id,title:x.raw.title??null,source:x.source,url:x.raw.url??null,publishedAt:new Date(x.time).toISOString()}));
-  out.push({kind:'temporal_constellation',subtype:crossDomain?'cross_domain_weak_signal':'emerging_signal_convergence',signalIds,domains,evidence,compatibility:Number(clamp(.35+.45*weakSignalScore+.2*recency).toFixed(4)),structured:false,hasDemand:group.some(x=>/need|demand|shortage|спрос|нужд|дефицит/i.test(textOf(x.raw))),hasSupply:group.some(x=>/launch|tool|platform|api|capability|technology|запуск|платформ|сервис|технолог/i.test(textOf(x.raw))),weakSignal:{score:Number(weakSignalScore.toFixed(4)),acceleration:Number(acceleration.toFixed(4)),novelty:Number(novelty.toFixed(4)),temporalSpread:Number(temporalSpread.toFixed(4)),corroboration:Number(corroboration.toFixed(4)),risk:Number(risk.toFixed(4)),motifs,activeDays:days.length,sourceCount:sources.length,signalCount:group.length},candidateKey:['temporal_constellation',...domains.sort(),...motifs.slice(0,4).map(x=>x.term).sort()].join(':')});
+  out.push({kind:'temporal_constellation',subtype:crossDomain?'cross_domain_weak_signal':'emerging_signal_convergence',signalIds,domains,evidence,compatibility:Number(clamp(.35+.45*weakSignalScore+.2*recency).toFixed(4)),structured:false,hasDemand:group.some(x=>/need|demand|shortage|спрос|нужд|дефицит/i.test(textOf(x.raw))),hasSupply:group.some(x=>/launch|tool|platform|api|capability|technology|запуск|платформ|сервис|технолог/i.test(textOf(x.raw))),weakSignal:{score:Number(weakSignalScore.toFixed(4)),acceleration:Number(acceleration.toFixed(4)),accelerationWindow:{days:14,recentIndependentSources:recentIndependent,baselineIndependentSources:baselineIndependent,baselineAvailable:baselineWindow.length>0},novelty:Number(novelty.toFixed(4)),temporalSpread:Number(temporalSpread.toFixed(4)),corroboration:Number(corroboration.toFixed(4)),risk:Number(risk.toFixed(4)),motifs,activeDays:days.length,sourceCount:sources.length,signalCount:group.length},candidateKey:['temporal_constellation',...domains.sort(),...motifs.slice(0,4).map(x=>x.term).sort()].join(':')});
  }
  return out.sort((a,b)=>b.weakSignal.score-a.weakSignal.score);
 }
