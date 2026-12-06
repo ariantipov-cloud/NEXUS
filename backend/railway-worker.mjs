@@ -312,7 +312,21 @@ async function run(){
       const opportunitySignals=buildOpportunitySignalBatch(opportunityBatch);
    if(opportunitySignals.length){
     try{
-     const result=await createOpportunityEngine({defaultLimit:10,minScore:.2}).discover({signals:opportunitySignals,profile:user.profile??{},knowledgeGraph:{},feedbackEvents:[],priorOpportunities:[],now:Date.now(),limit:10});
+     let opportunityContext={feedbackEvents:[],priorOpportunities:[],previousLifecycleStates:{}};
+     if(schemaRow.opportunities&&schemaRow.opportunity_evidence){
+      try{
+       const opportunityRepositories=createPostgresRepositories(client).opportunities;
+       const [priorOpportunities,feedbackEvents]=await Promise.all([
+        opportunityRepositories.listForUser(String(user.id),{limit:100}),
+        opportunityRepositories.listFeedback(String(user.id),{limit:500})
+       ]);
+       const previousLifecycleStates=Object.fromEntries(priorOpportunities.filter(item=>item.fingerprint).map(item=>[item.fingerprint,item.dimensions?.lifecycle??null]));
+       opportunityContext={priorOpportunities,feedbackEvents,previousLifecycleStates};
+      }catch(error){
+       opportunityErrors.push({userId:String(user.id),stage:'load_learning_context',error:String(error).slice(0,240)});
+      }
+     }
+     const result=await createOpportunityEngine({defaultLimit:10,minScore:.2}).discover({signals:opportunitySignals,profile:user.profile??{},knowledgeGraph:{},...opportunityContext,now:Date.now(),limit:10});
      opportunityRuns++;opportunitySignalsScanned+=opportunitySignals.length;opportunityCandidates+=result.diagnostics.candidateCount;opportunityItems+=result.items.length;opportunityValidated+=result.diagnostics.validated;opportunityActionable+=result.diagnostics.actionable;
      if(schemaRow.opportunities&&schemaRow.opportunity_evidence){
       const opportunityRepository=createPostgresRepositories(client).opportunities;
