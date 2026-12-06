@@ -72,3 +72,16 @@ test('unrelated events with no shared emerging topic are not promoted as a trend
  assert.equal(result.emergingTopics.length,0);
  assert.equal(result.eligibleForEmergingTrend,false);
 });
+
+
+test('publisher family metadata prevents affiliated outlets from inflating temporal corroboration',()=>{
+ const rows=[
+  {...item('a','wire-a',20,'Rare battery storage technology demand grows'),publisherDomain:'daily.example',publisherFamily:'same-network'},
+  {...item('b','wire-b',12,'Rare battery storage technology demand expands'),publisherDomain:'regional.example',publisherFamily:'same-network'},
+  {...item('c','wire-c',5,'Rare battery storage technology demand accelerates'),publisherDomain:'independent.example',publisherFamily:'independent-network'}
+ ];
+ const result=analyzeTemporalSignals(rows,{now});
+ assert.equal(result.observedProviderCount,3);
+ assert.equal(result.observedPublisherFamilyCount,2);
+ assert.equal(result.independentSourceCount,2);
+});
