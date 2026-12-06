@@ -392,7 +392,7 @@ test('opportunity engine signal history deduplicates canonical URLs across UUID 
  const historical=[
   {id:'graph-hash-1',url:'https://www.example.test/story#section',title:'Older graph copy'},
   {id:'graph-hash-2',url:'https://example.test/old',title:'Historical publication'},
-  {id:'graph-hash-3',url:'https://example.test/new?ref=archive',title:'Duplicate of current second'}
+  {id:'graph-hash-3',url:'https://example.test/new?utm_campaign=archive',title:'Duplicate of current second'}
  ];
  const merged=mergeOpportunitySignalHistory(current,historical);
  assert.deepEqual(merged.map(x=>x.id),['core-uuid-1','core-uuid-2','graph-hash-2']);
