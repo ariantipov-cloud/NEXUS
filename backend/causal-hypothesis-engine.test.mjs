@@ -21,3 +21,13 @@ test('source-stated relations are counted consistently without claiming causalit
  assert.equal(summary.causalityProven,false);
  assert.ok(edges.every(x=>x.status==='hypothesis_requires_validation'));
 });
+
+
+test('identical syndicated articles on different domains are not independent causal evidence',()=>{
+ const body='A detailed report explains how a new regional battery deployment expands production, attracts investment, and increases customer adoption across multiple industrial markets.';
+ const a={...first,publisherDomain:'publisher-a.example',title:'A detailed report about a battery deployment',body};
+ const b={...second,publisherDomain:'publisher-b.example',title:'A detailed report about a battery deployment',body};
+ const edges=buildCausalHypotheses([a,b]);
+ assert.ok(edges.length);
+ assert.equal(edges[0].evidence.independentSources,false);
+});
