@@ -5,6 +5,22 @@ import {join} from 'node:path';
 import {HeadObjectCommand} from '@aws-sdk/client-s3';
 
 const dateKey=(date)=>date.toISOString().slice(0,10);
+
+export async function checkPostgresBackupTools({spawn=nodeSpawn,timeoutMs=3000}={}){
+ const check=command=>new Promise(resolve=>{
+  let settled=false,child;
+  const finish=available=>{if(settled)return;settled=true;clearTimeout(timer);resolve(available);};
+  const timer=setTimeout(()=>{try{child?.kill('SIGKILL');}catch{}finish(false);},Math.max(250,Math.min(10000,timeoutMs)));
+  try{
+   child=spawn(command,['--version'],{stdio:['ignore','ignore','ignore']});
+   child.once('error',()=>finish(false));
+   child.once('close',code=>finish(code===0));
+  }catch{finish(false);}
+ });
+ const [pgDump,pgRestore]=await Promise.all([check('pg_dump'),check('pg_restore')]);
+ return{available:pgDump&&pgRestore,pgDump,pgRestore};
+}
+
 function runCommand(command,args,{spawn=nodeSpawn}={}){
  return new Promise((resolve,reject)=>{
   const child=spawn(command,args,{stdio:['ignore','ignore','pipe']});
