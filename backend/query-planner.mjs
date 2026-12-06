@@ -86,7 +86,7 @@ export function buildQueryPlan(raw,{maxVariants=3,semanticVariants=[],intent:ups
   const alias=LOCATION_ALIASES.find(x=>x.key===rawValue || x.re.test(rawValue));
   return alias?.key ?? rawValue;
  }).filter(Boolean);
- const intent={...inferred,...(upstreamIntent??{}),locations:normalizedLocations.length?unique(normalizedLocations):inferred.locations,requiresLocation:normalizedLocations.length>0||inferred.requiresLocation};
+ const intent={...inferred,...(upstreamIntent??{}),scope:explicitLocalScope?'local':'global',locations:normalizedLocations.length?unique(normalizedLocations):inferred.locations,requiresLocation:normalizedLocations.length>0||inferred.requiresLocation||explicitLocalScope};
  const anchors=unique(meaningful(original));
  const variants=[];
  const add=(query,source)=>{
