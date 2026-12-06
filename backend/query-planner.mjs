@@ -37,7 +37,36 @@ const sameTerm = (a,b) => {
  return min>=8&&n>=7&&n/Math.max(x.length,y.length)>=.8;
 };
 const hasTerm = (tokens,term)=>tokens.some(t=>sameTerm(t,term));
-function detectLanguage(raw){const t=tokenize(raw),ru=t.filter(x=>/[а-яё]/i.test(x)).length,en=t.filter(x=>/[a-z]/i.test(x)).length;return ru>en?'ru':en>ru?'en':'und';}
+function detectLanguage(raw){
+ const text=String(raw??'').normalize('NFKC');
+ const letters=text.match(/\\p{L}/gu)??[];
+ if(!letters.length)return 'und';
+ const count=re=>[...text.matchAll(re)].length;
+ const scripts=[
+  ['ja',/[ぁ-ゟ゠-ヿ]/gu],
+  ['ko',/[가-힯㄰-㆏]/gu],
+  ['ar',/[\\u0600-\\u06ff\\u0750-\\u077f]/gu],
+  ['hi',/[\\u0900-\\u097f]/gu],
+  ['th',/[\\u0e00-\\u0e7f]/gu],
+  ['he',/[\\u0590-\\u05ff]/gu],
+  ['el',/[\\u0370-\\u03ff]/gu]
+ ];
+ let winner='und',winnerCount=0;
+ for(const [language,pattern] of scripts){const n=count(pattern);if(n>winnerCount){winner=language;winnerCount=n;}}
+ if(winnerCount>=Math.max(2,letters.length*.2))return winner;
+ const cyrillic=letters.filter(x=>/[\\u0400-\\u052f]/u.test(x)).length;
+ const latin=letters.filter(x=>/[a-z]/iu.test(x)).length;
+ if(cyrillic>latin){
+  const lower=text.toLocaleLowerCase();
+  if(/[іїєґ]/u.test(lower))return 'uk';
+  if(/[ъщьюя]/u.test(lower))return 'ru';
+  if(/[ђјљњћџ]/u.test(lower))return 'sr';
+  if(/[ъщ]/u.test(lower)&&/ Българ|българ|ъщ/u.test(lower))return 'bg';
+  return 'ru';
+ }
+ if(latin>cyrillic)return 'en';
+ return 'und';
+}
 const GENERIC_LOCATION_STOP=new Set('the this next last today tomorrow tonight weekend week month year events event meetup meetups concerts concert news latest recent buy buying sell sale rent rental lease for to with and or near me internet online world network интернете онлайн мире сети мероприятие мероприятия концерт концерты афиша сегодня завтра выходные неделе месяц купить куплю продать продажа аренда снять ищу найди найти'.split(' '));
 function extractLocations(raw){
  const source=String(raw??'');
