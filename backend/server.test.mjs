@@ -55,3 +55,5 @@ test('serves the investor-ready PWA shell with restrictive same-origin security 
   assert.equal(traversal.status,200); assert.equal(await traversal.text(),'api');
  }finally{await new Promise(resolve=>server.close(resolve));}
 });
+
+test('legacy internal search returns a bounded timeout and aborts provider work',async()=>{let signal;const server=createNexusHttpServer({api:{handle:async()=>new Response('api')},providerRuntime:{discover:({signal:received})=>{signal=received;return new Promise(()=>{});}},internalToken:'secret',logger:{error(){}}});const address=await new Promise(resolve=>server.listen(0,'127.0.0.1',()=>resolve(server.address())));try{const response=await fetch('http://127.0.0.1:'+address.port+'/api/search?q=cycling',{headers:{'x-nexus-internal-token':'secret'}});assert.equal(response.status,504);assert.deepEqual(await response.json(),{error:'search_timeout',retryable:true});assert.equal(signal.aborted,true);}finally{await new Promise(resolve=>server.close(resolve));}});

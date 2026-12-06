@@ -2,8 +2,14 @@ import {detectOpportunityGaps,extractOpportunitySignals} from './opportunity-gap
 import {linkObservationEvidence} from './evidence-links.mjs';
 import {discoverCrossDomainBridges} from './cross-domain-discovery.mjs';
 import {detectSignalConstellations} from './signal-constellations.mjs';
+import {buildCausalHypotheses} from './causal-hypothesis-engine.mjs';
 import {discoverCrossDomainIntersections} from './cross-domain-intersections.mjs';
+import {publisherIdentity} from './evidence-normalization.mjs';
 const unique=v=>[...new Set(v.filter(Boolean))];
+const publisherFamilyIdentity=row=>{
+ const family=[row.publisherFamily,row.publisherGroup,row.publisherOwner,row.parentPublisher,row.sourceFamily,row.sourceNetwork,row.originalPublisher,row.syndicationSource,row.sourceOwner,row.publisherNetworkId,row.provenance?.publisherFamily,row.provenance?.publisherOwner,row.provenance?.originalPublisher,row.provenance?.syndicationSource].find(value=>typeof value==='string'&&value.trim());
+ return family?'family:'+family.normalize('NFKC').trim().toLowerCase():publisherIdentity(row);
+};
 const byId=(signals)=>new Map(signals.map(x=>[String(x.id),x]));
 function evidenceFor(rows){return rows.map(x=>({id:x.id,source:x.source??x.provider??x.sourceType??'unknown',url:x.url??null,title:x.title??null,publishedAt:x.publishedAt??x.published_at??null}));}
 const NEGATIVE_EVIDENCE=/(failed|shut down|closed|cancelled|no demand|unprofitable|discontinued|rejected|low adoption|опроверг|закрыл|закрыт|отмен|не востреб|убыт|провал|нет спроса|низк.*спрос)/iu;
@@ -26,6 +32,7 @@ function mergeCandidateGroup(group){
  const variants=unique(group.map(x=>x.kind+':'+(x.subtype??'unknown')));
  const evidenceById=new Map();for(const item of group)for(const ev of item.evidence??[])if(ev?.id&&!evidenceById.has(String(ev.id)))evidenceById.set(String(ev.id),ev);
  const graphById=new Map();for(const item of group)for(const edge of item.graphConnections??[])if(edge?.id&&!graphById.has(String(edge.id)))graphById.set(String(edge.id),edge);
+ const causalByKey=new Map();for(const item of group)for(const edge of item.causalEdges??[]){const key=String(edge.fromId)+'>'+String(edge.toId);if(!causalByKey.has(key))causalByKey.set(key,edge);}
  return {...preferred,
   signalIds:unique(group.flatMap(x=>x.signalIds??[]).map(String)),
   contradictingSignalIds:unique(group.flatMap(x=>x.contradictingSignalIds??[]).map(String)),
@@ -35,6 +42,9 @@ function mergeCandidateGroup(group){
   supplyTypes:unique(group.flatMap(x=>x.supplyTypes??[])),
   evidence:[...evidenceById.values()],
   graphConnections:[...graphById.values()],
+  causalEdges:[...causalByKey.values()],
+  hasCausalChain:causalByKey.size>0,
+  causalityProven:false,
   compatibility:Math.max(...group.map(x=>Number(x.compatibility??0))),
   hasDemand:group.some(x=>x.hasDemand||x.kind==='market_gap'||x.kind==='supply_demand_match'),
   hasSupply:group.some(x=>x.hasSupply||x.kind==='market_gap'||x.kind==='supply_demand_match'),
@@ -102,6 +112,20 @@ export function generateOpportunityCandidates({signals=[],knowledgeGraph={}}={})
   if(!compatible||!link.linked)continue;
   const baseIds=[demand.id,supply.id],contradictingSignalIds=relatedContradictions(baseIds,normalized,signalIndex),ids=unique([...baseIds,...contradictingSignalIds]),rows=ids.map(id=>signalIndex.get(id)).filter(Boolean);
   out.push({kind:'supply_demand_match',subtype:'demand_to_capability',signalIds:ids,contradictingSignalIds,domains:unique([...demand.domains,...supply.domains]),evidence:evidenceFor(rows),compatibility:Math.min(.95,.38+link.score*.55),demandTypes:demand.demand.map(x=>x.type),supplyTypes:supply.supply.map(x=>x.type),structured:demand.explicitDemand&&supply.explicitSupply,graphConnections:link.graphConnections??[],evidenceLinks:[{leftId:demand.id,rightId:supply.id,kind:link.kind,sharedTerms:link.sharedTerms,sharedEntities:link.sharedEntities,score:link.score}],entities:unique([...(demand.entities??[]),...(supply.entities??[])]),targetAudience:demand.raw.targetAudience??demand.raw.audience??demand.raw.customerSegments??null,competitiveEvidence:[...(demand.raw.competitors??[]),...(demand.raw.existingSolutions??[]),...(demand.raw.alternatives??[])]});
+ }
+ const causalEdges=buildCausalHypotheses(raw,{limit:200});
+ if(causalEdges.length){
+  const parent=new Map(),find=id=>{if(!parent.has(id))parent.set(id,id);const p=parent.get(id);if(p!==id)parent.set(id,find(p));return parent.get(id);},join=(a,b)=>{a=find(a);b=find(b);if(a!==b)parent.set(b,a);};
+  for(const edge of causalEdges)join(String(edge.fromId),String(edge.toId));
+  const components=new Map();
+  for(const edge of causalEdges){const root=find(String(edge.fromId)),group=components.get(root)??{ids:new Set(),edges:[]};group.ids.add(String(edge.fromId));group.ids.add(String(edge.toId));group.edges.push(edge);components.set(root,group);}
+  for(const group of components.values()){
+   const ids=[...group.ids],rows=ids.map(id=>signalIndex.get(id)).filter(Boolean),publishers=unique(rows.map(publisherFamilyIdentity).filter(identity=>identity&&identity!=='unknown'));
+   const supported=group.edges.some(edge=>['source_stated_mechanism','plausible_mechanism_hypothesis'].includes(edge.status)&&!edge.contradicted);
+   if(ids.length<3||publishers.length<2||!supported)continue;
+   const contradictingSignalIds=relatedContradictions(ids,normalized,signalIndex);
+   out.push({kind:'causal_chain',subtype:'evidence_linked_event_sequence',signalIds:unique([...ids,...contradictingSignalIds]),contradictingSignalIds,domains:unique(rows.flatMap(row=>normalized.find(x=>x.id===String(row.id))?.domains??[])),evidence:evidenceFor(rows),compatibility:Number((group.edges.reduce((sum,edge)=>sum+edge.confidence,0)/group.edges.length).toFixed(4)),causalEdges:group.edges,graphConnections:group.edges.map(edge=>({id:edge.fromId+'>'+edge.toId,type:edge.claimType,confidence:edge.confidence,evidenceObservationIds:[edge.fromId,edge.toId]})),hasDemand:rows.some(row=>normalized.find(x=>x.id===String(row.id))?.demand.length),hasSupply:rows.some(row=>normalized.find(x=>x.id===String(row.id))?.supply.length),entities:unique(rows.flatMap(row=>Array.isArray(row.entities)?row.entities.map(entity=>typeof entity==='string'?entity:entity?.name):[])),targetAudience:null,competitiveEvidence:[],causalityProven:false});
+  }
  }
  const constellations=detectSignalConstellations(raw);
  for(const constellation of constellations){

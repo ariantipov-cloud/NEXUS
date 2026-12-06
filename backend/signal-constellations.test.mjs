@@ -79,3 +79,31 @@ test('exact syndicated copies across different domains cannot form a multi-sourc
  ];
  assert.equal(detectSignalConstellations(rows,{now}).length,0);
 });
+
+test('cross-language entity identity can form a constellation without shared-language tokens',()=>{
+ const rows=[
+  {id:'ja1',provider:'jp-wire',publishedAt:new Date(now-20*86400000).toISOString(),title:'蓄電池の新技術',domains:['energy'],entities:[{type:'technology',name:'蓄電池',aliases:['battery storage'],externalIds:{wikidata:'Q999'}}]},
+  {id:'en1',provider:'en-wire',publishedAt:new Date(now-12*86400000).toISOString(),title:'Battery storage breakthrough',domains:['energy'],entities:[{type:'technology',name:'Battery storage',aliases:['蓄電池'],externalIds:{wikidata:'Q999'}}]},
+  {id:'de1',provider:'de-wire',publishedAt:new Date(now-3*86400000).toISOString(),title:'Neue Energiespeicher-Technologie',domains:['energy'],entities:[{type:'technology',name:'Energy storage',aliases:['battery storage'],externalIds:{wikidata:'Q999'}}]}
+ ];
+ const result=detectSignalConstellations(rows,{now});
+ assert.ok(result.length>0);
+ assert.ok(result[0].weakSignal.motifs.some(m=>m.kind==='entity'&&m.entityKey==='external:technology:wikidata:q999'));
+});
+
+test('acceleration compares independent publisher families across equal time windows',()=>{
+ const rows=[
+  {...row('old-a','old-wire-a',25,'Rare battery storage grid balancing demand rises',['energy']),publisherFamily:'old-family-a'},
+  {...row('old-b','old-wire-b',22,'Rare battery storage grid balancing demand grows',['energy']),publisherFamily:'old-family-b'},
+  {...row('recent-a','new-wire-a',10,'Rare battery storage grid balancing demand expands',['energy']),publisherFamily:'new-family'},
+  {...row('recent-b','new-wire-b',7,'Rare battery storage grid balancing demand increases',['energy']),publisherFamily:'new-family'},
+  {...row('recent-c','new-wire-c',3,'Rare battery storage grid balancing demand accelerates',['energy']),publisherFamily:'new-family'}
+ ];
+ const result=detectSignalConstellations(rows,{now,minSignals:3,minSources:2,minActiveDays:2});
+ assert.ok(result.length>0);
+ const window=result[0].weakSignal.accelerationWindow;
+ assert.equal(window.recentIndependentSources,1);
+ assert.equal(window.baselineIndependentSources,2);
+ assert.equal(window.days,14);
+ assert.ok(result[0].weakSignal.acceleration<.5);
+});

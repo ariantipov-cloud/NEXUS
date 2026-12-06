@@ -49,9 +49,10 @@ export function createNexusHttpServer({api,providerRuntime,internalToken,logger=
     if(!tokenMatches(internalToken,req.headers['x-nexus-internal-token'])){res.writeHead(401,{'content-type':'application/json'});res.end(JSON.stringify({error:'unauthorized'}));return;}
     const query=(url.searchParams.get('q')??'').trim();
     if(query.length<3||query.length>500){res.writeHead(400,{'content-type':'application/json'});res.end(JSON.stringify({error:'invalid_query'}));return;}
-    const result=await providerRuntime.discover({query,profile:{},limit:20,persistKnowledge:false});
-    const body={query,results:mapLegacySearchResults(result),diagnostics:result.diagnostics??{}};
-    res.writeHead(200,{'content-type':'application/json; charset=utf-8','cache-control':'no-store'});res.end(JSON.stringify(body));return;
+    const controller=new AbortController();let timer;try{const result=await Promise.race([providerRuntime.discover({query,profile:{},limit:20,persistKnowledge:false,signal:controller.signal}),new Promise((_,reject)=>{timer=setTimeout(()=>{controller.abort(new Error('Search runtime timed out'));const error=new Error('Search runtime timed out');error.code='SEARCH_TIMEOUT';reject(error);},20000);})]);
+     const body={query,results:mapLegacySearchResults(result),diagnostics:result.diagnostics??{}};
+     res.writeHead(200,{'content-type':'application/json; charset=utf-8','cache-control':'no-store'});res.end(JSON.stringify(body));return;
+    }catch(error){if(error?.code==='SEARCH_TIMEOUT'){res.writeHead(504,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify({error:'search_timeout',retryable:true}));return;}throw error;}finally{if(timer)clearTimeout(timer);}
    }
    const chunks=[];let size=0;
    for await(const chunk of req){size+=chunk.length;if(size>1024*1024){res.writeHead(413,{'content-type':'application/json'});res.end(JSON.stringify({error:'request_too_large'}));return;}chunks.push(chunk);}

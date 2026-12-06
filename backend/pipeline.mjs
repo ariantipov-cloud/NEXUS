@@ -14,9 +14,9 @@ function scoreGeoContext(candidate,profile,intentions){
  * Retrieval proposes candidates; deterministic query constraints and personal context
  * score them; AI may reorder eligible IDs but cannot create or resurrect evidence.
  */
-export async function runNexusSearch({query,profile={},activeIntent=null,intelligence,providers,limit=10,clock=()=>Date.now()}){
+export async function runNexusSearch({query,profile={},activeIntent=null,intelligence,providers,limit=10,clock=()=>Date.now(),signal=null}){
  if(!intelligence)throw new Error('NEXUS intelligence adapter is required');
- const understanding=await intelligence.understandQuery({query,profile,activeIntent});
+ if(signal?.aborted)throw signal.reason??new Error('Search aborted');const understanding=await intelligence.understandQuery({query,profile,activeIntent,signal});
  const intent=understanding.data;
  const semanticVariants=(intent.discoveryAngles??[]).map(angle=>{
   if(typeof angle==='string')return `${query} ${angle}`;
@@ -24,7 +24,7 @@ export async function runNexusSearch({query,profile={},activeIntent=null,intelli
   return topic?`${query} ${topic}`:null;
  }).filter(Boolean);
  const plan=buildQueryPlan(query,{intent,requiredLocation:intent.location??null,semanticVariants});
- const retrieval=await searchProviders({plan,providers,limitPerVariant:10});
+ const retrieval=await searchProviders({plan,providers,limitPerVariant:10,signal});if(signal?.aborted)throw signal.reason??new Error('Search aborted');
  const intentions=[...(Array.isArray(profile.activeIntentions)?profile.activeIntentions:[]),...(Array.isArray(profile.intentions)?profile.intentions:[]),...(activeIntent?[activeIntent]:[])];
  const geoRows=retrieval.results.filter(candidate=>candidate.provider==='osm');
  const ordinaryRows=retrieval.results.filter(candidate=>candidate.provider!=='osm');
@@ -43,15 +43,15 @@ export async function runNexusSearch({query,profile={},activeIntent=null,intelli
  }),...geoEligible].sort((a,b)=>b.discoveryScore-a.discoveryScore).slice(0,40);
  let judged={ranked:[],usage:null};
  if(deterministic.length){
-  try{judged=await intelligence.rerankCandidates({query,intent,profile,candidates:deterministic.map((c,i)=>({...c,id:String(i)}))});}
-  catch(error){judged={ranked:[],usage:null,error:String(error?.message??error)};}
+  try{judged=await intelligence.rerankCandidates({query,intent,profile,signal,candidates:deterministic.map((c,i)=>({...c,id:String(i)}))});}
+  catch(error){if(signal?.aborted)throw signal.reason??error;judged={ranked:[],usage:null,error:String(error?.message??error)};}
  }
  const byId=new Map(deterministic.map((c,i)=>[String(i),c]));
  const aiRows=(judged.ranked??[]).filter(r=>byId.has(String(r.id))&&Number(r.relevance)>=0.35);
  const aiResults=aiRows.map(r=>({...byId.get(String(r.id)),aiRelevance:r.relevance,aiReason:r.reason,matchedNeeds:r.matchedNeeds,risks:r.risks}));
  const selected=(aiResults.length?aiResults:deterministic.map(c=>({...c,aiRelevance:null,aiReason:null,rankingFallback:'deterministic'}))).slice(0,limit);
  const observedAt=new Date(clock()).toISOString();
- const observations=selected.map(c=>normalizeObservation({provider:c.provider??c.source??'unknown',sourceId:c.url?null:`${c.provider??c.source??'unknown'}:${c.title??'untitled'}`,url:c.url,canonicalUrl:c.canonicalUrl,title:c.title,body:c.body,publishedAt:c.publishedAt,language:intent.language??null,contentType:c.category??'document'},{observedAt}));
+ const observations=selected.map(c=>normalizeObservation({provider:c.provider??c.source??'unknown',sourceId:c.url?null:`${c.provider??c.source??'unknown'}:${c.title??'untitled'}`,url:c.url,canonicalUrl:c.canonicalUrl,title:c.title,body:c.body,publishedAt:c.publishedAt,language:intent.language??plan.language??null,contentType:c.category??'document',sourceEvidence:c.sourceProvenance??[]},{observedAt}));
  const results=selected.map((c,i)=>({...c,observationId:observations[i].id}));
  return {query,intent,discoveryAngles:intent.discoveryAngles??[],results,observations,diagnostics:{providerRuns:retrieval.providerRuns,retrieved:retrieval.results.length,rejectedByIntent,deterministicEligible:deterministic.length,geoContextRetrieved:geoRows.length,geoContextMatched:geoEligible.length,finalCount:results.length,personalContextApplied:hasPersonalContext,aiModel:intelligence.model,rankingMode:aiResults.length?'ai':'deterministic_fallback',rerankError:judged.error??null,usage:{understanding:understanding.usage,reranking:judged.usage}}};
 }

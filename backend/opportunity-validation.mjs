@@ -12,15 +12,17 @@ function publisherIdentity(row){
 const NEGATIVE=/(failed|shut down|closed|cancelled|no demand|unprofitable|discontinued|опроверг|закрыл|закрыт|отмен|не востреб|убыт|провал|нет спроса)/iu;
 const POSITIVE=/(growth|demand|shortage|waitlist|revenue|funding|launch|adoption|need|спрос|рост|дефицит|выручк|инвестиц|запуск|внедрен|нужд)/iu;
 const COMPETITION=/(competitor|alternative|existing solution|incumbent|already offered|market leader|конкурент|альтернатив|уже есть решение|существующ.*решен)/iu;
-function makeHypothesis(candidate,signals,evidenceAssessment){
+const RU_DOMAINS={tourism:'туризма',software:'разработки ПО',finance:'финансов',healthcare:'здравоохранения',energy:'энергетики',logistics:'логистики',education:'образования',agriculture:'сельского хозяйства',media:'медиа',sports:'спорта',outdoors:'активного отдыха',photography:'фотографии',manufacturing:'производства',aviation:'авиации'};
+function makeHypothesis(candidate,signals,evidenceAssessment,language=null){
  const demand=(candidate.demandTypes??[]).join(', ')||(candidate.hasDemand?'observed demand signal':'demand not yet established');
  const supply=(candidate.supplyTypes??[]).join(', ')||(candidate.hasSupply?'available capability signal':'supply not yet established');
- const domains=(candidate.domains??[]).join(' × ')||'multiple domains';
+ const russian=language?/^ru(?:-|$)/i.test(String(language)):signals.some(x=>/[А-Яа-яЁё]/u.test([x.title,x.summary,x.body].join(' ')));
+ const domainList=(candidate.domains??[]).map(x=>russian?(RU_DOMAINS[String(x).toLowerCase()]??x):x);
+ const domains=domainList.join(' × ')||(russian?'несколько отраслей':'multiple domains');
  const forecast=signals.map(x=>x.temporal?.forecast).find(Boolean);
  const motifs=(candidate.weakSignal?.motifs??[]).map(x=>typeof x==='string'?x:x.term).filter(Boolean).slice(0,6);
  const sourceDomains=unique(signals.map(publisherIdentity).filter(x=>x!=='unknown'));
  const observations=signals.slice(0,6).map(x=>({id:x.id,title:x.title??null,summary:String(x.summary??x.body??'').slice(0,320)||null,source:publisherIdentity(x),url:x.url??null,publishedAt:x.publishedAt??x.published_at??null}));
- const russian=signals.some(x=>/[А-Яа-яЁё]/u.test([x.title,x.summary,x.body].join(' ')));
  const independentlyCorroborated=(evidenceAssessment?.supportingSourceCount??0)>=2;
  const statement=russian
   ? (independentlyCorroborated?'Сигналы из нескольких независимо идентифицированных групп издателей указывают на возможную возможность на пересечении: ':'Наблюдения указывают на возможную связь на пересечении, но независимое подтверждение пока не установлено: ')+domains+'.'
@@ -39,8 +41,8 @@ function makeHypothesis(candidate,signals,evidenceAssessment){
   evidenceSignalIds:candidate.signalIds??[],sourceSignals:observations
  };
 }
-function domainsTitle(domains=[]){return domains.length?domains.slice(0,3).join(' × ')+' opportunity':'Emerging opportunity hypothesis';}
-export function validateOpportunity(candidate,{signals=[],now=Date.now()}={}){
+function domainsTitle(domains=[],language=null){const russian=/^ru(?:-|$)/i.test(String(language??''));const values=domains.slice(0,3).map(x=>russian?(RU_DOMAINS[String(x).toLowerCase()]??x):x);return domains.length?(russian?'Возможность на стыке ':'Opportunity across ')+values.join(' × '):(russian?'Ранняя гипотеза возможности':'Emerging opportunity hypothesis');}
+export function validateOpportunity(candidate,{signals=[],now=Date.now(),language=null}={}){
  const byId=new Map(signals.map(x=>[String(x.id),x])),rows=(candidate.signalIds??[]).map(id=>byId.get(String(id))).filter(Boolean);
  const sources=unique(rows.map(publisherIdentity).filter(x=>x!=='unknown'));
  const evidenceAssessment=assessOpportunityEvidence(candidate,signals);
@@ -87,8 +89,8 @@ export function validateOpportunity(candidate,{signals=[],now=Date.now()}={}){
  if(!rows.some(x=>x.pricing||x.willingnessToPay||x.revenue))actions.push('Test willingness to pay before estimating market size.');
  if(evidenceAssessment.barriers.length)actions.push('Investigate identified barriers before committing to implementation: '+evidenceAssessment.barriers.slice(0,3).join('; ')+'.');
  if(!actions.length)actions.push('Run a small pilot with a clearly defined target audience and success metric.');
- const hypothesis=makeHypothesis(candidate,rows,evidenceAssessment);
- return {...candidate,title:domainsTitle(candidate.domains),hypothesis,dimensions,score:Number(score.toFixed(4)),confidence:Number(confidence.toFixed(4)),risk:Number(risk.toFixed(4)),status,validated,actionable,evidenceAssessment,validation:{independentSourceCount:evidenceAssessment.independentSourceCount,supportingSourceCount:evidenceAssessment.supportingSourceCount,sourceDomains:sources,positiveEvidenceCount:positive,contradictoryEvidenceCount:negative,competitiveEvidenceCount:competitiveRows.length+(candidate.competitiveEvidence?.length??0),limitations:['Heuristic evidence scoring; not proof of demand, causality, market size, or profitability.','Publisher-family independence requires explicit family metadata; otherwise domains are treated as separate provisional source identities, and syndication detection is exact-content only.']},nextActions:actions,evidence:rows.map(x=>({id:x.id,title:x.title??null,source:x.source??x.provider??x.sourceType??'unknown',url:x.url??null,publishedAt:x.publishedAt??x.published_at??null}))};
+ const hypothesis=makeHypothesis(candidate,rows,evidenceAssessment,language);
+ return {...candidate,title:domainsTitle(candidate.domains,language),hypothesis,dimensions,score:Number(score.toFixed(4)),confidence:Number(confidence.toFixed(4)),risk:Number(risk.toFixed(4)),status,validated,actionable,evidenceAssessment,validation:{independentSourceCount:evidenceAssessment.independentSourceCount,supportingSourceCount:evidenceAssessment.supportingSourceCount,sourceDomains:sources,positiveEvidenceCount:positive,contradictoryEvidenceCount:negative,competitiveEvidenceCount:competitiveRows.length+(candidate.competitiveEvidence?.length??0),limitations:['Heuristic evidence scoring; not proof of demand, causality, market size, or profitability.','Publisher-family independence requires explicit family metadata; otherwise domains are treated as separate provisional source identities, and syndication detection is exact-content only.']},nextActions:actions,evidence:rows.map(x=>({id:x.id,title:x.title??null,source:x.source??x.provider??x.sourceType??'unknown',url:x.url??null,publishedAt:x.publishedAt??x.published_at??null}))};
 }
 export function learnOpportunityPreferences(events=[],{priorStrength=10,maxEvents=500}={}){
  const weights={useful:1,save:1.2,validated:1.5,actionable:1.7,not_relevant:-1,already_seen:-.5,dismiss:-.7,invalidated:-1.5},totals=new Map();

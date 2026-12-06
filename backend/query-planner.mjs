@@ -4,7 +4,7 @@
  */
 const STOP = new Set((
  'в во на по для с со из к ко у о об от до при и или а но за под над между около '+
- 'the a an in on at for to of with from by and or is are was were be this that '+
+ 'the a an in on at near around for to of with from by and or is are was were be this that '+
  'найди найти покажи поиск ищу мне пожалуйста канал каналы телеграм telegram latest recent'
 ).split(/\s+/));
 const TEMPORAL = new Set(('сегодня завтра вчера сейчас сегодня вечером сегодня утром на выходных выходные этой неделе на этой неделе в этом месяце за месяц последние 30 дней today tomorrow yesterday tonight this weekend this week this month last month past 30 days').split(/\s+/));
@@ -37,11 +37,69 @@ const sameTerm = (a,b) => {
  return min>=8&&n>=7&&n/Math.max(x.length,y.length)>=.8;
 };
 const hasTerm = (tokens,term)=>tokens.some(t=>sameTerm(t,term));
-function detectLanguage(raw){const t=tokenize(raw),ru=t.filter(x=>/[а-яё]/i.test(x)).length,en=t.filter(x=>/[a-z]/i.test(x)).length;return ru>en?'ru':en>ru?'en':'und';}
-function extractLocations(raw){return LOCATION_ALIASES.filter(x=>x.re.test(raw)).map(x=>x.key);}
+function detectLanguage(raw){
+ const text=String(raw??'').normalize('NFKC');
+ const letters=text.match(/\p{L}/gu)??[];
+ if(!letters.length)return 'und';
+ const count=re=>[...text.matchAll(re)].length;
+ const scripts=[
+  ['ja',/[ぁ-ゟ゠-ヿ]/gu],
+  ['ko',/[가-힯㄰-㆏]/gu],
+  ['ar',/[\u0600-\u06ff\u0750-\u077f]/gu],
+  ['hi',/[\u0900-\u097f]/gu],
+  ['th',/[\u0e00-\u0e7f]/gu],
+  ['he',/[\u0590-\u05ff]/gu],
+  ['el',/[\u0370-\u03ff]/gu]
+ ];
+ let winner='und',winnerCount=0;
+ for(const [language,pattern] of scripts){const n=count(pattern);if(n>winnerCount){winner=language;winnerCount=n;}}
+ if(winnerCount>=Math.max(2,letters.length*.2))return winner;
+ const hanCount=count(/[\u4e00-\u9fff]/gu);
+ if(hanCount>=Math.max(2,letters.length*.5))return 'zh';
+ const cyrillic=letters.filter(x=>/[\u0400-\u052f]/u.test(x)).length;
+ const latin=letters.filter(x=>/[a-z]/iu.test(x)).length;
+ if(cyrillic>latin){
+  const lower=text.toLocaleLowerCase();
+  if(/[іїєґ]/u.test(lower))return 'uk';
+  if(/[ъщьюя]/u.test(lower))return 'ru';
+  if(/[ђјљњћџ]/u.test(lower))return 'sr';
+  if(/[ъщ]/u.test(lower)&&/ Българ|българ|ъщ/u.test(lower))return 'bg';
+  return 'ru';
+ }
+ if(latin>cyrillic)return 'en';
+ return 'und';
+}
+const GENERIC_LOCATION_STOP=new Set('the this next last today tomorrow tonight weekend week month year events event meetup meetups concerts concert news latest recent buy buying sell sale rent rental lease for to with and or near me internet online world network интернете онлайн мире сети мероприятие мероприятия концерт концерты афиша сегодня завтра выходные неделе месяц купить куплю продать продажа аренда снять ищу найди найти'.split(' '));
+function extractLocations(raw){
+ const source=String(raw??'');
+ const known=LOCATION_ALIASES.filter(x=>x.re.test(source)).map(x=>x.key);
+ const found=[...known];
+ const addPhrase=value=>{
+  const parts=String(value??'').split(/\s+(?:and|or|и|или)\s+|[,;]\s*/iu);
+  for(const part of parts){
+   if(LOCATION_ALIASES.some(alias=>alias.re.test(part)))continue;
+   const words=part.trim().split(/\s+/u),location=[];
+   for(const word of words){const token=word.toLocaleLowerCase().replace(/[.!?]+$/u,'');if(GENERIC_LOCATION_STOP.has(token))break;location.push(word.replace(/[.!?]+$/u,''));}
+   if(location.length&&location.length<=3){
+    const value=location.join(' ').trim();
+    if(value&&!found.some(x=>x.toLocaleLowerCase()===value.toLocaleLowerCase()))found.push(value);
+   }
+  }
+ };
+ // Explicit comparisons are important: a query can intentionally span several countries.
+ const between=source.match(/\bbetween\s+([\p{L}][\p{L}'-]*(?:\s+[\p{L}][\p{L}'-]*){0,2})\s+and\s+([\p{L}][\p{L}'-]*(?:\s+[\p{L}][\p{L}'-]*){0,2})/iu);
+ if(between){addPhrase(between[1]);addPhrase(between[2]);}
+ const patterns=[
+  /(?:\b(?:in|near|around|at|across)\s+)([\p{L}][\p{L}'-]*(?:\s+[\p{L}][\p{L}'-]*){0,3})/giu,
+  /(?:^|\s)(?:в|во|около|возле|рядом\s+с|недалеко\s+от)\s+([\p{L}][\p{L}'-]*(?:\s+[\p{L}][\p{L}'-]*){0,3})/giu
+ ];
+ for(const pattern of patterns){for(const match of source.matchAll(pattern))addPhrase(match[1]);}
+ return unique(found).slice(0,5);
+}
 function extractDate(raw){
  const q=raw.toLocaleLowerCase();
- if(/сегодня|завтра|вчера|today|tomorrow|yesterday|tonight/.test(q)) return '48h';
+ if(/завтра|tomorrow/.test(q)) return 'future_48h';
+ if(/сегодня|вчера|today|yesterday|tonight/.test(q)) return '48h';
  if(/на выходных|выходные|this weekend/.test(q)) return '7d';
  if(/на этой неделе|этой неделе|this week/.test(q)) return '7d';
  if(/за месяц|последние 30 дней|last month|past 30 days/.test(q)) return '30d';
@@ -53,22 +111,27 @@ function detectIntent(raw){
  const event=/афиша|мероприят|концерт|выставк|мастер.?класс|куда сходить|things to do|events|meetup|встречи/.test(q);
  const telegram=/telegram|телеграм|телеграме|канал|каналы|группа в тг/.test(q);
  const locations=extractLocations(raw);
- return {category:transaction?'classifieds':event?'local_events':'general',sourceScope:telegram?'telegram':'all',dateFilter:extractDate(raw),locations,requiresLocation:locations.length>0};
+ const localScope=/(?:\bnear me\b|\bnearby\b|\baround me\b|\bclose to me\b|рядом со мной|поблизости|рядом со мной|рядом$)/iu.test(q);
+ return {category:transaction?'classifieds':event?'local_events':'general',sourceScope:telegram?'telegram':'all',dateFilter:extractDate(raw),scope:localScope?'local':'global',locations,requiresLocation:locations.length>0||localScope};
 }
 export function buildQueryPlan(raw,{maxVariants=3,semanticVariants=[],intent:upstreamIntent=null,requiredLocation=null}={}){
  const original=String(raw??'').trim().replace(/\s+/g,' ');
  if(!original)return {original,language:'und',anchors:[],variants:[],execution:[],intent:detectIntent('')};
  const language=detectLanguage(original);
  const inferred=detectIntent(original);
- const suppliedLocations=requiredLocation ? [requiredLocation] :
-   (upstreamIntent?.location ? [upstreamIntent.location] :
-    (Array.isArray(upstreamIntent?.locations) ? upstreamIntent.locations : []));
+ // An explicit place in the user's query outranks any inferred profile/default location.
+ const explicitLocalScope=inferred.scope==='local'||upstreamIntent?.useUserLocation===true||upstreamIntent?.scope==='local';
+ // A profile/current location is context, never an implicit global-search filter.
+ const contextualLocations=explicitLocalScope
+   ? (requiredLocation ? [requiredLocation] : upstreamIntent?.location ? [upstreamIntent.location] : Array.isArray(upstreamIntent?.locations) ? upstreamIntent.locations : [])
+   : [];
+ const suppliedLocations=inferred.locations.length?inferred.locations:contextualLocations;
  const normalizedLocations=suppliedLocations.map(value=>{
   const rawValue=String(value).trim();
   const alias=LOCATION_ALIASES.find(x=>x.key===rawValue || x.re.test(rawValue));
   return alias?.key ?? rawValue;
  }).filter(Boolean);
- const intent={...inferred,...(upstreamIntent??{}),locations:normalizedLocations.length?unique(normalizedLocations):inferred.locations,requiresLocation:normalizedLocations.length>0||inferred.requiresLocation};
+ const intent={...inferred,...(upstreamIntent??{}),scope:explicitLocalScope?'local':'global',locations:normalizedLocations.length?unique(normalizedLocations):inferred.locations,requiresLocation:normalizedLocations.length>0||inferred.requiresLocation||explicitLocalScope};
  const anchors=unique(meaningful(original));
  const variants=[];
  const add=(query,source)=>{
@@ -126,15 +189,20 @@ export function evaluateCandidateConstraints(plan,candidate={},now=Date.now()){
   source=/telegram/.test(provider)||String(candidate.url??'').toLowerCase().includes('t.me/')?'pass':provider?'reject':'unknown';
   if(source==='reject')reasons.push('source_scope_mismatch');
  }
- const windowDays=intent.dateFilter==='48h'?2:intent.dateFilter==='7d'?7:intent.dateFilter==='30d'?30:null;
+ const futureWindow=intent.dateFilter==='future_48h';
+ const windowDays=futureWindow?2:intent.dateFilter==='48h'?2:intent.dateFilter==='7d'?7:intent.dateFilter==='30d'?30:null;
  if(windowDays!==null){
-  const raw=candidate.publishedAt??candidate.published_at??candidate.timestamp;
+  const raw=candidate.eventAt??candidate.event_at??candidate.startDate??candidate.start_date??candidate.publishedAt??candidate.published_at??candidate.timestamp;
   const ts=typeof raw==='number'?(raw<1e12?raw*1000:raw):Date.parse(raw??'');
-  if(Number.isFinite(ts)){date=ts<=now&&now-ts<=windowDays*86400000?'pass':'reject';if(date==='reject')reasons.push('date_window_mismatch');}
+  if(Number.isFinite(ts)){const delta=ts-now;date=(futureWindow?delta>=0&&delta<=windowDays*86400000:delta<=0&&-delta<=windowDays*86400000)?'pass':'reject';if(date==='reject')reasons.push('date_window_mismatch');}
+  else{date='unknown';reasons.push('date_window_unknown');}
  }
  if(intent.category&&intent.category!=='general'){
-  const got=String(candidate.category??'').toLowerCase();
-  category=got?(got===String(intent.category).toLowerCase()?'pass':'reject'):'unknown';
+  const got=String(candidate.category??'').toLowerCase().replace(/[ -]+/g,'_');
+  const expected=String(intent.category).toLowerCase().replace(/[ -]+/g,'_');
+  const aliases={local_events:new Set(['local_events','local_event','events','event','meetup','meetups','concert','concerts']),classifieds:new Set(['classifieds','classified','marketplace','listing','listings','for_sale','real_estate'])};
+  const compatible=aliases[expected]??new Set([expected]);
+  category=got?(compatible.has(got)?'pass':'reject'):'unknown';
   if(category==='reject')reasons.push('category_mismatch');
  }
  return {accepted:reasons.length===0,source,date,category,reasons};
@@ -143,6 +211,24 @@ export function rankCandidates(plan,candidates=[],{limit=30}={}){
  const seen=new Set();
  return candidates.map(candidate=>({...candidate,constraints:evaluateCandidateConstraints(plan,candidate),match:scoreCandidate(plan,candidate)}))
   .filter(x=>x.constraints.accepted&&x.match.accepted).sort((a,b)=>b.match.score-a.match.score)
-  .filter(x=>{const key=String(x.canonicalUrl??x.url??`${x.title}|${x.body}`).split('#')[0].replace(/[?&](utm_[^=]+|ref|fbclid)=[^&]*/gi,'').toLowerCase();if(seen.has(key))return false;seen.add(key);return true;})
+  .filter(x=>{
+   let key=String(x.canonicalUrl??x.url??`${x.title}|${x.body}`);
+   try{
+    const u=new URL(key);
+    if(!['http:','https:'].includes(u.protocol))return false;
+    u.hash='';
+    u.hostname=u.hostname.toLowerCase();
+    if(u.hostname.startsWith('www.'))u.hostname=u.hostname.slice(4);
+    if((u.protocol==='https:'&&u.port==='443')||(u.protocol==='http:'&&u.port==='80'))u.port='';
+    for(const k of [...u.searchParams.keys()])if(/^(utm_.+|fbclid|gclid|mc_cid|mc_eid|ref|ref_src)$/i.test(k))u.searchParams.delete(k);
+    u.searchParams.sort();
+    while(u.pathname.length>1&&u.pathname.endsWith('/'))u.pathname=u.pathname.slice(0,-1);
+    key=u.toString();
+   }catch{}
+   key=key.toLowerCase();
+   if(seen.has(key))return false;
+   seen.add(key);
+   return true;
+  })
   .slice(0,limit);
 }

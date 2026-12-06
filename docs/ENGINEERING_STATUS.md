@@ -115,3 +115,87 @@ The benchmark is synthetic regression coverage only. It is not evidence of live-
 - Added a generic evidence-link helper using explicit shared entities, graph relationships, or multiple specific shared terms with common noise words excluded.
 - Knowledge extraction now accepts open-vocabulary entity types and relation predicates. The Worker has an opt-in, bounded extraction path that validates exact source quotes and checks all tenant graph and budget tables before persisting. It remains disabled unless `NEXUS_KNOWLEDGE_EXTRACTION_ENABLED=true`, a server-side key, daily/monthly micro-USD limits, per-batch estimates and input/output token rates are configured. Budget reservations are per user; exhaustion skips extraction.
 - Production migrations were not applied, production Search API was not replaced, and no live knowledge extraction was enabled. CI must pass before this iteration is considered verified; labelled live-data precision remains unmeasured.
+
+
+## Global discovery and geographic neutrality — 2026-12-06
+- NEXUS retrieval is domain- and geography-neutral by default. User/device/profile location is contextual metadata, not an implicit hard filter for global queries.
+- Explicit locations in a query take precedence. Device/profile location may constrain retrieval only when the query explicitly requests local context (for example, “near me”) or the caller explicitly sets `useUserLocation=true` / `scope=local`.
+- Global queries must remain eligible for evidence from any country. Cross-region relationships are evaluated by evidence, entities, time and causal/structural links; geographic proximity alone neither creates nor blocks a relationship.
+- Local discovery is a specialized scope, not the default behavior of the intelligence core. OSM remains a location-only context provider and must not define the global retrieval strategy.
+- Evaluation corpus must be geographically balanced and multilingual. Include global/no-location queries, explicit city/country queries across multiple regions, near-me queries with injected location context, cross-border signal pairs, and hard negatives where location is mentioned but is not the topic.
+- Do not tune retrieval thresholds or benchmarks solely against Nha Trang or any single city. Local Nha Trang examples may remain as one small slice of the evaluation set.
+- Current implementation adds explicit global/local query scope and prevents profile/device location from silently constraining global queries. Regression tests cover global-query neutrality and explicit near-me context. Await full CI before treating this change as verified.
+
+
+## Global retrieval hardening — 2026-12-06
+- Query planning now preserves explicit local intent over conflicting upstream global defaults, and activates required-location semantics when an upstream caller explicitly requests local scope.
+- Explicit multi-region queries can retain up to five named locations, including generic country/city names outside the small alias catalogue (for example, comparisons between Brazil and Indonesia or Kenya and Chile). Canonical known aliases are deduplicated against their original text forms.
+- Brave search no longer silently forces Russian for unknown or unsupported query languages. A language hint is sent only when the query language is confidently supported or an explicit provider default is configured.
+- GDELT's unconstrained searches now use a seven-day default window. Previously, the orchestrator passed `days: null`, which bypassed the adapter's JavaScript default and was clamped to a one-day search window. Explicit requested windows remain bounded to 1–90 days.
+- Regression tests were added for local/global scope precedence, multi-country extraction, unknown-language neutrality, and GDELT's default horizon.
+- Verification status: the previous CI run exposed assertion-expectation mismatches in the new scope tests; those expectations were corrected. Later commits containing the multi-location and provider changes have not yet produced a CI run in GitHub Actions. Do not treat this iteration as verified until the full backend CI, syntax checks, benchmarks, and PostgreSQL/API smoke pass.
+- These changes are confined to the development branch. No production Search API cutover, production migration, paid provider activation, or production deployment was performed.
+
+ 
+## Cross-language entity convergence — 2026-12-06
+- Evidence links now recognize typed entity aliases, canonical entity IDs, and namespace-qualified external identifiers. This permits independently extracted Japanese/English names to resolve to one entity when the extractor supplies a verified shared alias or stable identifier; names are not machine-translated or guessed by lexical heuristics.
+- Entity matching is type-scoped and excludes geographic entities from cross-domain evidence links, preventing a shared place or identifier collision from manufacturing a relationship.
+- Temporal signal constellations now use the same entity identity evidence to connect observations whose source text is in different languages. Entity-backed motifs are retained separately from lexical motifs and keep their supporting observation IDs, source diversity and active days.
+- Added regression tests for localized aliases, stable external IDs, entity type collisions, and a Japanese/English/German cross-language signal cluster.
+- Verification is pending the full backend CI run. These are development-branch changes only; no production API cutover, migration, paid provider activation, or deployment was performed.
+
+
+## Evidence-backed causal event chains — 2026-12-06
+- Causal hypothesis matching now accepts typed, verified entity aliases, canonical IDs, and type-scoped external identifiers. This allows cross-language observations to be associated without guessing translations.
+- Geographic entities are excluded from causal entity matching. A shared city/country can provide context but cannot create an event relationship.
+- The opportunity candidate generator now composes causal edges into bounded event-chain candidates only when at least three observations, at least two publisher identities, and a source-stated or plausible mechanism hypothesis are present.
+- Every chain retains the underlying causal edges, confidence assessments, contradiction status, source evidence and falsification checks. The output explicitly marks causalityProven=false; temporal order and entity overlap are not treated as proof.
+- Added integration tests for a multilingual three-source event chain and rejection of same-publisher repetition.
+- A prior complete CI run passed tests, syntax, deterministic benchmarks, and PostgreSQL/API integration smoke before this causal-chain integration. The new commits still require a fresh full CI run before verification.
+- Development branch only. No production Search API cutover, production migration, paid provider activation, or deployment was performed.
+
+
+## Causal evidence retention and commercial ranking — 2026-12-06
+- Opportunity candidate deduplication now unions causal edges by directed observation pair and retains an explicit `hasCausalChain` marker plus `causalityProven=false`. Causal evidence is no longer lost when a causal-chain candidate merges with a market-gap or cross-domain candidate.
+- Causal-chain integration fixtures now include explicit mechanism language and assert the causal engine's edge output before testing the composed opportunity candidate. Same-publisher variants are rejected through the candidate chain's independent-source gate.
+- Commercial ranking now exposes `causalCoherence`, accepted mechanism-edge count and independent-causal-evidence metadata as a separate score component. Contradicted edges and weak associations do not contribute.
+- The first CI run after adding the causal ranking component exposed a calibration regression: a previously priority-ranked commercial-proof fixture fell to investigate. The ranking formula was adjusted to preserve the existing commercial/evidence weights and add causal coherence as a bounded incremental component instead of taking weight away from established dimensions.
+- Verification: the candidate-deduplication/causal-chain iteration passed the full backend CI, syntax checks, deterministic benchmarks and PostgreSQL/API integration smoke. The later ranking iteration exposed the calibration regression above; the fix has been committed but a fresh CI run for that exact fix is still pending. Do not mark the ranking iteration verified until it passes.
+- Development branch only. No production Search API cutover, production migration, paid provider activation, or production rollout was performed.
+
+
+## Source independence and temporal acceleration hardening — 2026-12-06
+- Critical false-independence path fixed in causal-chain candidate generation: distinct domains are no longer treated as independent publishers when they share publisher-family/network/owner/syndication metadata. Candidate generation now uses the same publisher identity normalization as evidence normalization and the causal hypothesis engine.
+- Added regression coverage for three different outlet domains belonging to one publisher family; this must not produce a multi-source causal chain.
+- Critical temporal scoring weakness addressed: weak-signal acceleration no longer compares the first and second halves of an arbitrary-sized cluster by raw article count. It now compares equal 14-day windows anchored to the newest observation and counts distinct publisher-family independence keys in each window. When no baseline window exists, acceleration is neutral (0.5), not fabricated growth.
+- The constellation output now includes the acceleration window size, independent-source counts and baseline-availability flag for explainability.
+- Added regression coverage where multiple recent articles from one publisher family must count as one independent source, even when domains differ.
+- Verification status: code and tests committed to the development branch. GitHub workflow runs for the newest commits have not yet been surfaced by the connector, so these latest changes are pending CI verification. Earlier causal-chain integration passed its full CI run; the subsequent ranking calibration regression was corrected but likewise awaits a fresh green run.
+- No production deployment, migration, provider spend, or production cutover.
+
+
+## Unified explainable opportunity evidence graph — 2026-12-06
+- Added `backend/opportunity-evidence-graph.mjs` as a deterministic graph projection over the evidence already collected by the opportunity pipeline.
+- Graph nodes preserve observation, publisher-family and domain provenance; evidence edges preserve supporting, contradicting and neutral polarity; causal hypotheses and recurring weak-signal motifs are represented as explicitly typed, non-proven edges.
+- Every edge carries a basis and evidence observation IDs. The graph includes summary counts and explicit limitations; it does not infer causality from shared domains or motifs.
+- Integrated the graph into standard opportunity discovery and the final enrichment pass so generated mutations also receive an evidence graph.
+- Added unit tests for provenance, polarity, causal/motif links, unknown signal handling, and a pipeline-level assertion that graph output is exposed to clients.
+- Verification: PR #15 backend CI run #937 was observed in progress on the preceding head. The evidence-graph and final integration tests were committed after that run started; no green CI result for the latest head is yet confirmed.
+- Scope remains development-only; no production deploy, schema migration, API cutover or paid-provider activation.
+
+
+## Evidence graph integration follow-up — 2026-12-06
+- The graph is attached after causal hypotheses are populated for ordinary candidates and in the final enrichment pass for generated mutations.
+- Client-facing opportunity explanations now include an `evidence_graph` entry; graph nodes and edges retain source IDs and URLs so the UI can trace every displayed relationship to observations.
+- Added pipeline-level regression coverage to ensure discovery exposes the graph, not merely the standalone graph builder.
+- PR #15 backend CI run #937 passed the unit/regression-test step on the preceding head (before evidence-graph integration). Syntax, deterministic benchmarks and PostgreSQL/API integration smoke subsequently completed successfully. The run covered the ranking-calibration fix, publisher-family independence guard and 14-day source-independent acceleration, but not the later evidence-graph commits. The latest evidence-graph commits are not included in that run and remain pending CI.
+
+
+## Retrieval reliability incident — 2026-12-07
+
+- Root-cause review found that the GDELT adapter silently returned an empty result set whenever a different query arrived while a request was in flight or inside the provider throttle interval. Search orchestration runs provider variants concurrently, so valid queries could be discarded as if GDELT had found nothing. This directly weakened multi-variant retrieval and could explain zero-result query paths without a visible provider error.
+- GDELT now declares a one-query-per-search-run limit, serializes distinct upstream requests, waits for the configured throttle interval instead of silently dropping work, caches exact-query responses for a bounded TTL, and propagates cancellation through queued waits and upstream fetches. Regression tests cover concurrent requests, throttling, caching, aborts, malformed responses and 429 handling.
+- Bridge discovery was still requesting up to 4,096 completion tokens per call, despite the operational intent to constrain output and reduce Groq TPM pressure. The request cap is now 512 tokens; tests assert the bounded request.
+- Provider orchestration cancellation was also hardened: an external abort now rejects the orchestration race immediately, and OSM throttle waits are abortable.
+- These changes are on PR #15 and are not yet CI-verified. GitHub Actions currently reports immediate job failures with no accessible job logs/step details through the connected API. Do not infer that the code tests failed or passed from that incomplete telemetry.
+- This incident confirms the primary product risk: source retrieval can silently discard evidence before ranking/opportunity analysis begins. The next quality gate is a labelled multilingual/global real-source corpus and a staging comparison against the current legacy Search API. Production cutover remains blocked on recoverable backup and staging.

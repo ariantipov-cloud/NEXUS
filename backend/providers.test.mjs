@@ -12,6 +12,12 @@ test('Brave adapter sends key in header and maps results',async()=>{
  const rows=await provider.search('pottery class');
  assert.equal(seen.init.headers['X-Subscription-Token'],'test-secret'); assert.equal(rows[0].provider,'brave'); assert.equal(rows[0].title,'Workshop');
 });
+test('Brave adapter follows detected query language instead of forcing Russian search',async()=>{
+ const languages=[];const p=createBraveProvider({apiKey:'x',fetchImpl:async(url,init)=>{languages.push(JSON.parse(init.body).search_lang);return{ok:true,json:async()=>({web:{results:[]}})};}});
+ await p.search('cycling clubs',{language:'en-US'});await p.search('велоклубы',{language:'ru-RU'});await p.search('unclassified query',{language:'und'});
+ assert.deepEqual(languages,['en','ru',undefined]);
+});
+
 test('Tavily adapter maps result date and content',async()=>{
  let seen; const p=createTavilyProvider({apiKey:'x',fetchImpl:async(url,init)=>{seen={url,init};return {ok:true,json:async()=>({results:[{title:'A',url:'https://a.test',content:'B',published_date:'2026-12-01'}]})};}});
  const rows=await p.search('q'); assert.equal(seen.init.headers.Authorization,'Bearer x'); assert.equal(JSON.parse(seen.init.body).api_key,undefined); assert.equal(rows[0].publishedAt,'2026-12-01');
@@ -25,15 +31,40 @@ test('Telegram-only query never calls web providers',async()=>{
  const providers=[{name:'brave',search:async()=>{webCalls++;return[];}},{name:'telegram',search:async()=>{tgCalls++;return[];}}];
  await searchProviders({plan,providers}); assert.equal(webCalls,0); assert.equal(tgCalls,plan.execution.length);
 });
+test('web-only query never calls Telegram providers',async()=>{
+ let webCalls=0,tgCalls=0;const plan=buildQueryPlan('сайты о велоклубах в Нячанге',{intent:{sourceScope:'web'}});
+ await searchProviders({plan,providers:[{name:'brave',search:async()=>{webCalls++;return[];}},{name:'telegram',search:async()=>{tgCalls++;return[];}}]});
+ assert.equal(webCalls,plan.execution.length);assert.equal(tgCalls,0);
+});
+
 test('provider failure is isolated and reported',async()=>{
  const plan=buildQueryPlan('family pottery workshop');
  const out=await searchProviders({plan,providers:[{name:'broken',search:async()=>{throw Error('down');}},{name:'ok',search:async()=>[{title:'x',url:'https://x.test'}]}]});
  assert.equal(out.results.length,1); assert.ok(out.providerRuns.some(x=>x.error?.message==='down'));
 });
-test('deduplicates same canonical URL across providers',async()=>{
- const plan=buildQueryPlan('family pottery workshop');
- const out=await searchProviders({plan,providers:[{name:'a',search:async()=>[{title:'x',url:'https://x.test?utm_source=one'}]},{name:'b',search:async()=>[{title:'x',url:'https://x.test?utm_source=two'}]}]});
+test('isolates malformed provider payloads and rejects unsafe or empty source rows',async()=>{
+ const plan=buildQueryPlan('cycling club');
+ const out=await searchProviders({plan,providers:[{name:'malformed',search:async()=>({items:[]})},{name:'mixed',search:async()=>[
+  {title:'Valid cycling club',url:'https://example.test/club',canonicalUrl:'https://attacker.example/forged',body:'Group rides'},
+  {title:'Unsafe link',url:'javascript:alert(1)',body:'bad'},
+  {title:'No source link',body:'not attributable'},
+  {url:'https://example.test/empty'}
+ ]}]});
  assert.equal(out.results.length,1);
+ assert.equal(out.results[0].url,'https://example.test/club');
+ assert.equal(out.results[0].canonicalUrl,'https://example.test/club');
+ assert.ok(out.providerRuns.some(x=>x.provider==='malformed'&&x.error?.message==='invalid_provider_response'));
+ assert.ok(out.providerRuns.some(x=>x.provider==='mixed'&&x.rejectedCount===3));
+});
+
+test('deduplicates same canonical URL while retaining independent source evidence',async()=>{
+ const plan=buildQueryPlan('family pottery workshop');
+ const out=await searchProviders({plan,providers:[{name:'a',search:async()=>[{title:'x',body:'First publisher report',url:'https://x.test?utm_source=one'}]},{name:'b',search:async()=>[{title:'x update',body:'Second publisher report',url:'https://x.test?utm_source=two'}]}]});
+ assert.equal(out.results.length,1);
+ assert.deepEqual(out.results[0].sourceProviders,['a','b']);
+ assert.equal(out.results[0].sourceProvenance.length,2);
+ assert.deepEqual(out.results[0].sourceProvenance.map(x=>x.provider),['a','b']);
+ assert.equal(out.results[0].sourceProvenance[1].snippet,'Second publisher report');
 });
 test('rank stage still filters normalized provider results',()=>{
  const plan=buildQueryPlan('family pottery workshop Nha Trang');
@@ -96,3 +127,14 @@ test('OSM semantic enrichment includes Russian vocabulary and valid bounded outp
  const rows=await p.search('парки Нячанг',{locations:['nha_trang']});
  assert.match(rows[0].body,/парк/);assert.match(rows[0].body,/прогулки/);assert.match(body,/out center 60;/);assert.doesNotMatch(body,/out center tags/);
 });
+
+
+test('Brave adapter does not force an arbitrary language when query language is unknown',async()=>{
+ let body;const p=createBraveProvider({apiKey:'x',fetchImpl:async(url,init)=>{body=JSON.parse(init.body);return{ok:true,json:async()=>({web:{results:[]}})};}});
+ await p.search('世界の再生可能エネルギー',{language:'und'});
+ assert.equal(Object.hasOwn(body,'search_lang'),false);
+});
+
+test('provider orchestration forwards abort signals to in-flight providers',async()=>{const plan=buildQueryPlan('cycling club');const controller=new AbortController();let receivedSignal;const pending=new Promise((resolve,reject)=>{receivedSignal=controller.signal;receivedSignal.addEventListener('abort',()=>reject(new Error('aborted')),{once:true});});const work=searchProviders({plan,providers:[{name:'abort-aware',search:async(q,options)=>{receivedSignal=options.signal;return pending;}}],signal:controller.signal});controller.abort();const result=await work;assert.equal(receivedSignal.aborted,true);assert.ok(result.providerRuns.every(row=>row.error));});
+
+test('provider orchestration timeout aborts the provider request itself',async()=>{const plan=buildQueryPlan('cycling club');let signal;const result=await searchProviders({plan,timeoutMs:5,providers:[{name:'slow-provider',maxQueriesPerRun:1,search:async(q,options)=>{signal=options.signal;return new Promise(()=>{});}}]});assert.equal(signal.aborted,true);assert.ok(result.providerRuns.some(row=>row.provider==='slow-provider'&&row.error?.message==='orchestrator_timeout'));});
