@@ -41,7 +41,8 @@ function detectLanguage(raw){const t=tokenize(raw),ru=t.filter(x=>/[а-яё]/i.t
 function extractLocations(raw){return LOCATION_ALIASES.filter(x=>x.re.test(raw)).map(x=>x.key);}
 function extractDate(raw){
  const q=raw.toLocaleLowerCase();
- if(/сегодня|завтра|вчера|today|tomorrow|yesterday|tonight/.test(q)) return '48h';
+ if(/завтра|tomorrow/.test(q)) return 'future_48h';
+ if(/сегодня|вчера|today|yesterday|tonight/.test(q)) return '48h';
  if(/на выходных|выходные|this weekend/.test(q)) return '7d';
  if(/на этой неделе|этой неделе|this week/.test(q)) return '7d';
  if(/за месяц|последние 30 дней|last month|past 30 days/.test(q)) return '30d';
@@ -126,11 +127,12 @@ export function evaluateCandidateConstraints(plan,candidate={},now=Date.now()){
   source=/telegram/.test(provider)||String(candidate.url??'').toLowerCase().includes('t.me/')?'pass':provider?'reject':'unknown';
   if(source==='reject')reasons.push('source_scope_mismatch');
  }
- const windowDays=intent.dateFilter==='48h'?2:intent.dateFilter==='7d'?7:intent.dateFilter==='30d'?30:null;
+ const futureWindow=intent.dateFilter==='future_48h';
+ const windowDays=futureWindow?2:intent.dateFilter==='48h'?2:intent.dateFilter==='7d'?7:intent.dateFilter==='30d'?30:null;
  if(windowDays!==null){
-  const raw=candidate.publishedAt??candidate.published_at??candidate.timestamp;
+  const raw=candidate.eventAt??candidate.event_at??candidate.startDate??candidate.start_date??candidate.publishedAt??candidate.published_at??candidate.timestamp;
   const ts=typeof raw==='number'?(raw<1e12?raw*1000:raw):Date.parse(raw??'');
-  if(Number.isFinite(ts)){date=ts<=now&&now-ts<=windowDays*86400000?'pass':'reject';if(date==='reject')reasons.push('date_window_mismatch');}
+  if(Number.isFinite(ts)){const delta=ts-now;date=(futureWindow?delta>=0&&delta<=windowDays*86400000:delta<=0&&-delta<=windowDays*86400000)?'pass':'reject';if(date==='reject')reasons.push('date_window_mismatch');}
   else{date='unknown';reasons.push('date_window_unknown');}
  }
  if(intent.category&&intent.category!=='general'){
