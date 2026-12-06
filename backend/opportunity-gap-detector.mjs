@@ -1,3 +1,4 @@
+import {linkObservationEvidence} from './evidence-links.mjs';
 const clamp=(n,a=0,b=1)=>Math.max(a,Math.min(b,Number.isFinite(n)?n:a));
 const list=v=>Array.isArray(v)?v:[];
 const unique=v=>[...new Set(v)];
@@ -43,11 +44,15 @@ export function extractOpportunitySignals(signal={}){
  const domains=unique([...domainValues.map(x=>x.toLowerCase()),...Object.entries(domainPatterns).filter(([,p])=>p.test(text)).map(([k])=>k)]);
  return {id:String(signal.id??''),title:String(signal.title??''),text,contradicting,source:String(signal.source??signal.provider??signal.sourceType??'unknown').toLowerCase(),url:signal.url??null,publishedAt:signal.publishedAt??signal.published_at??null,demand,supply,domains,entities:list(signal.entities).map(x=>typeof x==='string'?x:x?.name).filter(Boolean),explicitDemand:list(signal.demandSignals).length+list(signal.needs).length+list(signal.problems).length>0,explicitSupply:list(signal.supplySignals).length+list(signal.capabilities).length+list(signal.solutions).length>0,raw:signal};
 }
-export function detectOpportunityGaps(signals=[]){
+export function detectOpportunityGaps(signals=[],knowledgeGraph={}){
  const extracted=signals.map(extractOpportunitySignals),out=[];
  for(const row of extracted){
   if(!row.demand.length)continue;
-  const linked=extracted.filter(other=>other.id!==row.id&&other.supply.length);
+  const linked=extracted.filter(other=>{
+   if(other.id===row.id||!other.supply.length)return false;
+   const link=linkObservationEvidence(row.raw,other.raw,knowledgeGraph);
+   return link.linked||(row.explicitDemand&&other.explicitSupply&&link.sharedTerms.length>=1);
+  });
   if(!linked.length&&!row.supply.length)continue;
   const partners=linked.length?linked:[row],supplyTypes=unique(partners.flatMap(x=>x.supply.map(y=>y.type))),demandTypes=row.demand.map(x=>x.type);
   const overlapScore=supplyTypes.length?clamp(.35+Math.min(.4,supplyTypes.length*.12)+Math.min(.25,partners.length*.08)):.3;
