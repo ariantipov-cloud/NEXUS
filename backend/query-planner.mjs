@@ -38,7 +38,19 @@ const sameTerm = (a,b) => {
 };
 const hasTerm = (tokens,term)=>tokens.some(t=>sameTerm(t,term));
 function detectLanguage(raw){const t=tokenize(raw),ru=t.filter(x=>/[а-яё]/i.test(x)).length,en=t.filter(x=>/[a-z]/i.test(x)).length;return ru>en?'ru':en>ru?'en':'und';}
-function extractLocations(raw){return LOCATION_ALIASES.filter(x=>x.re.test(raw)).map(x=>x.key);}
+const GENERIC_LOCATION_STOP=new Set('the this next last today tomorrow tonight weekend week month year events event meetup meetups concerts concert news latest recent buy buying sell sale rent rental lease for to with and or near me internet online world network интернете онлайн мире сети мероприятие мероприятия концерт концерты афиша сегодня завтра выходные неделе месяц купить куплю продать продажа аренда снять ищу найди найти'.split(' '));
+function extractLocations(raw){
+ const known=LOCATION_ALIASES.filter(x=>x.re.test(raw)).map(x=>x.key);
+ if(known.length)return known;
+ const patterns=[/(?:\\b(?:in|near|around|at)\\s+)([\\p{L}][\\p{L}'-]*(?:\\s+[\\p{L}][\\p{L}'-]*){0,2})/iu,/(?:\\b(?:в|во|около|возле|рядом\\s+с|недалеко\\s+от)\\s+)([\\p{L}][\\p{L}'-]*(?:\\s+[\\p{L}][\\p{L}'-]*){0,2})/iu];
+ for(const pattern of patterns){
+  const match=String(raw??'').match(pattern);if(!match)continue;
+  const words=match[1].trim().split(/\\s+/u),location=[];
+  for(const word of words){const token=word.toLocaleLowerCase();if(GENERIC_LOCATION_STOP.has(token))break;location.push(word);}
+  if(location.length&&location.length<=3)return [location.join(' ')];
+ }
+ return [];
+}
 function extractDate(raw){
  const q=raw.toLocaleLowerCase();
  if(/завтра|tomorrow/.test(q)) return 'future_48h';
