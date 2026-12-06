@@ -42,10 +42,10 @@ const GENERIC_LOCATION_STOP=new Set('the this next last today tomorrow tonight w
 function extractLocations(raw){
  const known=LOCATION_ALIASES.filter(x=>x.re.test(raw)).map(x=>x.key);
  if(known.length)return known;
- const patterns=[/(?:\\b(?:in|near|around|at)\\s+)([\\p{L}][\\p{L}'-]*(?:\\s+[\\p{L}][\\p{L}'-]*){0,2})/iu,/(?:\\b(?:в|во|около|возле|рядом\\s+с|недалеко\\s+от)\\s+)([\\p{L}][\\p{L}'-]*(?:\\s+[\\p{L}][\\p{L}'-]*){0,2})/iu];
+ const patterns=[/(?:\b(?:in|near|around|at)\s+)([\p{L}][\p{L}'-]*(?:\s+[\p{L}][\p{L}'-]*){0,2})/iu,/(?:\b(?:в|во|около|возле|рядом\s+с|недалеко\s+от)\s+)([\p{L}][\p{L}'-]*(?:\s+[\p{L}][\p{L}'-]*){0,2})/iu];
  for(const pattern of patterns){
   const match=String(raw??'').match(pattern);if(!match)continue;
-  const words=match[1].trim().split(/\\s+/u),location=[];
+  const words=match[1].trim().split(/\s+/u),location=[];
   for(const word of words){const token=word.toLocaleLowerCase();if(GENERIC_LOCATION_STOP.has(token))break;location.push(word);}
   if(location.length&&location.length<=3)return [location.join(' ')];
  }
