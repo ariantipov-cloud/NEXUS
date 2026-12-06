@@ -37,7 +37,7 @@ const fixtures=[
   make('ru-supply','ru-vendor',1,'Рабочий API автоматизирует поддержку гостей на разных языках',['software'],{supplySignals:['technology','capability'],workingPrototype:prototype,entities:['поддержка гостей']}),
   make('ru-market','ru-market',3,'Спрос на многоязычную поддержку отелей растёт',['tourism'],{entities:['поддержка гостей']})
  ]},
- {id:'paid-pilot-commercial-proof',expected:true,signals:positiveSet('paid',['tourism','software'],{
+ {id:'paid-pilot-commercial-proof',expected:true,expectedActionable:true,signals:positiveSet('paid',['tourism','software'],{
   buyer:{paidPilot:{confirmed:true,amount:500,status:'paid'},willingnessToPay:'Buyer is willing to pay $500 monthly'}
  })},
  {id:'negated-commercial-commitment',expected:true,expectedActionable:false,signals:[
