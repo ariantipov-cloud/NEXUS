@@ -9,7 +9,7 @@ const familyOf=row=>{
  const family=[row.publisherFamily,row.publisherGroup,row.publisherOwner,row.parentPublisher,row.sourceFamily,row.sourceNetwork,row.originalPublisher,row.syndicationSource,row.sourceOwner,row.publisherNetworkId,row.provenance?.publisherFamily,row.provenance?.publisherOwner,row.provenance?.originalPublisher,row.provenance?.syndicationSource].find(x=>typeof x==='string'&&x.trim());
  if(family)return 'family:'+family.normalize('NFKC').trim().toLowerCase();
  const raw=row.publisherDomain??row.sourceDomain??row.canonicalUrl??row.url??row.provenance?.url;
- try{if(raw)return 'domain:'+new URL(String(raw).includes('://')?raw:'https://'+raw).hostname.toLowerCase().replace(/^www\\./,'');}catch{}
+ try{if(raw)return 'domain:'+new URL(String(raw).includes('://')?raw:'https://'+raw).hostname.toLowerCase().replace(/^www\./,'');}catch{}
  return 'source:'+clean(row.provider??row.source??row.sourceType??'unknown',120).toLowerCase();
 };
 export function buildOpportunityEvidenceGraph(opportunity,{signals=[],causalEdges=opportunity.causalHypotheses??opportunity.causalEdges??[]}={}){
@@ -22,7 +22,7 @@ export function buildOpportunityEvidenceGraph(opportunity,{signals=[],causalEdge
   addNode({id,type:'observation',label:clean(row.title??row.id),signalId:String(row.id),url:row.url??row.canonicalUrl??null,publishedAt:row.publishedAt??row.published_at??null});
   addNode({id:publisherId,type:'publisher_family',label:family.replace(/^(family|domain|source):/,'')});
   addEdge({id:'source:'+String(row.id),from:id,to:publisherId,type:'published_by',basis:'source_metadata',confidence:1,evidenceIds:[String(row.id)]});
-  for(const domain of unique([...(row.domains??[]),...(row.categories??[]),row.domain,row.category].map(x=>clean(x,100).toLowerCase()))){
+  for(const domain of unique([...(Array.isArray(row.domains)?row.domains:row.domains?[row.domains]:[]),...(Array.isArray(row.categories)?row.categories:row.categories?[row.categories]:[]),row.domain,row.category].map(x=>clean(x,100).toLowerCase()))){
    if(!domain)continue;
    const domainId='domain:'+domain;addNode({id:domainId,type:'domain',label:domain});
    addEdge({id:'domain:'+String(row.id)+':'+domain,from:id,to:domainId,type:'classified_in',basis:'source_metadata',confidence:1,evidenceIds:[String(row.id)]});
