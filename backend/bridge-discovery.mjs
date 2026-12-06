@@ -13,8 +13,8 @@ export function hasSemanticConflict(topic,text){
  return SEMANTIC_OPPOSITES.some(({a,b})=>(a.test(t)&&b.test(s)&&!a.test(s))||(b.test(t)&&a.test(s)&&!b.test(s)));
 }
 
-const LOCAL_PHYSICAL_OFFER=/(?:\\b(?:tour|excursion|hotel|hostel|restaurant|cafe|bar|ticket|venue|resort|spa|taxi|transfer|rental|booking|guided|sightseeing)\\b|экскурс|тур\\b|отел|хостел|ресторан|кафе|билет|площадк|мероприят|концерт|аренд|прокат|трансфер|гид\\b|достопримечатель)/iu;
-const locationTokens=value=>String(value??'').split(',')[0].normalize('NFKC').toLocaleLowerCase().match(/[\\p{L}\\p{N}]{2,}/gu)??[];
+const LOCAL_PHYSICAL_OFFER=/(?:\b(?:tour|excursion|hotel|hostel|restaurant|cafe|bar|ticket|venue|resort|spa|taxi|transfer|rental|booking|guided|sightseeing)\b|экскурс|тур\b|отел|хостел|ресторан|кафе|билет|площадк|мероприят|концерт|аренд|прокат|трансфер|гид\b|достопримечатель)/iu;
+const locationTokens=value=>String(value??'').split(',')[0].normalize('NFKC').toLocaleLowerCase().match(/[\p{L}\p{N}]{2,}/gu)??[];
 /** Reject a physical local offer unless its evidence explicitly names the user's permitted coarse city. */
 export function isLocalOfferLocationMismatch(location,candidate={}){
  if(!location)return false;
