@@ -9,8 +9,8 @@ const fieldValues=(rows,keys)=>unique(rows.flatMap(row=>keys.flatMap(key=>Array.
 function compact(values,max=4){return unique(values).slice(0,max);}
 const isRussian=(rows)=>rows.some(row=>/[А-Яа-яЁё]/u.test([row.title,row.summary,row.body].join(' ')));
 const RU_TAXONOMY={
- sports:'спорт',photography:'фотография',tourism:'туризм',software:'разработка ПО',healthcare:'здравоохранение',
- aviation:'авиация',finance:'финансы',education:'образование',retail:'розничная торговля',technology:'технологии',
+ sports:'спорта',photography:'фотографии',tourism:'туризма',software:'разработки ПО',healthcare:'здравоохранения',
+ aviation:'авиации',finance:'финансов',education:'образования',retail:'розничной торговли',technology:'технологий',
  unmet_need:'неудовлетворённая потребность',demand:'спрос',automation:'автоматизация',services:'услуги'
 };
 function localizedTerms(values,russian){
@@ -21,7 +21,7 @@ function inferBuyer(candidate,rows){
  const explicit=first([candidate.targetAudience,...fieldValues(rows,['buyer','customer','customerSegment','customerSegments','targetAudience','audience','userSegment'])]);
  if(explicit)return {value:explicit,basis:'explicit_source_field'};
  const industries=compact(candidate.domains??[],3);
- if(industries.length)return {value:(isRussian(rows)?'Организации в сфере ':'Organizations operating in ')+localizedTerms(industries,isRussian(rows)).join(', '),basis:'domain_level_inference'};
+ if(industries.length)return {value:(isRussian(rows)?'Организации в смежных отраслях: ':'Organizations operating in ')+localizedTerms(industries,isRussian(rows)).join(', '),basis:'domain_level_inference'};
  return {value:null,basis:'not_established'};
 }
 function inferProblem(candidate,rows){
@@ -64,7 +64,7 @@ export function formulateOpportunityThesis(candidate,signals=[],{now=Date.now()}
  const channels=fieldValues(rows,['distributionChannel','salesChannel','channel']);
  const user=first(fieldValues(rows,['endUser','user','operator','beneficiary']));
  const timing=timingAssessment(candidate,rows,now);
- const hasNeed=!!problem.value,hasOffer=!!solution.value,hasBuyer=!!buyer.value;
+ const hasNeed=!!problem.value&&problem.basis!=='demand_type_inference',hasOffer=!!solution.value&&solution.basis!=='capability_type_inference',hasBuyer=!!buyer.value&&buyer.basis==='explicit_source_field';
  const valueMechanism=hasNeed&&hasOffer?'Test whether the identified capability reduces the observed problem for the identified buyer.':hasNeed?'Find a deliverable that addresses the observed problem.':hasOffer?'Find a buyer with a demonstrated, costly need for the available capability.':'Establish a specific problem and a deliverable before treating this as a commercial opportunity.';
  const revenueModel=pricing.length?{candidates:compact(pricing,5),basis:'source_evidence'}:{candidates:hasBuyer&&hasOffer?['subscription','usage-based pricing','service or implementation fee']:[],basis:'commercial_hypothesis_not_observed'};
  const counterEvidence=rows.filter(row=>/(failed|shut down|closed|cancelled|no demand|unprofitable|discontinued|опроверг|закрыл|закрыт|отмен|не востреб|убыт|провал|нет спроса)/iu.test([row.title,row.summary,row.body].join(' '))).map(evidenceRef);
