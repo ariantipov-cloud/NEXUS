@@ -75,7 +75,7 @@ test('cross-domain mirrors from one publisher family cannot validate an opportun
   {id:'b',publisherDomain:'regional.example',publisherFamily:'same-media-group',title:'A prototype is available for deployment',workingPrototype:true,supplySignals:['technology'],domains:['software']}
  ];
  const candidate={kind:'market_gap',subtype:'multi_source_intersection',signalIds:['a','b'],domains:['tourism','software'],demandTypes:['unmet_need'],supplyTypes:['technology'],hasDemand:true,hasSupply:true,structured:true,compatibility:.95,evidence:[]};
- const result=validateOpportunity(candidate,{signals:rows,now});
+ const result=validateOpportunity(candidate,{signals:rows,now:Date.parse('2026-12-06T12:00:00Z')});
  assert.equal(result.evidenceAssessment.sourceDomainCount,2);
  assert.equal(result.evidenceAssessment.supportingSourceCount,1);
  assert.equal(result.dimensions.independentSourceCount,1);
