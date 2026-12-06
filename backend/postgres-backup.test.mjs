@@ -1,6 +1,28 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {EventEmitter} from 'node:events';
+import {mkdtemp,rm,writeFile,readFile,stat} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {createPostgresBackup} from './postgres-backup.mjs';
+
+function fakeSpawn({dump=Buffer.from('PGDMP-test-archive'),dumpExit=0,restoreExit=0}={}){
+ const calls=[];
+ const spawn=(command,args)=>{
+  calls.push({command,args});
+  const child=new EventEmitter();
+  child.stderr=new EventEmitter();
+  queueMicrotask(async()=>{
+   if(command==='pg_dump'&&dumpExit===0){
+    const file=args[args.indexOf('--file')+1];
+    await writeFile(file,dump);
+   }
+   child.emit('close',command==='pg_dump'?dumpExit:restoreExit);
+  });
+  return child;
+ };
+ return {spawn,calls};
+}
 
 test('PostgreSQL backup refuses missing database configuration',async()=>{
  await assert.rejects(()=>createPostgresBackup({databaseUrl:'',storage:{putObject:async()=>({})}}),/backup_missing_DATABASE_URL/);
@@ -8,4 +30,54 @@ test('PostgreSQL backup refuses missing database configuration',async()=>{
 
 test('PostgreSQL backup refuses missing R2 storage',async()=>{
  await assert.rejects(()=>createPostgresBackup({databaseUrl:'postgres://localhost/db'}),/backup_missing_R2_storage/);
+});
+
+test('PostgreSQL backup dumps, validates, and uploads a custom archive',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'nexus-backup-test-'));
+ const {spawn,calls}=fakeSpawn();
+ let uploaded=null;
+ try{
+  const result=await createPostgresBackup({
+   databaseUrl:'postgres://user:pass@localhost/db',
+   storage:{putObject:async value=>{uploaded=value;return{key:value.key};}},
+   now:new Date('2026-12-06T10:00:00.000Z'),
+   spawn,workingDirectory:root
+  });
+  assert.equal(result.status,'uploaded');
+  assert.equal(result.key,'postgres/daily/nexus-2026-12-06.dump');
+  assert.equal(result.bytes,Buffer.byteLength('PGDMP-test-archive'));
+  assert.equal(uploaded.contentType,'application/vnd.postgresql.custom');
+  assert.deepEqual(uploaded.body,Buffer.from('PGDMP-test-archive'));
+  assert.deepEqual(calls.map(x=>x.command),['pg_dump','pg_restore']);
+  assert.ok(calls[0].args.includes('--format=custom'));
+  assert.ok(calls[1].args.includes('--list'));
+ }finally{await rm(root,{recursive:true,force:true});}
+});
+
+test('PostgreSQL backup rejects an empty or oversized dump before upload',async()=>{
+ for(const options of [{dump:Buffer.alloc(0)},{dump:Buffer.from('too-large'),maxBytes:2}]){
+  const root=await mkdtemp(join(tmpdir(),'nexus-backup-test-'));
+  const {spawn}=fakeSpawn(options);
+  let uploads=0;
+  try{
+   await assert.rejects(()=>createPostgresBackup({
+    databaseUrl:'postgres://localhost/db',storage:{putObject:async()=>{uploads++;}},
+    spawn,workingDirectory:root,maxBytes:options.maxBytes??1024
+   }),options.dump.length===0?/backup_dump_empty/:/backup_dump_exceeds_limit/);
+   assert.equal(uploads,0);
+  }finally{await rm(root,{recursive:true,force:true});}
+ }
+});
+
+test('PostgreSQL backup does not upload when archive validation fails',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'nexus-backup-test-'));
+ const {spawn}=fakeSpawn({restoreExit:1});
+ let uploads=0;
+ try{
+  await assert.rejects(()=>createPostgresBackup({
+   databaseUrl:'postgres://localhost/db',storage:{putObject:async()=>{uploads++;}},
+   spawn,workingDirectory:root
+  }),/pg_restore_failed_1/);
+  assert.equal(uploads,0);
+ }finally{await rm(root,{recursive:true,force:true});}
 });
