@@ -43,6 +43,15 @@ const knowledgeBudgetStore=KNOWLEDGE_EXTRACTION_ENABLED?createPostgresProviderBu
 const tokens=value=>normalizedTokens(value);
 const unique=values=>[...new Set(values)];
 const GENERIC_INTEREST_TERMS=new Set(['новости','новость','news','updates','update','информация','инфо','general'].flatMap(tokens));
+export function resolveProfileLocation(profile={}){
+ if(profile?.privacy?.useLocation!==true)return null;
+ const location=profile.location;
+ if(typeof location==='string')return location.trim().slice(0,160)||null;
+ if(!location||typeof location!=='object'||Array.isArray(location))return null;
+ // Use only coarse city/region/country fields; never send street addresses or coordinates to search providers.
+ const parts=[location.city,location.region,location.country].map(value=>String(value??'').trim()).filter(Boolean);
+ return parts.join(', ').slice(0,160)||null;
+}
 export function buildProfileInterestRows(profile={},intentions=[]){
  const rows=[],seen=new Set();
  const add=(value,kind='profile')=>{
@@ -176,10 +185,10 @@ async function run(){
    for(const row of demoUsers.rows)userMap.set(String(row.id),{id:String(row.id),legacyId:row.id,profile:null,intentions:[]});
   }
   if(hasProfiles){
-   const profileRows=await client.query('SELECT user_id,interests FROM nexus_user_profiles ORDER BY updated_at DESC LIMIT $1',[MAX_USERS]);
+   const profileRows=await client.query('SELECT user_id,interests,location,privacy FROM nexus_user_profiles ORDER BY updated_at DESC LIMIT $1',[MAX_USERS]);
    for(const row of profileRows.rows){
     const id=String(row.user_id),prior=userMap.get(id)??{id,legacyId:null,profile:null,intentions:[]};
-    prior.profile={interests:Array.isArray(row.interests)?row.interests:[]};
+    prior.profile={interests:Array.isArray(row.interests)?row.interests:[],location:row.location??null,privacy:row.privacy??{}};
     if(hasIntentions){
      const intentionRows=await client.query("SELECT title,keywords,status FROM nexus_intentions WHERE user_id=$1 AND status='active' ORDER BY priority DESC,updated_at DESC LIMIT $2",[id,MAX_INTERESTS]);
      prior.intentions=intentionRows.rows;
@@ -220,7 +229,7 @@ async function run(){
    const pairOffset=pairs.length?((Math.max(0,Number(runId)-1)*MAX_PAIRS)%pairs.length):0;
    const rotatedPairs=pairs.length?[...pairs.slice(pairOffset),...pairs.slice(0,pairOffset)]:[];
    const selectedPairs=rotatedPairs.slice(0,MAX_PAIRS);
-   const plans=await bridgeDiscovery.generatePlans(selectedPairs.map(([left,right],index)=>({id:String(index),interestA:left.topic,interestB:right.topic})),{userId:String(user.id)});
+   const plans=await bridgeDiscovery.generatePlans(selectedPairs.map(([left,right],index)=>({id:String(index),interestA:left.topic,interestB:right.topic,location:resolveProfileLocation(user.profile)})),{userId:String(user.id)});
    bridgePlans+=plans.length;
    const groups=[];
    for(let index=0;index<selectedPairs.length;index++){
