@@ -28,6 +28,22 @@ const independentIndex=rows=>{
  for(const list of keys){for(const key of list)find(key);for(let i=1;i<list.length;i++)join(list[0],list[i]);}
  return keys.map(list=>list.length?find(list[0]):'unknown');
 };
+const entityKeys=raw=>{
+ const keys=[],labels=[];
+ for(const entity of Array.isArray(raw.entities)?raw.entities:[]){
+  if(!entity||typeof entity!=='object')continue;
+  const type=norm(entity.type).replaceAll(' ','_');
+  if(!entity.name||['place','location','city','country','region','address','geographic_area','landmark','district','state','province'].includes(type))continue;
+  const names=[entity.name,...(Array.isArray(entity.aliases)?entity.aliases:[])].map(norm).filter(x=>x.length>=3);
+  for(const name of names){keys.push('name:'+type+':'+name);labels.push({key:'name:'+type+':'+name,name:entity.name,type});}
+  const canonical=norm(entity.canonicalId??entity.canonical_id);
+  if(canonical){keys.push('canonical:'+type+':'+canonical);labels.push({key:'canonical:'+type+':'+canonical,name:entity.name,type});}
+  for(const [namespace,value] of Object.entries(entity.externalIds??entity.external_ids??{})){
+   if(value){const key='external:'+norm(namespace)+':'+norm(value);keys.push(key);labels.push({key,name:entity.name,type});}
+  }
+ }
+ return{keys:uniq(keys),labels};
+};
 const domainOf=x=>(Array.isArray(x.domains)?x.domains:Array.isArray(x.categories)?x.categories:[x.domain??x.category]).filter(Boolean).map(v=>norm(v).trim()).filter(Boolean);
 const textOf=x=>[x.title,x.summary,x.body,x.description,x.problem,x.solution].filter(Boolean).join(' ');
 const overlap=(a,b)=>{const A=new Set(a),B=new Set(b);if(!A.size||!B.size)return 0;let n=0;for(const t of A)if(B.has(t))n++;return n/(A.size+B.size-n);};
@@ -50,17 +66,22 @@ function components(rows,threshold){
 }
 export function detectSignalConstellations(signals=[],{now=Date.now(),windowDays=45,minSignals=3,minSources=2,minActiveDays=2}={}){
  const geoTypes=new Set(['place','location','city','country','region','address','geographic_area','landmark','district','state','province']);
- const rows=(signals??[]).map(raw=>({raw,id:canonical(raw),time:timeOf(raw),source:sourceOf(raw),family:sourceFamily(raw),fingerprint:contentFingerprint(raw),domains:domainOf(raw),entities:(raw.entities??[]).filter(e=>typeof e==='object'&&e?.name&&!geoTypes.has(norm(e?.type).replaceAll(' ','_'))).map(e=>norm(e.name)).filter(Boolean),terms:terms(textOf(raw))}))
-  .filter(x=>x.id&&x.time!==null&&x.time<=now+86400000&&x.time>=now-windowDays*86400000&&x.terms.length>=2);
+ const rows=(signals??[]).map(raw=>({raw,id:canonical(raw),time:timeOf(raw),source:sourceOf(raw),family:sourceFamily(raw),fingerprint:contentFingerprint(raw),domains:domainOf(raw),entities:entityKeys(raw).keys,entityLabels:entityKeys(raw).labels,terms:terms(textOf(raw))}))
+  .filter(x=>x.id&&x.time!==null&&x.time<=now+86400000&&x.time>=now-windowDays*86400000&&(x.terms.length>=2||x.entities.length>0));
  const identities=independentIndex(rows);rows.forEach((row,index)=>{row.independenceKey=identities[index];});
  const groups=components(rows,.13),out=[];
  for(const group of groups){
   const sources=uniq(group.map(x=>x.independenceKey).filter(x=>x!=='unknown'));
   const days=uniq(group.map(x=>new Date(x.time).toISOString().slice(0,10)));
   if(group.length<minSignals||sources.length<minSources||days.length<minActiveDays)continue;
-  const freq=new Map();
-  for(const row of group)for(const term of row.terms){const x=freq.get(term)??{count:0,sources:new Set(),days:new Set(),ids:[]};x.count++;x.sources.add(row.family);x.days.add(new Date(row.time).toISOString().slice(0,10));x.ids.push(row.id);freq.set(term,x);}
-  const motifs=[...freq.entries()].filter(([term,x])=>term.length>=4&&x.count>=2&&x.sources.size>=2).map(([term,x])=>({term,count:x.count,sourceCount:x.sources.size,activeDays:x.days.size,signalIds:uniq(x.ids)})).sort((a,b)=>b.sourceCount-a.sourceCount||b.activeDays-a.activeDays||b.count-a.count).slice(0,8);
+  const freq=new Map(),entityFreq=new Map();
+  for(const row of group){
+   for(const term of row.terms){const x=freq.get(term)??{count:0,sources:new Set(),days:new Set(),ids:[]};x.count++;x.sources.add(row.family);x.days.add(new Date(row.time).toISOString().slice(0,10));x.ids.push(row.id);freq.set(term,x);}
+   for(const key of row.entities){const x=entityFreq.get(key)??{count:0,sources:new Set(),days:new Set(),ids:[],label:row.entityLabels.find(e=>e.key===key)?.name??key};x.count++;x.sources.add(row.family);x.days.add(new Date(row.time).toISOString().slice(0,10));x.ids.push(row.id);entityFreq.set(key,x);}
+  }
+  const lexicalMotifs=[...freq.entries()].filter(([term,x])=>term.length>=4&&x.count>=2&&x.sources.size>=2).map(([term,x])=>({term,count:x.count,sourceCount:x.sources.size,activeDays:x.days.size,signalIds:uniq(x.ids),kind:'lexical'}));
+  const entityMotifs=[...entityFreq.entries()].filter(([key,x])=>x.count>=2&&x.sources.size>=2).map(([key,x])=>({term:x.label,entityKey:key,count:x.count,sourceCount:x.sources.size,activeDays:x.days.size,signalIds:uniq(x.ids),kind:'entity'}));
+  const motifs=[...lexicalMotifs,...entityMotifs].sort((a,b)=>b.sourceCount-a.sourceCount||b.activeDays-a.activeDays||b.count-a.count).slice(0,8);
   if(!motifs.length)continue;
   const ordered=[...group].sort((a,b)=>a.time-b.time),split=ordered[Math.floor(ordered.length/2)],older=ordered.filter(x=>x.time<=split.time),recent=ordered.filter(x=>x.time>split.time);
   const oldSet=new Set(older.flatMap(x=>x.terms)),newSet=new Set(recent.flatMap(x=>x.terms));
