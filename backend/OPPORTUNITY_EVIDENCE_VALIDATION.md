@@ -33,3 +33,15 @@ human review, customer interviews, or a real commercial pilot. When ownership me
 exact-copy detection does not catch lightly edited syndication or common ownership. The
 system therefore exposes source-domain and independent-source counts separately and
 keeps the limitation visible for human review.
+
+## Provenance propagation through the knowledge graph
+
+`knowledge-graph-engine.mjs` now attaches an evidence-provenance record to every graph edge observation:
+- observation ID and publisher/source identity;
+- canonical URL when available;
+- publication timestamp;
+- a consolidated independence key.
+
+Independence keys are merged transitively. Two observations collapse when they share a declared publisher family, or when both have sufficiently long identical normalized title/body fingerprints. This handles the important mixed case where one pair shares an ownership group and another pair is syndicated across different domains. Graph paths report independent evidence count separately from raw source-identity count. The path interpretation remains association, not causation.
+
+The graph still retains every observation ID and each original source identity. Consolidation changes corroboration counts, not the underlying evidence trail. This is intentionally conservative: exact-copy matching does not identify paraphrased syndication, undisclosed ownership, or shared upstream sources without metadata.
