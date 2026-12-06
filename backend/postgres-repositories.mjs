@@ -41,7 +41,8 @@ export function createPostgresRepositories(db){
    const polarityById=new Map();
    for(const item of o.evidenceAssessment?.supporting??[])polarityById.set(String(item.id),'supporting');
    for(const item of o.evidenceAssessment?.contradicting??[])polarityById.set(String(item.id),'contradicting');
-   for(const item of o.evidenceAssessment?.neutral??[])polarityById.set(String(item.id),'neutral');
+   // The persisted schema calls neutral/contextual evidence "context".
+   for(const item of o.evidenceAssessment?.neutral??[])polarityById.set(String(item.id),'context');
    for(const id of o.contradictingSignalIds??[])if(!polarityById.has(String(id)))polarityById.set(String(id),'contradicting');
    const evidenceRoles=evidenceIds.map(id=>polarityById.get(id)??'neutral');
    let linkedEvidence=0;
