@@ -10,7 +10,7 @@ function lexicalFallback(a,b,candidates){
   .map(({_bridgeMatched,_bridgeEvidence,...row})=>({...row,bridgeMode:'lexical_fallback',bridgeReason:'Both interests are evidenced in the same source statement: '+_bridgeMatched.left.join(', ')+' / '+_bridgeMatched.right.join(', ')}));
 }
 export function createBridgeDiscovery({apiKey='',baseUrl='https://api.groq.com/openai/v1',model='openai/gpt-oss-20b',provider='groq',maxCallsPerRun=4,fetchImpl=fetch,timeoutMs=12000,budgetStore=null,estimatedCallUnits=5000,inputMicroUsdPer1kTokens=2000,outputMicroUsdPer1kTokens=6000}={}){
- const stats={provider,providerCalls:0,providerSuccess:0,providerSpendMicroUsd:0,budgetReservations:0,budgetRejected:0,queryGroqSuccess:0,queryFallback:0,queryDeterministicPlans:0,judgeGroqSuccess:0,judgeFallback:0,judgeNoCandidates:0,judgeCandidatesSubmitted:0,judgeCandidatesFallback:0,judgeCandidatesEvaluated:0,judgeCandidatesAccepted:0,queryFallbackReasons:[],judgeFallbackReasons:[]};
+ const stats={provider,providerCalls:0,providerSuccess:0,providerSpendMicroUsd:0,budgetReservations:0,budgetRejected:0,queryGroqSuccess:0,queryFallback:0,queryDeterministicPlans:0,judgeGroqSuccess:0,judgeFallback:0,judgeNoCandidates:0,judgeCandidatesSubmitted:0,judgeCandidatesFallback:0,judgeCandidatesEvaluated:0,judgeCandidatesAccepted:0,queryProviderSuccess:0,judgeProviderSuccess:0,queryFallbackReasons:[],judgeFallbackReasons:[]};
  let providerCooldownUntil=0;
  const isProviderCoolingDown=()=>Date.now()<providerCooldownUntil;
  const activateProviderCooldown=error=>{
@@ -89,7 +89,7 @@ export function createBridgeDiscovery({apiKey='',baseUrl='https://api.groq.com/o
      if(!queries.length){stats.queryFallback++;stats.queryFallbackReasons.push('missing_plan:'+String(pair.id));return fallback(pair);}
      return{id:String(pair.id),interestA:clean(pair.interestA),interestB:clean(pair.interestB),bridge:clean(row.bridge).slice(0,300)||'Intersection of two user interests',queries,mode:provider};
     });
-    stats.queryGroqSuccess++;
+    stats.queryProviderSuccess++;if(provider==='groq')stats.queryGroqSuccess++;
     return plans;
    }catch(error){stats.queryFallback++;stats.queryFallbackReasons.push(String(error).slice(0,500));return pairs.map(fallback);}
   },
@@ -125,7 +125,7 @@ export function createBridgeDiscovery({apiKey='',baseUrl='https://api.groq.com/o
      {role:'user',content:JSON.stringify({candidates:compact})}
     ],{userId,operation:'bridge_judge'});
     const allowed=new Set(candidates.map(item=>item.id)),rows=Array.isArray(data.results)?data.results:[];
-    stats.judgeGroqSuccess++;
+    stats.judgeProviderSuccess++;if(provider==='groq')stats.judgeGroqSuccess++;
     const accepted=rows.filter(row=>allowed.has(String(row.id))&&row.relevant===true&&clamp(row.score)>=0.72&&clean(row.reason).length>=10)
      .map(row=>{const item=candidates[Number(row.id)];return{...item.candidate,pairId:item.pairId,bridge:item.bridge,bridgeScore:clamp(row.score),bridgeMode:provider,bridgeReason:clean(row.reason).slice(0,400)};});
     stats.judgeCandidatesEvaluated+=candidates.length;stats.judgeCandidatesAccepted+=accepted.length;
