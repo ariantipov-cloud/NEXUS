@@ -41,7 +41,10 @@ function commitmentEvidence(value){
  if(value===true||positiveNumber(value))return true;
  if(typeof value==='string'){const normalized=value.normalize('NFKC').trim();if(/\b(not willing to pay|unwilling to pay|no willingness to pay|no budget|not ready to pay|not paid|not signed|no purchase|no commitment|no customers? willing to pay|customers? (?:will not|won't|would not|wouldn't) pay|buyers? (?:will not|won't|would not|wouldn't) pay)\b|\b(?:no|not|never|without)\b.{0,30}\b(?:willing|ready|paid|signed|purchase|commit)\b|не готов[а-яё]* платить|не хочет платить|не согласен платить|нет бюджета|нет готовности платить|не оплачен|не подписан|покупк[аи] не было/iu.test(normalized))return false;return /\b(willing to pay|ready to pay|paid|signed|purchase[sd]?|committed|converted|retained|repeat usage)\b|готов.{0,20}плат|оплат|подписан.*контракт|совершен.*покуп/iu.test(normalized);}
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
- return value.confirmed===true||positiveNumber(value.amount)||positiveNumber(value.count)||['paid','signed','completed','active','converted','retained'].includes(String(value.status??'').toLowerCase());
+ const status=String(value.status??'').normalize('NFKC').trim().toLowerCase();
+ if(['paid','signed','completed','converted','retained','repeat_usage'].includes(status))return true;
+ if(value.confirmed!==true)return false;
+ return positiveNumber(value.amount)||positiveNumber(value.count)||meaningfulText(value.evidence)||meaningfulText(value.description)||meaningfulText(value.statement);
 }
 function prototypeEvidence(value){
  if(value===true)return true;
