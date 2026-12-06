@@ -46,3 +46,13 @@ test('does not inflate thesis confidence with syndicated domains from one publis
  assert.equal(thesis.evidence.independentSourceCount,1);
  assert.equal(thesis.evidence.supportingPublisherCount,1);
 });
+
+test('early Russian opportunity hypotheses avoid synthetic English capability boilerplate',()=>{
+ const thesis=formulateOpportunityThesis({signalIds:['a','b'],domains:['sports','photography','tourism'],demandTypes:['unmet_need'],supplyTypes:['technology']},[
+  {id:'a',publisherDomain:'a.example',title:'Растёт интерес к спортивной фотографии',summary:'Командам нужны доступные решения для съёмки соревнований'},
+  {id:'b',publisherDomain:'b.example',title:'Новые инструменты автоматизируют обработку фотографий',summary:'Технология помогает спортивным фотографам'}
+ ],{now});
+ assert.match(thesis.oneLine,/Гипотеза на стыке/);
+ assert.doesNotMatch(thesis.oneLine,/Combine available capabilities|Evidence indicates demand signals/);
+ assert.match(thesis.oneLine,/Нужны подтверждения/);
+});
