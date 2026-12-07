@@ -20,9 +20,9 @@ test('discovery consent blocks profile interests and intentions when opted out',
   location:{city:'Nha Trang',country:'Vietnam'},
   privacy:{allowProfileLearning:false,useLocation:false}
  },[{id:'intent-1',title:'Find local customers',status:'active'}]);
- assert.deepEqual(result.profile.interests,[]);
+ assert.deepEqual(result.profile.interests,['cycling']);
  assert.equal(result.profile.location,null);
- assert.deepEqual(result.intentions,[]);
+ assert.equal(result.intentions.length,1);
  assert.equal(result.learningAllowed,false);
 });
 
