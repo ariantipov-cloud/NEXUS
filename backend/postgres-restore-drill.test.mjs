@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {
- postgresDatabaseIdentity,assertRestoreTargetIsIsolated,assertDatabaseIsEmpty,
+ postgresDatabaseIdentity,postgresRestoreConnectionOptions,assertRestoreTargetIsIsolated,assertDatabaseIsEmpty,
  inspectRestoredDatabase,runPostgresRestoreDrill
 } from './postgres-restore-drill.mjs';
 
@@ -20,6 +20,13 @@ test('restore drill rejects missing, same, and non-disposable targets',()=>{
  assert.throws(()=>assertRestoreTargetIsIsolated({sourceUrl,targetUrl:'postgres://u:p@other:5432/nexus'}),/target_name_not_disposable/);
  assert.throws(()=>assertRestoreTargetIsIsolated({sourceUrl,targetUrl:'postgres://u:p@other:5432/nexus_restore_test'}),/source_target_database_match/);
  assert.doesNotThrow(()=>assertRestoreTargetIsIsolated({sourceUrl,targetUrl}));
+});
+
+test('restore connection options keep passwords out of process arguments',()=>{
+ const options=postgresRestoreConnectionOptions('postgres://test:p%40ssword@db.example:5432/nexus_restore_test?sslmode=require');
+ assert.equal(options.password,'p@ssword');
+ assert.equal(new URL(options.connectionString).password,'');
+ assert.equal(options.connectionString.includes('p%40ssword'),false);
 });
 
 test('restore drill refuses a target containing relations or extra schemas',async()=>{
@@ -61,7 +68,7 @@ test('restore drill downloads, hashes, restores into an empty isolated DB and ve
   targetPoolFactory:url=>{assert.equal(url,targetUrl);return{
    connect:async()=>{if(calls.length===0)return emptyClient;return verificationClient();},end:async()=>{}
   };},
-  commandRunner:async(command,args)=>{calls.push({command,args});}
+  commandRunner:async(command,args,options)=>{calls.push({command,args,options});}
  });
  assert.equal(result.status,'restored_and_verified');
  assert.equal(result.key,'postgres/daily/nexus-2026-12-07.dump');
@@ -72,7 +79,10 @@ test('restore drill downloads, hashes, restores into an empty isolated DB and ve
  assert.equal(calls[0].command,'pg_restore');
  assert.ok(calls[0].args.includes('--exit-on-error'));
  assert.ok(calls[0].args.includes('--dbname'));
- assert.ok(calls[0].args.includes(targetUrl));
+ const dbArg=calls[0].args[calls[0].args.indexOf('--dbname')+1];
+ assert.equal(new URL(dbArg).password,'');
+ assert.equal(calls[0].options.env.PGPASSWORD,'secret');
+ assert.equal(calls[0].args.includes(targetUrl),false);
 });
 
 test('restore drill rejects archive without SHA-256 metadata before connecting to target',async()=>{
