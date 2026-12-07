@@ -121,7 +121,7 @@ The Railway service is running from image ghcr.io/railwayapp/function-bun:1.4.4 
 3. A failed connect triggers destroy() cleanup while preserving the original connection error.
 4. The candidate fails closed before connecting if destroy() is unavailable; it will not silently fall back to disconnect().
 5. /auth/complete reads pending auth state only after entering the gate, preventing stale state from racing with /auth/start.
-6. Tests cover gate ordering, failed-operation release, client cleanup, unsupported destroy(), and route-level lifecycle contracts.
+6. Tests cover gate ordering, failed-operation release, client cleanup, unsupported destroy(), route-level lifecycle contracts, and safe runtime diagnostics. The candidate logs the loaded teleproto version and Bun/Node versions without logging secrets, so the exact package/runtime can be established after an approved rollout.
 
 Backend CI and retrieval-core CI passed on the latest verified candidate revision. This is test evidence for the candidate, not a live production fix.
 
