@@ -13,7 +13,6 @@ test('RSS provider forwards cancellation to an in-flight feed request',async()=>
  }});
  const pending=p.search('pottery',{signal:controller.signal});
  controller.abort();
- const rows=await pending;
+ await assert.rejects(()=>pending,/rss_request_aborted/);
  assert.ok(receivedSignal?.aborted);
- assert.deepEqual(rows,[]);
 });
