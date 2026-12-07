@@ -317,12 +317,12 @@ async function search(raw:string,options:any={}){
  const fallback=intentOf(raw),cacheKey=fallback.normalized,cached=intentCache.get(cacheKey);
  const cachedValid=!!cached&&cached.expiresAt>Date.now();
  const initialIntent=cachedValid?cached!.value:fallback;
- const intentTask=options.lightweight?Promise.resolve(fallback):cachedValid?Promise.resolve(cached!.value):(fallback.category==="news"||fallback.category==="general")?understandIntent(raw).then(value=>{
+ const intentTask=(signal?:AbortSignal)=>options.lightweight?Promise.resolve(fallback):cachedValid?Promise.resolve(cached!.value):(fallback.category==="news"||fallback.category==="general")?understandIntent(raw,signal).then(value=>{
   intentCache.set(cacheKey,{value,expiresAt:Date.now()+6*60*60*1000});
   if(intentCache.size>200)intentCache.delete(intentCache.keys().next().value!);
   return value;
  }):Promise.resolve(fallback);
- const i=await withAbortableDeadline(()=>intentTask,{timeoutMs:6000,label:"intent"}).catch(error=>{console.log("NEXUS intent fallback reason="+String(error).slice(0,160));return fallback;});
+ const i=await withAbortableDeadline(signal=>intentTask(signal),{timeoutMs:6000,label:"intent"}).catch(error=>{console.log("NEXUS intent fallback reason="+String(error).slice(0,160));return fallback;});
  const activeProviders=providersFor(i);
  console.log("NEXUS search start language="+i.language+" scope="+i.sourceScope+" category="+i.category+" location="+String(i.location)+" terms="+JSON.stringify(i.terms)+" providers="+activeProviders.map(p=>p.id).join(","));
  const providerRuns:any[]=[];
