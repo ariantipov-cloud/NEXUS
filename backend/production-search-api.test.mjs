@@ -29,6 +29,11 @@ test("intent AI request receives the deadline signal and provider failures remai
   assert.match(source, /status:timedOut\?"timeout":"error"/);
 });
 
+test("paid AI summaries are opt-in and never block default search responses", () => {
+  assert.match(source, /options\.includeSummaries\?await attachSummaries\(enrichedMedia,i\.language\):enrichedMedia\.map/);
+  assert.match(source, /includeSummaries:u\.searchParams\.get\("summaries"\)==="1"/);
+});
+
 test("article summary enrichment is capped to one batch and never delays remaining discoveries", () => {
   assert.match(source, /const summaryLimit=3/);
   assert.match(source, /items\.slice\(0,summaryLimit\)/);
