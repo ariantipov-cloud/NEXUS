@@ -1,5 +1,5 @@
-const CACHE = 'nexus-shell-v2';
-const SHELL = ['/', '/app.js', '/styles.css', '/manifest.webmanifest'];
+const CACHE = 'nexus-shell-v3';
+const SHELL = ['/', '/app.js', '/styles.css', '/manifest.webmanifest', '/intentions.js'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting()));
 });
