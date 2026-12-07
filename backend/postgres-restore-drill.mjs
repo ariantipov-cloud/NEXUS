@@ -62,15 +62,23 @@ export async function inspectRestoredDatabase(client){
  return {database:db.rows?.[0]?.database??null,tables:tableCount,constraints:constraintCount,extensions:Number(extensions.rows?.[0]?.count??0),controlData:{table:'nexus_observations',hasRows:true}};
 }
 
-function runCommand(command,args,{spawn=nodeSpawn}={}){
+function runCommand(command,args,{spawn=nodeSpawn,env={}}={}){
  return new Promise((resolve,reject)=>{
   let child;
-  try{child=spawn(command,args,{stdio:['ignore','ignore','pipe']});}catch(error){reject(error);return;}
+  try{child=spawn(command,args,{stdio:['ignore','ignore','pipe'],env:{...process.env,...env}});}catch(error){reject(error);return;}
   let stderr='';
   child.stderr?.on('data',chunk=>{if(stderr.length<5000)stderr+=chunk.toString();});
   child.once('error',reject);
   child.once('close',code=>code===0?resolve():reject(new Error(command+'_failed_'+code+':'+stderr.slice(0,1600))));
  });
+}
+
+export function postgresRestoreConnectionOptions(raw){
+ const url=new URL(raw);
+ if(!['postgres:','postgresql:'].includes(url.protocol))throw new Error('restore_drill_invalid_database_protocol');
+ const password=decodeURIComponent(url.password);
+ url.password='';
+ return {connectionString:url.toString(),password};
 }
 
 async function bodyToBuffer(body){
@@ -123,7 +131,8 @@ export async function runPostgresRestoreDrill({
    if(current.rows?.[0]?.database!==identities.target.database)throw new Error('restore_drill_connected_database_identity_mismatch');
    await assertDatabaseIsEmpty(client);
   }finally{client.release();}
-  await commandRunner('pg_restore',['--exit-on-error','--no-owner','--no-privileges','--dbname',targetUrl,archive],{spawn});
+  const restoreConnection=postgresRestoreConnectionOptions(targetUrl);
+  await commandRunner('pg_restore',['--exit-on-error','--no-owner','--no-privileges','--dbname',restoreConnection.connectionString,archive],{spawn,env:restoreConnection.password?{PGPASSWORD:restoreConnection.password}:{}});
   const verifyClient=await targetPool.connect();
   let verification;
   try{verification=await inspectRestoredDatabase(verifyClient);}finally{verifyClient.release();}
