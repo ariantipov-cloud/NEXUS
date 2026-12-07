@@ -87,3 +87,15 @@ test("provider URLs are canonicalized before deduplication and persistence", () 
   assert.match(source, /const url=canonicalUrl\(row\.url\?\?row\.link\?\?row\.href\?\?""\)/);
   assert.match(source, /if\(url\.protocol!=="http:"&&url\.protocol!=="https:"\)return ""/);
 });
+
+test("arbitrary provider-page scraping stays disabled until SSRF-safe fetching exists", () => {
+  assert.match(source, /async function pageImage\(_raw:string\)\{return null;\}/);
+  assert.doesNotMatch(source, /fetch\(u\.toString\(\),\{headers:\{accept:"text\/html"\}/);
+});
+
+test("local discovery preserves cross-language listings but boosts the requested language", () => {
+  assert.match(source, /if\(localDiscovery\)\{const hasRu=/);
+  assert.match(source, /const preferred=i\.language==="ru"\?hasRu:i\.language==="en"\?hasEn:false/);
+  assert.match(source, /score:Math\.min\(1,d\.score\+0\.08\)/);
+  assert.match(source, /filter\(\(d\):d is Doc=>d!==null\)/);
+});
