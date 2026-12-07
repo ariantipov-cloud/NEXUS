@@ -56,3 +56,33 @@ test('GET opportunity detail returns 404 rather than disclosing cross-tenant rec
  assert.equal(response.status,404);
  assert.deepEqual(await response.json(),{error:'opportunity_not_found'});
 });
+
+
+test('owner session endpoint issues a token before bearer authentication and rate-limits attempts',async()=>{
+ let authenticated=0,limited=null;
+ const h=createApiV1Handler({
+  authenticate:async()=>{authenticated++;return{id:'unexpected'};},
+  discovery:{},sources:{listPublicStatus:async()=>[]},
+  rateLimit:async(userId,method,path)=>(limited={userId,method,path},true),
+  issueSession:async(secret)=>secret==='correct-owner-secret-that-is-long-enough'?{accessToken:'signed.jwt.token',tokenType:'Bearer',expiresAt:1234}:null
+ });
+ const ok=await h(req('/api/v1/auth/session','POST',{secret:'correct-owner-secret-that-is-long-enough'}));
+ assert.equal(ok.status,200);
+ assert.deepEqual(await ok.json(),{accessToken:'signed.jwt.token',tokenType:'Bearer',expiresAt:1234});
+ assert.deepEqual(limited,{userId:'nexus-owner-login',method:'POST',path:'/api/v1/auth/session'});
+ assert.equal(authenticated,0);
+ const denied=await h(req('/api/v1/auth/session','POST',{secret:'incorrect-owner-secret-that-is-long-enough'}));
+ assert.equal(denied.status,401);
+ assert.equal(authenticated,0);
+});
+
+test('owner session endpoint fails closed when disabled, rate limited or given malformed input',async()=>{
+ const base={authenticate:async()=>({id:'u1'}),discovery:{},sources:{listPublicStatus:async()=>[]}};
+ let h=createApiV1Handler(base);
+ assert.equal((await h(req('/api/v1/auth/session','POST',{secret:'a-long-enough-owner-login-secret-value'}))).status,503);
+ h=createApiV1Handler({...base,issueSession:async()=>({accessToken:'token'}),rateLimit:async()=>false});
+ assert.equal((await h(req('/api/v1/auth/session','POST',{secret:'a-long-enough-owner-login-secret-value'}))).status,429);
+ h=createApiV1Handler({...base,issueSession:async()=>({accessToken:'token'})});
+ assert.equal((await h(req('/api/v1/auth/session','POST',{secret:'short'}))).status,400);
+ assert.equal((await h(req('/api/v1/auth/session','POST',{secret:'a-long-enough-owner-login-secret-value',userId:'spoof'}))).status,400);
+});
