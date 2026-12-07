@@ -308,15 +308,15 @@ async function summarizeArticle(url:string,title:string,excerpt:string,language:
 }
 async function attachSummaries<T extends {url:string;title:string;body:string}>(items:T[],language:string){
  if(!items.length)return [];
- const enriched=[];
- for(let offset=0;offset<items.length;offset+=3){
-  const batch=await Promise.all(items.slice(offset,offset+3).map(async item=>{
-   const summary=await summarizeArticle(item.url,item.title,item.body,language);
-   return {...item,...(summary??{summary:null,summaryBasis:"unavailable"})};
-  }));
-  enriched.push(...batch);
- }
- return enriched;
+ // Summaries are optional enrichment, never a reason to delay the whole discovery feed.
+ // Bound paid/remote work to one batch; preserve source excerpts for every remaining item.
+ const summaryLimit=3;
+ const summarized=new Map<string,{summary:string|null;summaryBasis:string}>();
+ await Promise.all(items.slice(0,summaryLimit).map(async item=>{
+  const summary=await summarizeArticle(item.url,item.title,item.body,language);
+  summarized.set(item.url,summary??{summary:null,summaryBasis:"unavailable"});
+ }));
+ return items.map(item=>({...item,...(summarized.get(item.url)??{summary:null,summaryBasis:"not_requested"})}));
 }
 
 async function search(raw:string,options:any={}){
