@@ -20,6 +20,7 @@ test("candidate creates and disconnects clients inside guarded authentication op
   const completeGate = source.indexOf("return await mtprotoOperationGate.run(async () => {", authComplete);
   assert.ok(startGate > authStart);
   assert.ok(completeGate > authComplete);
+  assert.ok(source.indexOf("const row = await getAuth();", completeGate) > completeGate, "auth state must be read after entering the shared gate");
   assert.ok(source.indexOf("const client = await makeClient();", startGate) < source.indexOf("finally { await client.disconnect(); }", startGate));
   assert.ok(source.indexOf("const client = await makeClient(row.session_string);", completeGate) < source.indexOf("finally { await client.disconnect(); }", completeGate));
 });
