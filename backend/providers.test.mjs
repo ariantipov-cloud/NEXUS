@@ -158,3 +158,14 @@ test('orchestration timeout aborts the underlying provider request',async()=>{
  assert.equal(aborted,true);
  assert.equal(out.providerRuns[0].error.message,'orchestrator_timeout');
 });
+
+test('provider normalization rejects non-web and credential-bearing evidence URLs',()=>{
+ for(const url of ['javascript:alert(1)','data:text/html,unsafe','ftp://example.com/file','https://user:pass@example.com/private','/relative/path']){
+  const row=normalizeCandidate('untrusted',{title:'Untrusted source',url});
+  assert.equal(row.url,'',url);
+  assert.equal(row.canonicalUrl,null,url);
+ }
+ const safe=normalizeCandidate('trusted',{title:'Safe source',url:'https://www.example.com/story?utm_source=x#part'});
+ assert.equal(safe.url,'https://www.example.com/story?utm_source=x#part');
+ assert.equal(safe.canonicalUrl,'https://www.example.com/story');
+});
