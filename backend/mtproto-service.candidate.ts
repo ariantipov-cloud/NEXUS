@@ -7,6 +7,7 @@ import { TelegramClient, Api } from "teleproto";
 import { StringSession } from "teleproto/sessions";
 import postgres from "postgres";
 import { createMtprotoOperationGate } from "./mtproto-operation-gate.mjs";
+import { connectMtprotoClient } from "./mtproto-client-lifecycle.mjs";
 const API_ID = Number(Bun.env.TELEGRAM_API_ID);
 const API_HASH = Bun.env.TELEGRAM_API_HASH ?? "";
 const DATABASE_URL = Bun.env.DATABASE_URL ?? "";
@@ -32,9 +33,12 @@ async function getAuth() {
   return rows[0] ?? null;
 }
 async function makeClient(session = "") {
-  const client = new TelegramClient(new StringSession(session), API_ID, API_HASH, { connectionRetries: 5, requestRetries: 5, retryDelay: 1500, autoReconnect: false, useWSS: false });
-  await client.connect();
-  return client;
+  return connectMtprotoClient(() =>
+    new TelegramClient(new StringSession(session), API_ID, API_HASH, {
+      connectionRetries: 5, requestRetries: 5, retryDelay: 1500,
+      autoReconnect: false, useWSS: false
+    })
+  );
 }
 function toId(value: any) { return value?.toString?.() ?? String(value ?? ""); }
 const mtprotoOperationGate = createMtprotoOperationGate();
