@@ -18,6 +18,10 @@ test("all remote search providers receive and propagate cancellation signals", (
   assert.match(source, /AbortSignal\.any\(\[signal,timeoutSignal\]\)/);
 });
 
+test("search fails explicitly when no providers are configured", () => {
+  assert.match(source, /if\(!activeProviders\.length\)throw new Error\("No search providers are configured for this request"\)/);
+});
+
 test("intent AI request receives the deadline signal and provider failures remain visible", () => {
   assert.match(source, /understandIntent\(raw,signal\)/);
   assert.match(source, /providerRuns\.push\(run\)/);
