@@ -6,15 +6,23 @@ export class ProviderError extends Error {
  constructor(provider,message,status=null){super(message);this.name='ProviderError';this.provider=provider;this.status=status;}
 }
 const clean = v => String(v??'').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim();
-const canonicalize = raw => {
+const safeWebUrl = raw => {
  try {
-  const u=new URL(raw); u.hash='';
-  for(const k of [...u.searchParams.keys()]) if(/^(utm_|fbclid|gclid|ref$|source$)/i.test(k))u.searchParams.delete(k);
-  u.hostname=u.hostname.toLowerCase(); return u.toString().replace(/\/$/,'');
- } catch {return String(raw??'').trim();}
+  const url=new URL(String(raw??''));
+  if(!['http:','https:'].includes(url.protocol)||url.username||url.password)return null;
+  return url;
+ } catch {return null;}
+};
+const canonicalize = raw => {
+ const u=safeWebUrl(raw);
+ if(!u)return null;
+ u.hash='';
+ for(const k of [...u.searchParams.keys()]) if(/^(utm_|fbclid|gclid|ref$|source$)/i.test(k))u.searchParams.delete(k);
+ u.hostname=u.hostname.toLowerCase(); return u.toString().replace(/\/$/,'');
 };
 export function normalizeCandidate(provider,row={}){
- const url=row.url??row.link??row.href??'';
+ const rawUrl=row.url??row.link??row.href??'';
+ const url=safeWebUrl(rawUrl)?.toString()??'';
  const title=clean(row.title??row.name??'');
  const body=clean(row.description??row.snippet??row.content??row.text??'');
  return {provider,source:provider,title,body,url,canonicalUrl:canonicalize(url),publishedAt:row.publishedAt??row.published_at??row.age??row.date??null,category:row.category??null,location:row.location??row.city??null,raw:row};
