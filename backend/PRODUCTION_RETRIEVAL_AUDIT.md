@@ -79,3 +79,27 @@ Confirmed control flow:
 This narrows the investigation but does not prove the exact source of the repeated `help.getConfig` warnings. Two plausible lifecycle triggers remain: (a) teleproto's internal retry/config task outliving a client operation and running after the explicit disconnect, and (b) authentication endpoints creating/disconnecting clients concurrently with search. The warning text alone cannot distinguish them.
 
 Safe next diagnostic step: build an isolated lifecycle harness with a mocked TelegramClient that records construct/connect/invoke/disconnect and simulates delayed background `help.getConfig` retries. Cover concurrent search plus auth, sequential searches, disconnect during a delayed retry, and failed connect. Do not change reconnect/retry settings or introduce a shared persistent client until the harness and a library-level reproduction identify ownership semantics. No production source or settings were changed.
+
+
+## MTProto concurrency diagnostic — 2026-12-07
+
+The source review confirms a concrete concurrency gap, though not yet the cause of the disconnected help.getConfig warnings:
+
+- Search requests are serialized by searchQueue.
+- /auth/start and /auth/complete bypass that queue and each create/disconnect their own Telegram client.
+- Therefore an authentication request can overlap a search request, creating two independent Telegram clients in one process. This is a verified property of the source, not proof that it causes the observed warning.
+- Each client is explicitly disconnected after its handler. A library-owned delayed retry/config task may outlive that lifetime; the snapshot does not expose enough of teleproto internals to prove or disprove this.
+
+### Next safe implementation step
+
+Before changing production behavior, extract a single process-wide exclusive-operation gate for all MTProto client lifecycles (search and authentication), then test it with a mocked client. Keep one client per operation for now; do not introduce a persistent shared client, alter retry settings, or disable config retries without a reproduction. A successful test would establish that our handlers no longer overlap, but would not by itself prove the library's background retry lifecycle is fixed.
+
+### Required acceptance evidence
+
+1. Two searches execute sequentially.
+2. Search and auth-start execute sequentially.
+3. Search and auth-complete execute sequentially.
+4. A failed operation releases the gate for the next operation.
+5. A delayed mock background retry after disconnect is detected as a separate library-lifecycle failure, not misreported as handler overlap.
+
+No production service, deployment, database, variable, or staged Railway patch was changed.
