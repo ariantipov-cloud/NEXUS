@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {extractOpportunitySignals} from './opportunity-gap-detector.mjs';
-import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,saveCoreObservation,ensureSchema,extractAndPersistKnowledge,buildProfileInterestRows,resolveProfileLocation,buildOpportunitySignalBatch} from './railway-worker.mjs';
+import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,saveCoreObservation,ensureSchema,extractAndPersistKnowledge,buildProfileInterestRows,resolveProfileLocation,buildOpportunitySignalBatch,buildSearchApiUrl} from './railway-worker.mjs';
 
 test('overlap requires evidence from the actual interest terms',()=>{
  assert.equal(overlap('photography','Photography workshop for beginners').coverage,1);
@@ -248,4 +248,12 @@ test('opportunity signal batch canonicalizes URLs, merges duplicates and keeps p
  assert.deepEqual(new Set(rows[0].domains),new Set(['tourism','software']));
  assert.deepEqual(rows[0].demandSignals,['unmet_need']);
  assert.equal(rows[0].provider,'google_news');
+});
+
+test('worker requests lightweight API results and preserves the full search query',()=>{
+ const query='велосипедные маршруты в Нячанге';
+ const url=new URL(buildSearchApiUrl('https://nexus.example/',''+query));
+ assert.equal(url.pathname,'/api/search');
+ assert.equal(url.searchParams.get('q'),query);
+ assert.equal(url.searchParams.get('lightweight'),'1');
 });
