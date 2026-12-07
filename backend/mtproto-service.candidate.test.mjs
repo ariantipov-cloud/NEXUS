@@ -9,6 +9,8 @@ test("candidate uses one shared process-local gate for all MTProto client lifecy
   assert.match(source, /const mtprotoOperationGate = createMtprotoOperationGate\(\)/ );
   assert.match(source, /return connectMtprotoClient\(\(\) =>/);
   assert.match(source, /mtprotoOperationGate\.run\(\(\) => searchTelegramQueries\(queries, limit\)\)/);
+  assert.equal((source.match(/finally \{ await client\.destroy\(\); \}/g) ?? []).length, 3, "search, auth/start and auth/complete must fully destroy their clients");
+  assert.doesNotMatch(source, /client\.disconnect\(\)/, "candidate must not leave teleproto config timers behind via disconnect-only teardown");
   const guardedAuthRoutes = source.match(/return await mtprotoOperationGate\.run\(async \(\) => \{/g) ?? [];
   assert.equal(guardedAuthRoutes.length, 2, "auth/start and auth/complete must both use the shared gate");
 });
