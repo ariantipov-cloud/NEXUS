@@ -15,7 +15,7 @@ test('evaluation reports relevance, duplicates, freshness, location, latency and
  assert.equal(report.metrics.freshnessCoverage,.75);
  assert.equal(report.metrics.locationCorrectness,.75);
  assert.equal(report.metrics.p50LatencyMs,120);
- assert.deepEqual(report.providerUniqueRelevant,{brave:1,telegram:1});
+ assert.deepEqual(report.providerUniqueRelevant,{brave:1,telegram:1,mirror:1});
 });
 test('empty corpus yields explicit null quality metrics instead of perfect scores',()=>{
  const report=evaluateSearchRun({queries:[]});
