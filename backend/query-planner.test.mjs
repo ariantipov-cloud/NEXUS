@@ -9,3 +9,11 @@ test('Russian adjective and case forms retain location and topic anchors',()=>{
  assert.equal(result.anchorCoverage,1);
  assert.equal(result.locationCoverage,1);
 });
+
+test('mixed-language queries select the dominant script for provider localization',()=>{
+ assert.equal(buildQueryPlan('AI мероприятия в Нячанге').language,'ru');
+ assert.equal(buildQueryPlan('best кафе in Nha Trang').language,'en');
+ assert.equal(buildQueryPlan('велосипедный клуб').language,'ru');
+ assert.equal(buildQueryPlan('cycling club').language,'en');
+ assert.equal(buildQueryPlan('12345').language,'und');
+});
