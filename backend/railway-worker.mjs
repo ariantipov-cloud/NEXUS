@@ -56,6 +56,8 @@ export function resolveProfileLocation(profile={}){
  return parts.join(', ').slice(0,160)||null;
 }
 export function buildProfileInterestRows(profile={},intentions=[]){
+ // Background discovery must honor the user's explicit profile-learning consent.
+ if(profile?.privacy?.allowProfileLearning===false)return [];
  const rows=[],seen=new Set();
  const add=(value,kind='profile')=>{
   const topic=String(value??'').normalize('NFKC').replace(/\\s+/g,' ').trim().slice(0,240),key=topic.toLocaleLowerCase();
