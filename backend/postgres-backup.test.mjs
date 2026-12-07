@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
-import {mkdtemp,rm,writeFile,readFile,stat} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+import {mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createPostgresBackup,runDailyPostgresBackup} from './postgres-backup.mjs';
@@ -32,7 +33,7 @@ test('PostgreSQL backup refuses missing R2 storage',async()=>{
  await assert.rejects(()=>createPostgresBackup({databaseUrl:'postgres://localhost/db'}),/backup_missing_R2_storage/);
 });
 
-test('PostgreSQL backup dumps, validates, and uploads a custom archive',async()=>{
+test('PostgreSQL backup dumps, validates, hashes and uploads a custom archive',async()=>{
  const root=await mkdtemp(join(tmpdir(),'nexus-backup-test-'));
  const {spawn,calls}=fakeSpawn();
  let uploaded=null;
@@ -43,10 +44,13 @@ test('PostgreSQL backup dumps, validates, and uploads a custom archive',async()=
    now:new Date('2026-12-06T10:00:00.000Z'),
    spawn,workingDirectory:root
   });
+  const expected=createHash('sha256').update(Buffer.from('PGDMP-test-archive')).digest('hex');
   assert.equal(result.status,'uploaded');
   assert.equal(result.key,'postgres/daily/nexus-2026-12-06.dump');
   assert.equal(result.bytes,Buffer.byteLength('PGDMP-test-archive'));
+  assert.equal(result.sha256,expected);
   assert.equal(uploaded.contentType,'application/vnd.postgresql.custom');
+  assert.deepEqual(uploaded.metadata,{sha256:expected});
   assert.deepEqual(uploaded.body,Buffer.from('PGDMP-test-archive'));
   assert.deepEqual(calls.map(x=>x.command),['pg_dump','pg_restore']);
   assert.ok(calls[0].args.includes('--format=custom'));
@@ -82,20 +86,21 @@ test('PostgreSQL backup does not upload when archive validation fails',async()=>
  }finally{await rm(root,{recursive:true,force:true});}
 });
 
-
-test('daily backup uploads once to R2 and skips when today's object already exists',async()=>{
+test('daily backup uploads once to R2 and skips when today\'s object already exists',async()=>{
  const root=await mkdtemp(join(tmpdir(),'nexus-daily-backup-test-'));
  const {spawn}=fakeSpawn();
- let exists=false,uploaded=0,locked=false,unlocked=false;
+ let exists=false,uploaded=0,unlocked=false,metadata=null;
  const client={query:async(sql)=>{if(sql.includes('pg_try_advisory_lock'))return{rows:[{locked:true}]};if(sql.includes('pg_advisory_unlock')){unlocked=true;return{rows:[]};}return{rows:[]};}};
  const env={DATABASE_URL:'postgres://user:pass@localhost/db',R2_ACCOUNT_ID:'account',R2_ACCESS_KEY_ID:'access',R2_SECRET_ACCESS_KEY:'secret',R2_BUCKET_NAME:'nexus-backups',R2_ENDPOINT:'https://account.r2.cloudflarestorage.com'};
- const storageFactory=()=>({hasObject:async()=>exists,putObject:async()=>{uploaded++;exists=true;return{};},destroy:()=>{}});
+ const storageFactory=()=>({hasObject:async()=>exists,putObject:async value=>{uploaded++;exists=true;metadata=value.metadata;return{};},destroy:()=>{}});
  const toolchain={available:true,pgDump:true,pgRestore:true};
  try{
   const first=await runDailyPostgresBackup({client,env,now:new Date('2026-12-07T00:00:00Z'),spawn,workingDirectory:root,toolchain,storageFactory});
   assert.equal(first.status,'uploaded');
   assert.equal(first.key,'postgres/daily/nexus-2026-12-07.dump');
   assert.ok(first.bytes>0);
+  assert.match(first.sha256,/^[a-f0-9]{64}$/);
+  assert.deepEqual(metadata,{sha256:first.sha256});
   assert.equal(uploaded,1);
   assert.equal(unlocked,true);
   unlocked=false;
