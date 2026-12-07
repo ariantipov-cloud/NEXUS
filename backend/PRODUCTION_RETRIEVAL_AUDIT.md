@@ -63,3 +63,19 @@ The Search API service is live with a staged patch containing four changes to it
 
 - No production deploy, service restart, environment-variable change, database migration, or staged-patch acceptance was performed.
 - No claim is made that the Node provider adapters have fixed the legacy production Search API.
+
+
+## MTProto source-level lifecycle review — 2026-12-07
+
+The live inline MTProto source was recovered verbatim to `backend/legacy-mtproto-service.snapshot.ts`. The snapshot is read-only and is not wired into the build or deployment.
+
+Confirmed control flow:
+1. `makeClient()` constructs a fresh `TelegramClient` for each operation, calls `connect()`, and returns it.
+2. Public Telegram search requests are serialized through `searchQueue`, but the queue covers only search operations.
+3. `searchTelegramQueries()` creates a client, performs authorization and search calls, and disconnects that client in `finally`.
+4. `/auth/start` and `/auth/complete` create and disconnect their own clients outside the search queue. They can therefore overlap a queued search.
+5. The client is configured with `connectionRetries: 5`, `requestRetries: 5`, `retryDelay: 1500`, `autoReconnect: false`, and `useWSS: false`.
+
+This narrows the investigation but does not prove the exact source of the repeated `help.getConfig` warnings. Two plausible lifecycle triggers remain: (a) teleproto's internal retry/config task outliving a client operation and running after the explicit disconnect, and (b) authentication endpoints creating/disconnecting clients concurrently with search. The warning text alone cannot distinguish them.
+
+Safe next diagnostic step: build an isolated lifecycle harness with a mocked TelegramClient that records construct/connect/invoke/disconnect and simulates delayed background `help.getConfig` retries. Cover concurrent search plus auth, sequential searches, disconnect during a delayed retry, and failed connect. Do not change reconnect/retry settings or introduce a shared persistent client until the harness and a library-level reproduction identify ownership semantics. No production source or settings were changed.
