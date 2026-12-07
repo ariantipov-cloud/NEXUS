@@ -136,18 +136,9 @@ function providersFor(intent:Intent){
  if(intent.sourceScope!=="web"&&Bun.env.NEXUS_MTPROTO_URL&&Bun.env.NEXUS_CONNECT_KEY)providers.push({id:"telegram",collect:collectTelegram});
  return providers;
 }
-async function pageImage(raw:string){
- try{
-  const u=new URL(raw);
-  if(u.protocol!=="https:"||!u.hostname||u.hostname==="localhost"||u.hostname.endsWith(".local")||/^\d{1,3}(?:\.\d{1,3}){3}$/.test(u.hostname))return null;
-  const response=await fetch(u.toString(),{headers:{accept:"text/html"},redirect:"error",signal:AbortSignal.timeout(2500)});
-  if(!response.ok||!String(response.headers.get("content-type")??"").includes("text/html"))return null;
-  const html=(await response.text()).slice(0,180000);
-  const match=html.match(/<meta[^>]+(?:property|name)=["'](?:og:image|twitter:image)["'][^>]+content=["']([^"']+)["']/i)??html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["'](?:og:image|twitter:image)["']/i);
-  if(!match?.[1])return null;
-  const image=new URL(decodeText(match[1]),u);return image.protocol==="https:"?image.toString():null;
- }catch{return null;}
-}
+// Do not fetch arbitrary provider pages for metadata: provider-supplied image URLs are retained,
+// while page scraping is disabled until DNS/IP pinning and bounded streaming are implemented.
+async function pageImage(_raw:string){return null;}
 async function topicImage(_title:string,_body:string){return null;}
 
 async function reservePaidAiCall(operation:string){
@@ -368,7 +359,7 @@ async function search(raw:string,options:any={}){
  const unique=new Map<string,Doc>();
  for(const d of all){const old=unique.get(d.url);if(!old||d.score>old.score)unique.set(d.url,d);}
  const now=Date.now();
-  const languageFiltered=[...unique.values()].filter(d=>{const text=d.title+" "+d.body;const localDiscovery=i.category==="classifieds"||i.category==="local_events"||!!i.location;if(localDiscovery)return true;if(i.language==="ru")return /[\u0400-\u04FF]/i.test(text);if(i.language==="en")return /[a-z]/i.test(text)&&!/[\u0400-\u04FF]/i.test(text);return true;});
+  const languageFiltered=[...unique.values()].map(d=>{const text=d.title+" "+d.body;const localDiscovery=i.category==="classifieds"||i.category==="local_events"||!!i.location;if(localDiscovery){const hasRu=/[\u0400-\u04FF]/i.test(text),hasEn=/[a-z]/i.test(text);const preferred=i.language==="ru"?hasRu:i.language==="en"?hasEn:false;return preferred?{...d,score:Math.min(1,d.score+0.08)}:d;}if(i.language==="ru")return /[\u0400-\u04FF]/i.test(text)?d:null;if(i.language==="en")return /[a-z]/i.test(text)&&!/[\u0400-\u04FF]/i.test(text)?d:null;return d;}).filter((d):d is Doc=>d!==null);
  
  let candidates=languageFiltered.filter(d=>{
   const minScore=i.category==="general"?0.16:i.category==="local_events"?0.20:i.category==="classifieds"?0.18:0.24;
