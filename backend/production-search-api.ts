@@ -68,7 +68,7 @@ function telegramSourceKey(row:any,url:string){
  if(channelId&&/^-?\d+$/.test(channelId))return "telegram:id:"+channelId;
  try{
   const u=new URL(url),parts=u.pathname.split("/").filter(Boolean);
-  const channel=parts[0]==="c"&&parts[1]?"c/"+parts[1]:parts[0]&&parts[0]!=="s"?parts[0]:"";
+  const channel=parts[0]==="c"&&parts[1]?"c/"+parts[1]:parts[0]==="s"&&parts[1]?parts[1]:parts[0]??"";
   if(channel)return "telegram:path:"+u.hostname.toLowerCase()+"/"+channel.toLowerCase();
   return "telegram:url:"+u.hostname.toLowerCase()+u.pathname.toLowerCase();
  }catch{return "telegram:url:unknown";}
