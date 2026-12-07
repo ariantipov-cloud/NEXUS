@@ -61,3 +61,19 @@ test('provider diagnostics report independent success, timeout, relevance and la
  assert.equal(report.providerMetrics.telegram.relevancePrecision,1);
  assert.equal(report.providerMetrics.telegram.p95LatencyMs,200);
 });
+
+test('the same relevant URL is credited independently to every provider that returned it',()=>{
+ const report=evaluateSearchRun({queries:[{
+  id:'cross-provider',relevantUrls:['https://shared.test/story'],
+  providerRuns:[{provider:'brave',durationMs:40},{provider:'telegram',durationMs:60}],
+  results:[
+   {url:'https://shared.test/story',provider:'brave',rank:1},
+   {url:'https://shared.test/story?utm_source=telegram',provider:'telegram',rank:2}
+  ]
+ }]});
+ assert.equal(report.providerMetrics.brave.relevancePrecision,1);
+ assert.equal(report.providerMetrics.telegram.relevancePrecision,1);
+ assert.equal(report.providerMetrics.brave.duplicateRate,0);
+ assert.equal(report.providerMetrics.telegram.duplicateRate,0);
+ assert.deepEqual(report.providerUniqueRelevant,{brave:1,telegram:1});
+});
