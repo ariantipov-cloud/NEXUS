@@ -35,6 +35,26 @@ test('MTProto adapter uses the existing internal connector contract',async()=>{
 });
 
 
+test('MTProto fetch is cancelled when the provider orchestration signal aborts',async()=>{
+ const controller=new AbortController();let requestSignal=null;
+ const provider=createTelegramProviderFromEnv({
+  env:{NEXUS_MTPROTO_URL:'https://mtproto.example.test',NEXUS_CONNECT_KEY:'connector-secret'},
+  fetchImpl:async(_url,options)=>{
+   requestSignal=options.signal;
+   return new Promise((resolve,reject)=>{
+    const abort=()=>reject(new DOMException('Aborted','AbortError'));
+    if(options.signal.aborted)abort();
+    else options.signal.addEventListener('abort',abort,{once:true});
+   });
+  }
+ });
+ const pending=provider.search('cycling club',{signal:controller.signal});
+ assert.ok(requestSignal);
+ controller.abort();
+ await assert.rejects(pending,/aborted/i);
+ assert.equal(requestSignal.aborted,true);
+});
+
 test('serves the investor-ready PWA shell with restrictive same-origin security headers',async()=>{
  const server=createNexusHttpServer({api:{handle:async()=>new Response('api')},providerRuntime:{discover:async()=>({results:[]})},internalToken:'secret',logger:{error(){}}});
  const address=await new Promise(resolve=>server.listen(0,'127.0.0.1',()=>resolve(server.address())));

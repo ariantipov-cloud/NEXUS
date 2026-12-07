@@ -74,11 +74,13 @@ export function createNexusHttpServer({api,providerRuntime,internalToken,logger=
 
 export function createTelegramProviderFromEnv({env=process.env,fetchImpl=fetch}={}){
  if(!env.NEXUS_MTPROTO_URL||!env.NEXUS_CONNECT_KEY)return null;
- const provider=createTelegramProvider(async(query,{limit=10}={})=>{
+ const provider=createTelegramProvider(async(query,{limit=10,signal=null}={})=>{
   const endpoint=new URL('/api/search',env.NEXUS_MTPROTO_URL);
   endpoint.searchParams.set('q',String(query).slice(0,500));
   endpoint.searchParams.set('limit',String(Math.min(40,Math.max(1,Number(limit)||10))));
-  const response=await fetchImpl(endpoint.toString(),{headers:{'x-nexus-connect-key':env.NEXUS_CONNECT_KEY,accept:'application/json'},signal:AbortSignal.timeout(12000)});
+  const timeoutSignal=AbortSignal.timeout(12000);
+  const requestSignal=signal?AbortSignal.any([signal,timeoutSignal]):timeoutSignal;
+  const response=await fetchImpl(endpoint.toString(),{headers:{'x-nexus-connect-key':env.NEXUS_CONNECT_KEY,accept:'application/json'},signal:requestSignal});
   if(!response.ok)throw new Error('MTProto HTTP '+response.status);
   const data=await response.json();
   if(data?.ok!==true||!Array.isArray(data.items))throw new Error('MTProto returned an invalid search response');
