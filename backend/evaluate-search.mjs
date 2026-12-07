@@ -1,10 +1,10 @@
 import {readFile} from 'node:fs/promises';
-const canonical=raw=>{try{const u=new URL(String(raw));if(!['http:','https:'].includes(u.protocol)||u.username||u.password)return null;u.hash='';u.hostname=u.hostname.toLowerCase().replace(/^www\\./,'');for(const key of [...u.searchParams.keys()])if(/^(utm_|fbclid|gclid|ref$)/i.test(key))u.searchParams.delete(key);u.searchParams.sort();return u.toString().replace(/\\/$/,'');}catch{return null;}};
-const norm=value=>String(value??'').normalize('NFKC').toLocaleLowerCase().replace(/[\\p{P}\\p{S}]+/gu,' ').replace(/\\s+/g,' ').trim();
+const canonical=raw=>{try{const u=new URL(String(raw));if(!['http:','https:'].includes(u.protocol)||u.username||u.password)return null;u.hash='';u.hostname=u.hostname.toLowerCase().replace(/^www\./,'');for(const key of [...u.searchParams.keys()])if(/^(utm_|fbclid|gclid|ref$)/i.test(key))u.searchParams.delete(key);u.searchParams.sort();return u.toString().replace(/\/$/,'');}catch{return null;}};
+const norm=value=>String(value??'').normalize('NFKC').toLocaleLowerCase().replace(/[\p{P}\p{S}]+/gu,' ').replace(/\s+/g,' ').trim();
 const percentile=(values,p)=>{if(!values.length)return null;const sorted=[...values].sort((a,b)=>a-b);return sorted[Math.min(sorted.length-1,Math.max(0,Math.ceil(p*sorted.length)-1))];};
 const languageEvidence=(expected,row)=>{
  const text=`${row.title??''} ${row.snippet??row.body??''}`;
- const cyrillic=(text.match(/\\p{Script=Cyrillic}/gu)??[]).length,latin=(text.match(/\\p{Script=Latin}/gu)??[]).length;
+ const cyrillic=(text.match(/\p{Script=Cyrillic}/gu)??[]).length,latin=(text.match(/\p{Script=Latin}/gu)??[]).length;
  const observed=!cyrillic&&!latin?'unknown':cyrillic&&latin?(cyrillic>=latin*1.5?'ru':latin>=cyrillic*1.5?'en':'mixed'):cyrillic?'ru':'en';
  const status=!['ru','en'].includes(expected)||['unknown','mixed'].includes(observed)?'review':observed===expected?'match':'mismatch';
  return {expected:expected??null,observed,status,cyrillicChars:cyrillic,latinChars:latin};
