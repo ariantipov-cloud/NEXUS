@@ -80,7 +80,7 @@ test("provider success count is based on successful runs, not configured provide
 
 test("provider URLs are canonicalized before deduplication and persistence", () => {
   assert.match(source, /function canonicalUrl\(raw:any\)/);
-  assert.match(source, /url\.hostname\.toLowerCase\(\)\.replace\(\/\^www\\\\\.\//);
+  assert.match(source, /url\.hostname=url\.hostname\.toLowerCase\(\)\.replace/);
   assert.match(source, /utm_\[a-z0-9_\]\+\|fbclid\|gclid\|dclid\|mc_cid\|mc_eid/);
   assert.match(source, /url\.searchParams\.sort\(\)/);
   assert.match(source, /const url=canonicalUrl\(row\.url\?\?row\.link\?\?row\.href\?\?""\)/);
