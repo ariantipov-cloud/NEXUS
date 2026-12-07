@@ -98,15 +98,30 @@
     setConnected(true); setMessage('Контекст загружен. Возможности и находки обновлены.'); render();
   };
   $('#api-base').value = state.apiBase;
-  $('#api-token').value = state.token;
   $('#connection-form').addEventListener('submit', async (event) => {
     event.preventDefault();
     try {
       const base = $('#api-base').value.trim().replace(/\/$/, '');
       let parsedBase; try { parsedBase = new URL(base); } catch { throw new Error('Адрес API недействителен.'); }
       if (parsedBase.origin !== location.origin) throw new Error('API должен работать на том же домене, что и NEXUS.');
-      state.apiBase = location.origin; state.token = $('#api-token').value.trim();
-      sessionStorage.setItem('nexus.accessToken', state.token);
+      state.apiBase = location.origin;
+      const loginSecret = $('#api-token').value;
+      if (loginSecret) {
+        const response = await fetch(state.apiBase + '/api/v1/auth/session', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ secret: loginSecret })
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok || typeof payload.accessToken !== 'string') {
+          throw new Error(payload.error || ('HTTP ' + response.status));
+        }
+        state.token = payload.accessToken;
+        sessionStorage.setItem('nexus.accessToken', state.token);
+        $('#api-token').value = '';
+      } else if (!state.token) {
+        throw new Error('Введи секрет владельца NEXUS.');
+      }
       await load();
     } catch (error) { setConnected(false); setMessage(error.message, true); }
   });
