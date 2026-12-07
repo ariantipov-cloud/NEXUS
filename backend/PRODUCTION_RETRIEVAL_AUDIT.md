@@ -122,7 +122,7 @@ A non-deployed candidate now:
 1. Serializes search, auth-start and auth-complete through one process-local gate.
 2. Uses client.destroy() at the end of every operation, including failed connection cleanup, instead of only client.disconnect().
 3. Reads pending authentication state inside the gate so an auth-start cannot race with a stale pre-gate DB read.
-4. Preserves the original connect error if cleanup also fails, and has a compatibility fallback to disconnect() only if the installed client lacks destroy().
+4. Preserves the original connect error if cleanup also fails. It now fails closed before connecting if the installed client does not expose destroy(); a disconnect-only fallback would reintroduce the delayed-timer risk.
 
 ### Remaining verification
 
