@@ -73,6 +73,13 @@ export function buildProfileInterestRows(profile={},intentions=[]){
  return rows.slice(0,MAX_INTERESTS);
 }
 
+export function buildWorkerInterestRows(legacyRows=[],profile={},intentions=[]){
+ // Explicit opt-out applies to every personal-interest source, including legacy demo rows.
+ const permitted=profile?.privacy?.allowProfileLearning!==false;
+ const merged=[...(permitted&&Array.isArray(legacyRows)?legacyRows:[]),...buildProfileInterestRows(profile,intentions)];
+ const seen=new Set();
+ return merged.filter(row=>{const key=String(row.topic??'').toLocaleLowerCase();if(!key||seen.has(key))return false;seen.add(key);return true;}).slice(0,MAX_INTERESTS);
+}
 export function isMeaningfulInterest(topic){return unique(tokens(topic)).some(term=>!GENERIC_INTEREST_TERMS.has(term));}
 export function buildSynergyQuery(left,right){
  const a=String(left??'').normalize('NFKC').trim().replace(/\s+/g,' '),b=String(right??'').normalize('NFKC').trim().replace(/\s+/g,' ');
@@ -236,9 +243,7 @@ async function run(){
   let opportunityRuns=0,opportunitySignalsScanned=0,opportunityCandidates=0,opportunityItems=0,opportunityPersisted=0,opportunityEvidenceLinksPersisted=0,opportunityValidated=0,opportunityActionable=0,opportunitySamples=[],opportunityErrors=[];
   for(const user of users){
    const legacyInterests=hasDemoInterests&&user.legacyId?await client.query('SELECT id,topic,TRUE AS legacy FROM nexus_demo_interests WHERE user_id=$1 ORDER BY id LIMIT $2',[user.legacyId,MAX_INTERESTS]):{rows:[]};
-   const profileInterests=buildProfileInterestRows(user.profile??{},user.intentions??[]);
-   const mergedInterests=[...legacyInterests.rows,...profileInterests],seenTopics=new Set();
-   const interests=mergedInterests.filter(row=>{const key=String(row.topic).toLocaleLowerCase();if(seenTopics.has(key))return false;seenTopics.add(key);return true;}).slice(0,MAX_INTERESTS);
+   const interests=buildWorkerInterestRows(legacyInterests.rows,user.profile??{},user.intentions??[]);
    if(!interests.length)continue;
    userCount++;
    const activeInterests=interests.filter(interest=>isMeaningfulInterest(interest.topic));
