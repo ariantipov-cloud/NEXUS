@@ -29,3 +29,34 @@ test("article summaries remain bounded to batches of three", () => {
   assert.match(source, /offset\+=3/);
   assert.match(source, /items\.slice\(offset,offset\+3\)/);
 });
+
+
+test("recovered API preserves the legacy Telegram payload field mapping", () => {
+  assert.match(source, /row\.url\?\?row\.messageUrl\?\?row\.link/);
+  assert.match(source, /row\.body\?\?row\.text\?\?row\.message/);
+  assert.match(source, /row\.publishedAt\?\?row\.date/);
+  assert.match(source, /channelUsername:row\.channelUsername\?\?row\.username/);
+  assert.match(source, /data\?\.ok!==true\|\|!Array\.isArray\(data\.items\)/);
+});
+
+test("recovered API keeps the established search response contract", () => {
+  for (const field of [
+    "query", "runId", "intent", "providerCount", "resultCount", "pageSize",
+    "offset", "hasMore", "nextOffset", "results", "providerErrors"
+  ]) {
+    assert.match(source, new RegExp("\\b" + field + "\\s*:"));
+  }
+  for (const field of [
+    "rank", "title", "snippet", "summary", "summaryBasis", "url",
+    "publishedAt", "imageUrl", "source", "relevance", "provider",
+    "eventSourceCount", "eventSources", "views", "reactions", "forwards"
+  ]) {
+    assert.match(source, new RegExp("\\b" + field + "\\s*:"));
+  }
+  assert.match(source, /providerRuns:/);
+});
+
+test("provider success count is based on successful runs, not configured providers", () => {
+  assert.match(source, /providerCount:providerRuns\.filter\(x=>x\.status==="success"\)\.length/);
+  assert.doesNotMatch(source, /providerCount:activeProviders\.length/);
+});
