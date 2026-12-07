@@ -49,7 +49,13 @@ export async function runNexusSearch({query,profile={},activeIntent=null,intelli
  const byId=new Map(deterministic.map((c,i)=>[String(i),c]));
  const aiRows=(judged.ranked??[]).filter(r=>byId.has(String(r.id))&&Number(r.relevance)>=0.35);
  const aiResults=aiRows.map(r=>({...byId.get(String(r.id)),aiRelevance:r.relevance,aiReason:r.reason,matchedNeeds:r.matchedNeeds,risks:r.risks}));
- const selected=(aiResults.length?aiResults:deterministic.map(c=>({...c,aiRelevance:null,aiReason:null,rankingFallback:'deterministic'}))).slice(0,limit);
+ // The judge is a reranker, not a second retrieval filter. If it returns only a
+ // partial ranking, append every omitted deterministic candidate in stable order.
+ const rankedIds=new Set(aiRows.map(r=>String(r.id)));
+ const unranked=deterministic.map((candidate,index)=>({candidate,id:String(index)}))
+  .filter(entry=>!rankedIds.has(entry.id))
+  .map(entry=>({...entry.candidate,aiRelevance:null,aiReason:null,rankingFallback:'deterministic_unranked'}));
+ const selected=(aiResults.length?[...aiResults,...unranked]:deterministic.map(c=>({...c,aiRelevance:null,aiReason:null,rankingFallback:'deterministic'}))).slice(0,limit);
  const observedAt=new Date(clock()).toISOString();
  const observations=selected.map(c=>normalizeObservation({provider:c.provider??c.source??'unknown',sourceId:c.url?null:`${c.provider??c.source??'unknown'}:${c.title??'untitled'}`,url:c.url,canonicalUrl:c.canonicalUrl,title:c.title,body:c.body,publishedAt:c.publishedAt,language:intent.language??null,contentType:c.category??'document'},{observedAt}));
  const results=selected.map((c,i)=>({...c,observationId:observations[i].id}));
