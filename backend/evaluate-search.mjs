@@ -3,8 +3,9 @@ const canonical=raw=>{try{const u=new URL(String(raw));if(!['http:','https:'].in
 const norm=value=>String(value??'').normalize('NFKC').toLocaleLowerCase().replace(/[\p{P}\p{S}]+/gu,' ').replace(/\s+/g,' ').trim();
 const percentile=(values,p)=>{if(!values.length)return null;const sorted=[...values].sort((a,b)=>a-b);return sorted[Math.min(sorted.length-1,Math.max(0,Math.ceil(p*sorted.length)-1))];};
 export function evaluateSearchRun(corpus,{now=Date.now()}={}){
- const queries=Array.isArray(corpus?.queries)?corpus.queries:[],precision=[],recall=[],latencies=[],providerRelevant={},relevantOwners=new Set(),errors=new Set();
+ const queries=Array.isArray(corpus?.queries)?corpus.queries:[],precision=[],recall=[],latencies=[],providerRelevant={},providerStats={},relevantOwners=new Set(),errors=new Set();
  let total=0,duplicates=0,dated=0,fresh=0,locationChecked=0,locationCorrect=0,attributed=0;
+ const providerRow=(name)=>providerStats[name]??(providerStats[name]={runs:0,successes:0,errors:0,timeouts:0,resultCount:0,uniqueResults:0,duplicates:0,relevantResults:0,latencies:[]});
  for(const query of queries){
   const rows=Array.isArray(query.results)?[...query.results].sort((a,b)=>Number(a.rank??999)-Number(b.rank??999)):[],expected=new Set((query.relevantUrls??[]).map(canonical).filter(Boolean)),seen=new Set(),top=[];
   const topSeen=new Set();for(const row of rows){const url=canonical(row.url);if(!url||topSeen.has(url))continue;topSeen.add(url);top.push(row);if(top.length===5)break;}
@@ -12,17 +13,21 @@ export function evaluateSearchRun(corpus,{now=Date.now()}={}){
   precision.push(top.length?topHits.length/top.length:0);
   const allHits=rows.filter(row=>{const url=canonical(row.url);return url&&expected.has(url);});
   recall.push(expected.size?new Set(allHits.map(row=>canonical(row.url))).size/expected.size:null);
+  const querySeen=new Set();
   for(const row of rows){
-   total++;const url=canonical(row.url);
-   if(url){if(seen.has(url))duplicates++;seen.add(url);const provider=String(row.provider??row.source??'').trim().toLowerCase();const attributedProvider=provider&&!['unknown','none','n/a'].includes(provider)?provider:'';if(attributedProvider)attributed++;const contributionKey=String(query.id??query.query??'')+'|'+url;if(expected.has(url)&&attributedProvider&&!relevantOwners.has(contributionKey)){const list=providerRelevant[attributedProvider]??new Set();list.add(url);providerRelevant[attributedProvider]=list;relevantOwners.add(contributionKey);}}
+   total++;const url=canonical(row.url),provider=String(row.provider??row.source??'').trim().toLowerCase(),namedProvider=provider&&!['unknown','none','n/a'].includes(provider)?provider:'';
+   if(namedProvider){const stat=providerRow(namedProvider);stat.resultCount++;if(url){if(querySeen.has(url))stat.duplicates++;else{querySeen.add(url);stat.uniqueResults++;if(expected.has(url))stat.relevantResults++;}}}
+   if(url){if(seen.has(url))duplicates++;seen.add(url);if(namedProvider)attributed++;const contributionKey=String(query.id??query.query??'')+'|'+url;if(expected.has(url)&&namedProvider&&!relevantOwners.has(contributionKey)){const list=providerRelevant[namedProvider]??new Set();list.add(url);providerRelevant[namedProvider]=list;relevantOwners.add(contributionKey);}}
    if(query.freshnessDays!==undefined&&query.freshnessDays!==null){const ts=Date.parse(row.publishedAt??'');if(Number.isFinite(ts)){dated++;if(ts<=now&&now-ts<=Number(query.freshnessDays)*86400000)fresh++;}}
    if(query.location){locationChecked++;if(norm(row.location)===norm(query.location))locationCorrect++;}
   }
+  const runs=Array.isArray(query.providerRuns)?query.providerRuns:[];
+  for(const run of runs){const name=String(run.provider??'').trim().toLowerCase();if(!name)continue;const stat=providerRow(name);stat.runs++;const failed=Boolean(run.error);if(failed){stat.errors++;if(/timeout/i.test(String(run.error?.code??run.error?.message??run.error)))stat.timeouts++;}else stat.successes++;if(Number.isFinite(Number(run.durationMs)))stat.latencies.push(Number(run.durationMs));}
   if(Number.isFinite(Number(query.latencyMs)))latencies.push(Number(query.latencyMs));
   if(query.error||query.status==='error')errors.add(query.id??query.query??String(errors.size));
  }
- const recallValues=recall.filter(Number.isFinite);
- return {queriesEvaluated:queries.length,metrics:{precisionAt5:precision.length?precision.reduce((a,b)=>a+b,0)/precision.length:null,recallAtK:recallValues.length?recallValues.reduce((a,b)=>a+b,0)/recallValues.length:null,duplicateRate:total?duplicates/total:0,freshnessCoverage:dated?fresh/dated:null,locationCorrectness:locationChecked?locationCorrect/locationChecked:null,sourceAttributionCoverage:total?attributed/total:0,p50LatencyMs:percentile(latencies,.5),p95LatencyMs:percentile(latencies,.95),errorRate:queries.length?errors.size/queries.length:0},providerUniqueRelevant:Object.fromEntries(Object.entries(providerRelevant).map(([name,urls])=>[name,urls.size])),counts:{results:total,duplicates,datedResults:dated,freshResults:fresh,locationChecked,locationCorrect,errors:errors.size}};
+ const recallValues=recall.filter(Number.isFinite),providers=Object.fromEntries(Object.entries(providerStats).map(([name,s])=>[name,{runs:s.runs,successRate:s.runs?s.successes/s.runs:null,errorRate:s.runs?s.errors/s.runs:null,timeoutCount:s.timeouts,resultCount:s.resultCount,uniqueResults:s.uniqueResults,duplicateRate:s.resultCount?s.duplicates/s.resultCount:0,relevantResults:s.relevantResults,relevancePrecision:s.uniqueResults?s.relevantResults/s.uniqueResults:null,p50LatencyMs:percentile(s.latencies,.5),p95LatencyMs:percentile(s.latencies,.95)}]));
+ return {queriesEvaluated:queries.length,metrics:{precisionAt5:precision.length?precision.reduce((a,b)=>a+b,0)/precision.length:null,recallAtK:recallValues.length?recallValues.reduce((a,b)=>a+b,0)/recallValues.length:null,duplicateRate:total?duplicates/total:0,freshnessCoverage:dated?fresh/dated:null,locationCorrectness:locationChecked?locationCorrect/locationChecked:null,sourceAttributionCoverage:total?attributed/total:0,p50LatencyMs:percentile(latencies,.5),p95LatencyMs:percentile(latencies,.95),errorRate:queries.length?errors.size/queries.length:0},providerUniqueRelevant:Object.fromEntries(Object.entries(providerRelevant).map(([name,urls])=>[name,urls.size])),providerMetrics:providers,counts:{results:total,duplicates,datedResults:dated,freshResults:fresh,locationChecked,locationCorrect,errors:errors.size}};
 }
 if(process.argv[1] && new URL(import.meta.url).pathname===process.argv[1]){
  const path=process.argv[2];if(!path){console.error('Usage: npm run evaluate:search -- ./evaluation-corpus.json');process.exit(2);}
