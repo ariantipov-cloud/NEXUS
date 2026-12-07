@@ -37,6 +37,8 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
       - name: Install backend dependencies
         working-directory: backend
         run: npm install --no-audit --no-fund
@@ -46,6 +48,9 @@ jobs:
       - name: Check JavaScript syntax
         working-directory: backend
         run: npm run check
+      - name: Build recovered Search API
+        working-directory: backend
+        run: bun build production-search-api.ts --target=bun --outfile=/tmp/nexus-search-api.js
       - name: Run deterministic benchmarks
         working-directory: backend
         run: |
