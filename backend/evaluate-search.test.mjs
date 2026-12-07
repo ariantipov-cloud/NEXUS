@@ -77,3 +77,12 @@ test('the same relevant URL is credited independently to every provider that ret
  assert.equal(report.providerMetrics.telegram.duplicateRate,0);
  assert.deepEqual(report.providerUniqueRelevant,{brave:1,telegram:1});
 });
+
+test('missing latency diagnostics are not recorded as zero milliseconds',()=>{
+ const report=evaluateSearchRun({queries:[{
+  id:'missing-latency',latencyMs:null,providerRuns:[{provider:'brave',durationMs:null}],
+  results:[{url:'https://example.test/story',provider:'brave',rank:1}]
+ }]});
+ assert.equal(report.metrics.p50LatencyMs,null);
+ assert.equal(report.providerMetrics.brave.p50LatencyMs,null);
+});
