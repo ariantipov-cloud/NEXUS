@@ -12,6 +12,16 @@ test('Brave adapter sends key in header and maps results',async()=>{
  const rows=await provider.search('pottery class');
  assert.equal(seen.init.headers['X-Subscription-Token'],'test-secret'); assert.equal(rows[0].provider,'brave'); assert.equal(rows[0].title,'Workshop');
 });
+
+test('Brave adapter follows the query language supplied by retrieval orchestration',async()=>{
+ const languages=[];
+ const p=createBraveProvider({apiKey:'test-secret',fetchImpl:async(url,init)=>{languages.push(JSON.parse(init.body).search_lang);return{ok:true,json:async()=>({web:{results:[]}})};}});
+ await p.search('велосипедный клуб',{language:'ru'});
+ await p.search('cycling club',{language:'en'});
+ await p.search('mixed language query',{language:'und'});
+ assert.deepEqual(languages,['ru','en','ru']);
+});
+
 test('Tavily adapter maps result date and content',async()=>{
  let seen; const p=createTavilyProvider({apiKey:'x',fetchImpl:async(url,init)=>{seen={url,init};return {ok:true,json:async()=>({results:[{title:'A',url:'https://a.test',content:'B',published_date:'2026-12-01'}]})};}});
  const rows=await p.search('q'); assert.equal(seen.init.headers.Authorization,'Bearer x'); assert.equal(JSON.parse(seen.init.body).api_key,undefined); assert.equal(rows[0].publishedAt,'2026-12-01');
