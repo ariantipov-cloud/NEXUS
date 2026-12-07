@@ -10,7 +10,7 @@ import {normalizeInterest} from './profile-model.mjs';
  * list that silently makes unrelated concepts interchangeable.
  */
 const tokens=value=>{
- const text=Array.isArray(value)?value.map(normalizeInterest).filter(Boolean).join(' '):normalizeInterest(value);
+ const text=Array.isArray(value)?value.map(item=>normalizeInterest(item)).filter(Boolean).join(' '):normalizeInterest(value);
  return [...new Set((text.normalize('NFKC').toLocaleLowerCase().match(/[\p{L}\p{N}]{2,}/gu)??[]).map(normalizeToken).filter(token=>token.length>=2))];
 };
 
