@@ -3,21 +3,24 @@ import {spawn as nodeSpawn} from 'node:child_process';
 import {mkdtemp,readFile,rm,stat} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {S3Client,HeadObjectCommand,PutObjectCommand} from '@aws-sdk/client-s3';
+import {S3Client,HeadObjectCommand,GetObjectCommand,PutObjectCommand} from '@aws-sdk/client-s3';
 
-const dateKey=(date)=>date.toISOString().slice(0,10);
+const dateKey=date=>date.toISOString().slice(0,10);
 const sha256=body=>createHash('sha256').update(body).digest('hex');
+async function bodyToBuffer(body){
+ if(Buffer.isBuffer(body))return body;
+ if(body instanceof Uint8Array)return Buffer.from(body);
+ if(body&&typeof body.transformToByteArray==='function')return Buffer.from(await body.transformToByteArray());
+ const chunks=[];for await(const chunk of body)chunks.push(Buffer.from(chunk));return Buffer.concat(chunks);
+}
 
 export async function checkPostgresBackupTools({spawn=nodeSpawn,timeoutMs=3000}={}){
  const check=command=>new Promise(resolve=>{
   let settled=false,child;
   const finish=available=>{if(settled)return;settled=true;clearTimeout(timer);resolve(available);};
   const timer=setTimeout(()=>{try{child?.kill('SIGKILL');}catch{}finish(false);},Math.max(250,Math.min(10000,timeoutMs)));
-  try{
-   child=spawn(command,['--version'],{stdio:['ignore','ignore','ignore']});
-   child.once('error',()=>finish(false));
-   child.once('close',code=>finish(code===0));
-  }catch{finish(false);}
+  try{child=spawn(command,['--version'],{stdio:['ignore','ignore','ignore']});child.once('error',()=>finish(false));child.once('close',code=>finish(code===0));}
+  catch{finish(false);}
  });
  const [pgDump,pgRestore]=await Promise.all([check('pg_dump'),check('pg_restore')]);
  return{available:pgDump&&pgRestore,pgDump,pgRestore};
@@ -25,44 +28,47 @@ export async function checkPostgresBackupTools({spawn=nodeSpawn,timeoutMs=3000}=
 
 function runCommand(command,args,{spawn=nodeSpawn}={}){
  return new Promise((resolve,reject)=>{
-  const child=spawn(command,args,{stdio:['ignore','ignore','pipe']});
-  let stderr='';
+  const child=spawn(command,args,{stdio:['ignore','ignore','pipe']});let stderr='';
   child.stderr?.on('data',chunk=>{if(stderr.length<4000)stderr+=chunk.toString();});
   child.once('error',reject);
   child.once('close',code=>code===0?resolve():reject(new Error(command+'_failed_'+code+':'+stderr.slice(0,1200))));
  });
 }
+
 export async function createPostgresBackup({
- databaseUrl=process.env.DATABASE_URL,
- storage,
- now=new Date(),
- spawn=nodeSpawn,
- workingDirectory=tmpdir(),
- maxBytes=1024*1024*1024
+ databaseUrl=process.env.DATABASE_URL,storage,now=new Date(),spawn=nodeSpawn,
+ workingDirectory=tmpdir(),maxBytes=1024*1024*1024
 }={}){
  if(!databaseUrl)throw new Error('backup_missing_DATABASE_URL');
- if(!storage||typeof storage.putObject!=='function')throw new Error('backup_missing_R2_storage');
+ if(!storage||typeof storage.putObject!=='function'||typeof storage.getObject!=='function')throw new Error('backup_missing_R2_storage');
  const key='postgres/daily/nexus-'+dateKey(now)+'.dump';
- const dir=await mkdtemp(join(workingDirectory,'nexus-pg-backup-'));
- const file=join(dir,'nexus.dump');
+ const dir=await mkdtemp(join(workingDirectory,'nexus-pg-backup-')),file=join(dir,'nexus.dump');
  try{
   await runCommand('pg_dump',['--format=custom','--no-owner','--no-privileges','--dbname',databaseUrl,'--file',file],{spawn});
   const info=await stat(file);
   if(!info.size)throw new Error('backup_dump_empty');
   if(info.size>maxBytes)throw new Error('backup_dump_exceeds_limit');
   await runCommand('pg_restore',['--list',file],{spawn});
-  const body=await readFile(file);
-  const checksum=sha256(body);
-  const uploaded=await storage.putObject({key,body,contentType:'application/vnd.postgresql.custom',metadata:{sha256:checksum}});
-  return{status:'uploaded',key,bytes:info.size,sha256:checksum,uploaded};
- }finally{
-  await rm(dir,{recursive:true,force:true});
- }
+  const body=await readFile(file),checksum=sha256(body);
+  await storage.putObject({key,body,contentType:'application/vnd.postgresql.custom',metadata:{sha256:checksum}});
+  const readback=await storage.getObject(key);
+  const downloaded=await bodyToBuffer(readback.body);
+  if(downloaded.length!==info.size)throw new Error('backup_r2_readback_size_mismatch');
+  if(sha256(downloaded)!==checksum)throw new Error('backup_r2_readback_sha256_mismatch');
+  if(String(readback.metadata?.sha256??'').toLowerCase()!==checksum)throw new Error('backup_r2_readback_metadata_mismatch');
+  return{status:'uploaded_and_verified',key,bytes:info.size,sha256:checksum};
+ }finally{await rm(dir,{recursive:true,force:true});}
 }
+
 export async function hasDailyBackup({client,bucket,key}={}){
  if(!client||!bucket||!key)throw new Error('backup_check_missing_configuration');
- try{await client.send(new HeadObjectCommand({Bucket:bucket,Key:key}));return true;}
- catch(error){if(error?.$metadata?.httpStatusCode===404||error?.name==='NotFound'||error?.name==='NoSuchKey')return false;throw error;}
+ try{
+  const head=await client.send(new HeadObjectCommand({Bucket:bucket,Key:key}));
+  return /^[a-f0-9]{64}$/i.test(String(head.Metadata?.sha256??''));
+ }catch(error){
+  if(error?.$metadata?.httpStatusCode===404||error?.name==='NotFound'||error?.name==='NoSuchKey')return false;
+  throw error;
+ }
 }
 
 export function createR2BackupStorage(env=process.env){
@@ -70,15 +76,15 @@ export function createR2BackupStorage(env=process.env){
  const missing=required.filter(name=>!env[name]);
  if(missing.length)throw new Error('backup_missing_R2_configuration:'+missing.join(','));
  const bucket=env.R2_BUCKET_NAME;
- const client=new S3Client({
-  region:'auto',
-  endpoint:env.R2_ENDPOINT||('https://'+env.R2_ACCOUNT_ID+'.r2.cloudflarestorage.com'),
-  forcePathStyle:true,
-  credentials:{accessKeyId:env.R2_ACCESS_KEY_ID,secretAccessKey:env.R2_SECRET_ACCESS_KEY}
- });
+ const client=new S3Client({region:'auto',endpoint:env.R2_ENDPOINT||('https://'+env.R2_ACCOUNT_ID+'.r2.cloudflarestorage.com'),forcePathStyle:true,credentials:{accessKeyId:env.R2_ACCESS_KEY_ID,secretAccessKey:env.R2_SECRET_ACCESS_KEY}});
  return {
   hasObject:key=>hasDailyBackup({client,bucket,key}),
   putObject:({key,body,contentType,metadata={}})=>client.send(new PutObjectCommand({Bucket:bucket,Key:key,Body:body,ContentType:contentType,Metadata:metadata})),
+  getObject:async key=>{
+   const head=await client.send(new HeadObjectCommand({Bucket:bucket,Key:key}));
+   const object=await client.send(new GetObjectCommand({Bucket:bucket,Key:key}));
+   return{body:await bodyToBuffer(object.Body),metadata:head.Metadata??{}};
+  },
   destroy:()=>client.destroy()
  };
 }
@@ -103,10 +109,13 @@ export async function runDailyPostgresBackup({
   if(await storage.hasObject(key))return{status:'already_backed_up',key};
   const result=await createPostgresBackup({
    databaseUrl:env.DATABASE_URL,
-   storage:{putObject:({key:objectKey,body,contentType,metadata})=>storage.putObject({key:objectKey,body,contentType,metadata})},
+   storage:{
+    putObject:({key:objectKey,body,contentType,metadata})=>storage.putObject({key:objectKey,body,contentType,metadata}),
+    getObject:objectKey=>storage.getObject(objectKey)
+   },
    now,spawn,workingDirectory
   });
-  return{status:'uploaded',key:result.key,bytes:result.bytes,sha256:result.sha256};
+  return{status:result.status,key:result.key,bytes:result.bytes,sha256:result.sha256};
  }finally{
   try{storage?.destroy?.();}catch{}
   await client.query("SELECT pg_advisory_unlock(hashtext('nexus-postgres-daily-backup'))").catch(()=>{});
