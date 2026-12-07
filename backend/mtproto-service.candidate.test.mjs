@@ -6,12 +6,12 @@ const source = await readFile(new URL("./mtproto-service.candidate.ts", import.m
 
 test("candidate uses one shared process-local gate for all MTProto client lifecycles", () => {
   assert.match(source, /import \{ createMtprotoOperationGate \} from "\.\/mtproto-operation-gate\.mjs"/);
-  assert.match(source, /const mtprotoOperationGate = createMtprotoOperationGate\(\)/ );
-  assert.match(source, /return connectMtprotoClient\(\(\) =>/);
+  assert.match(source, /const mtprotoOperationGate = createMtprotoOperationGate\(\)/);
+  assert.match(source, /const client = await connectMtprotoClient\(\(\) =>/);
   assert.match(source, /mtprotoOperationGate\.run\(\(\) => searchTelegramQueries\(queries, limit\)\)/);
   assert.equal((source.match(/await client\.destroy\(\)/g) ?? []).length, 3, "search, auth/start and auth/complete must fully destroy their clients");
-  assert.doesNotMatch(source, /client\.disconnect\(\)/, "candidate must not leave teleproto config timers behind via disconnect-only teardown");
-  assert.match(source, /teleprotoVersion: client\.__version__ \?\? "unknown"/, "candidate must expose the exact loaded library version in safe diagnostics");
+  assert.doesNotMatch(source, /client\.disconnect\(\)/, "candidate must use full client destruction");
+  assert.match(source, /teleprotoVersion: client\.__version__ \?\? "unknown"/, "candidate must expose safe runtime diagnostics");
   assert.match(source, /bunVersion: Bun\.version \?\? "unknown"/);
   assert.doesNotMatch(source, /console\.(?:log|info|warn)\([^\n]*(?:API_HASH|ACCESS_KEY|session_string)/, "diagnostics must not log credentials or session data");
   const guardedAuthRoutes = source.match(/return await mtprotoOperationGate\.run\(async \(\) => \{/g) ?? [];
