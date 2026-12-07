@@ -14,6 +14,7 @@
     "check:android": "gradle -p . :android:app:testDebugUnitTest :android:app:assembleDebug",
     "start:api": "node server.mjs",
     "integration:smoke": "node integration-smoke.mjs",
+    "backup:restore-drill": "node postgres-restore-drill.mjs",
     "benchmark:temporal": "node temporal-benchmark.mjs",
     "benchmark:opportunities": "node opportunity-benchmark.mjs",
     "evaluate:search": "node evaluate-search.mjs",
