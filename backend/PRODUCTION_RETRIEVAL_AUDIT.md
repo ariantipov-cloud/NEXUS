@@ -159,3 +159,13 @@ Additional source-level safeguards now covered by tests:
 - Production still runs the separately recovered inline Bun implementation. Passing CI for the repository candidate does not change or verify that live implementation.
 - Worker 502s and MTProto lifecycle warnings still require production-level stability evidence.
 - The candidate has not been deployed, and no Railway production settings, staged patch, services, variables, or database state have been changed.
+
+## Follow-up review: atomic budget reconciliation and CI environment failure — 2026-12-07
+
+A deeper review of the stale paid-AI reservation CTE found an edge case: if one usage-period row existed but the other was missing, the earlier query could update one period while leaving the reservation in `reserved` state. A later retry could then charge that first period twice.
+
+The candidate now filters stale reservations up front so that **both** daily and monthly usage rows must exist before either usage row is updated. This prevents a partial one-period reconciliation. The source-contract test now asserts both prerequisites in addition to row locking, conservative settlement, and repeat-safe state transition.
+
+The Android APK workflow from the prior revision failed before compilation or APK packaging. Its unit-test task could not resolve Maven/Gradle dependencies because Maven Central returned HTTP 429 (Too Many Requests) for multiple artifacts. This is an external dependency-rate-limit failure, not evidence of an Android source/test failure. The APK build and upload steps were skipped as a consequence. Android CI is therefore not verified on that run; it must be rerun after dependency access recovers.
+
+This follow-up is a branch candidate change only. It has not been deployed. Backend CI for the new commits has not yet returned a new run result at the time of this note.
