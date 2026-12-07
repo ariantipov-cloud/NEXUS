@@ -58,10 +58,22 @@ function normalizeDoc(provider:string,row:any):Doc{
  try{const u=new URL(imageRaw);if(u.protocol==="https:")imageUrl=u.toString();}catch{}
  return {url,title,body,publishedAt:validDate(row.publishedAt??row.published_date??row.published_at??row.date??row.seendate),imageUrl,provider,sourceKey,score:Math.max(0,Math.min(1,Number(row.score??row.relevance??0.55)||0.55))};
 }
+function normalizeProviderFetchError(error:any,parentSignal:AbortSignal|undefined,provider:string,timeoutMs:number){
+ if(parentSignal?.aborted)return parentSignal.reason??error;
+ if(error?.name==="TimeoutError"||error?.name==="AbortError"){
+  const timeout=new Error(provider+" request timed out after "+timeoutMs+"ms") as any;
+  timeout.name="TimeoutError";timeout.code="provider_timeout";timeout.timeoutMs=timeoutMs;
+  return timeout;
+ }
+ return error;
+}
+
 async function fetchJson(url:string,init:any={},timeoutMs=4500,parentSignal?:AbortSignal){
  const timeoutSignal=AbortSignal.timeout(timeoutMs);
  const signal=parentSignal?AbortSignal.any([parentSignal,timeoutSignal]):timeoutSignal;
- const response=await fetch(url,{...init,signal,redirect:"error"});
+ let response:Response;
+ try{response=await fetch(url,{...init,signal,redirect:"error"});}
+ catch(error){throw normalizeProviderFetchError(error,parentSignal,new URL(url).hostname,timeoutMs);}
  if(!response.ok)throw new Error("http_"+response.status);
  return response.json();
 }
@@ -89,7 +101,9 @@ async function collectGoogleNews(intent:Intent,signal?:AbortSignal){
  url.searchParams.set("q",query+(intent.dateFilter==="7d"?" when:7d":intent.dateFilter==="30d"?" when:30d":""));
  for(const [k,v] of Object.entries(lang))url.searchParams.set(k,v);
  const timeoutSignal=AbortSignal.timeout(4500),requestSignal=signal?AbortSignal.any([signal,timeoutSignal]):timeoutSignal;
- const response=await fetch(url.toString(),{headers:{accept:"application/rss+xml, application/xml, text/xml"},signal:requestSignal,redirect:"error"});
+ let response:Response;
+ try{response=await fetch(url.toString(),{headers:{accept:"application/rss+xml, application/xml, text/xml"},signal:requestSignal,redirect:"error"});}
+ catch(error){throw normalizeProviderFetchError(error,signal,"google_news",4500);}
  if(!response.ok)throw new Error("google_news_http_"+response.status);
  const xml=(await response.text()).slice(0,900000);
  const rows=[...xml.matchAll(/<item(?:\s[^>]*)?>([\s\S]*?)<\/item>/gi)].slice(0,15).map(match=>{
