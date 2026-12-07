@@ -4,10 +4,17 @@ const bounded=(v,d,min,max)=>Number.isInteger(Number(v))?Math.max(min,Math.min(m
 const safeId=s=>typeof s==='string'&&/^[a-zA-Z0-9_-]{1,128}$/.test(s);
 const opportunityFeedbackTypes=new Set(['useful','not_relevant','already_seen','save','dismiss','validated','actionable','invalidated']);
 const opportunityFeedbackReasons=new Set(['demand','buyer','evidence','feasibility','timing','novelty','market','commercial','risk','competition']);
-export function createApiV1Handler({authenticate,discovery,sources,searchRuntime=null,knowledgeStore=null,rateLimit=async()=>true}){
+export function createApiV1Handler({authenticate,discovery,sources,searchRuntime=null,knowledgeStore=null,rateLimit=async()=>true,loginRateLimit=null,issueSession=null}){
  if(typeof authenticate!=='function'||!discovery||!sources)throw new TypeError('authenticate, discovery and sources are required');
  return async request=>{
   const url=new URL(request.url);if(!url.pathname.startsWith('/api/v1/'))return json(404,{error:'not_found'});
+  if(url.pathname==='/api/v1/auth/session'&&request.method==='POST'){
+   if(typeof issueSession!=='function')return json(503,{error:'login_unavailable'});
+   const body=await readJson(request);
+   if(!body||typeof body!=='object'||Array.isArray(body)||typeof body.secret!=='string'||body.secret.length<32||body.secret.length>512||Object.keys(body).some(key=>key!=='secret'))return json(400,{error:'invalid_login_request'});
+   try{if(!(await (loginRateLimit??rateLimit)('nexus-owner-login',request.method,url.pathname)))return json(429,{error:'rate_limited'});}catch{return json(503,{error:'temporarily_unavailable'});}
+   try{const session=await issueSession(body.secret);return session?json(200,session):json(401,{error:'unauthorized'});}catch{return json(503,{error:'temporarily_unavailable'});}
+  }
   let user;try{user=await authenticate(request)}catch{return json(401,{error:'unauthorized'})}if(!user||typeof user.id!=='string'||!user.id)return json(401,{error:'unauthorized'});
   const uid=user.id;try{if(!(await rateLimit(uid,request.method,url.pathname)))return json(429,{error:'rate_limited'});}catch{return json(503,{error:'temporarily_unavailable'});}
   try{const p=url.pathname,m=request.method;
