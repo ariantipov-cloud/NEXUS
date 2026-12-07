@@ -11,6 +11,9 @@ test("candidate uses one shared process-local gate for all MTProto client lifecy
   assert.match(source, /mtprotoOperationGate\.run\(\(\) => searchTelegramQueries\(queries, limit\)\)/);
   assert.equal((source.match(/await client\.destroy\(\)/g) ?? []).length, 3, "search, auth/start and auth/complete must fully destroy their clients");
   assert.doesNotMatch(source, /client\.disconnect\(\)/, "candidate must not leave teleproto config timers behind via disconnect-only teardown");
+  assert.match(source, /teleprotoVersion: client\.__version__ \?\? "unknown"/, "candidate must expose the exact loaded library version in safe diagnostics");
+  assert.match(source, /bunVersion: Bun\.version \?\? "unknown"/);
+  assert.doesNotMatch(source, /console\.(?:log|info|warn)\([^\n]*(?:API_HASH|ACCESS_KEY|session_string)/, "diagnostics must not log credentials or session data");
   const guardedAuthRoutes = source.match(/return await mtprotoOperationGate\.run\(async \(\) => \{/g) ?? [];
   assert.equal(guardedAuthRoutes.length, 2, "auth/start and auth/complete must both use the shared gate");
 });
