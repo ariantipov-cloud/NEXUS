@@ -25,6 +25,6 @@ test('owner session issuer rejects incorrect login secrets without issuing a tok
 
 test('owner session issuer enforces secret strength and bounded lifetime',()=>{
  assert.throws(()=>createOwnerSessionIssuer({loginSecret:'short',signingSecret,issuer,audience}),/NEXUS_LOGIN_SECRET/);
- const issue=createOwnerSessionIssuer({loginSecret,signingSecret,issuer,audience,expiresInSeconds:999999});
+ const issue=createOwnerSessionIssuer({loginSecret,signingSecret,issuer,audience,clock:()=>1000,expiresInSeconds:999999});
  return issue(loginSecret).then(session=>assert.equal(session.expiresAt,87400));
 });
