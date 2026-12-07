@@ -69,19 +69,25 @@ test('PostgreSQL backup rejects an empty or oversized dump before upload',async(
  }
 });
 
-test('PostgreSQL backup does not upload when archive validation fails',async()=>{
- const root=await mkdtemp(join(tmpdir(),'nexus-backup-test-'));
- const {spawn}=fakeSpawn({restoreExit:1});
- let uploads=0;
- try{
-  await assert.rejects(()=>createPostgresBackup({
-   databaseUrl:'postgres://localhost/db',storage:{putObject:async()=>{uploads++;}},
-   spawn,workingDirectory:root
-  }),/pg_restore_failed_1/);
-  assert.equal(uploads,0);
- }finally{await rm(root,{recursive:true,force:true});}
+test('PostgreSQL backup does not upload when archive validation fails', async () => {
+ const root = await mkdtemp(join(tmpdir(), 'nexus-backup-test-'));
+ const { spawn } = fakeSpawn({ restoreExit: 1 });
+ let uploads = 0;
+ try {
+  await assert.rejects(
+   () => createPostgresBackup({
+    databaseUrl: 'postgres://localhost/db',
+    storage: { putObject: async () => { uploads++; } },
+    spawn,
+    workingDirectory: root
+   }),
+   /pg_restore_failed_1/
+  );
+  assert.equal(uploads, 0);
+ } finally {
+  await rm(root, { recursive: true, force: true });
+ }
 });
-
 
 test('daily backup uploads once to R2 and skips when today's object already exists',async()=>{
  const root=await mkdtemp(join(tmpdir(),'nexus-daily-backup-test-'));
