@@ -61,4 +61,5 @@ test("recovered API keeps the established search response contract", () => {
 test("provider success count is based on successful runs, not configured providers", () => {
   assert.match(source, /providerCount:providerRuns\.filter\(x=>x\.status==="success"\)\.length/);
   assert.doesNotMatch(source, /providerCount:activeProviders\.length/);
+  assert.match(source, /i\.language,providerRuns\.filter\(x=>x\.status==="success"\)\.length,ranked\.length/);
 });
