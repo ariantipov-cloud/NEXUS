@@ -95,7 +95,7 @@
     $('#city').value = context.savedLocation?.city || context.location?.city || '';
     $('#use-location').checked = context.privacy?.useLocation === true;
     $('#learn-profile').checked = context.privacy?.allowProfileLearning === true;
-    setConnected(true); setMessage('Контекст загружен. Возможности и находки обновлены.'); render();
+    setConnected(true); setMessage('Контекст загружен. Возможности и находки обновлены.'); render(); window.dispatchEvent(new CustomEvent('nexus:authenticated'));
   };
   $('#api-base').value = state.apiBase;
   $('#connection-form').addEventListener('submit', async (event) => {
