@@ -1,0 +1,29 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+
+const source = await readFile(new URL("./mtproto-service.candidate.ts", import.meta.url), "utf8");
+
+test("candidate uses one shared process-local gate for all MTProto client lifecycles", () => {
+  assert.match(source, /import \{ createMtprotoOperationGate \} from "\.\/mtproto-operation-gate\.mjs"/);
+  assert.match(source, /const mtprotoOperationGate = createMtprotoOperationGate\(\)/);
+  assert.match(source, /mtprotoOperationGate\.run\(\(\) => searchTelegramQueries\(queries, limit\)\)/);
+  const guardedAuthRoutes = source.match(/return await mtprotoOperationGate\.run\(async \(\) => \{/g) ?? [];
+  assert.equal(guardedAuthRoutes.length, 2, "auth/start and auth/complete must both use the shared gate");
+});
+
+test("candidate creates and disconnects clients inside guarded authentication operations", () => {
+  const authStart = source.indexOf('url.pathname === "/auth/start"');
+  const authComplete = source.indexOf('url.pathname === "/auth/complete"');
+  const startGate = source.indexOf("return await mtprotoOperationGate.run(async () => {", authStart);
+  const completeGate = source.indexOf("return await mtprotoOperationGate.run(async () => {", authComplete);
+  assert.ok(startGate > authStart);
+  assert.ok(completeGate > authComplete);
+  assert.ok(source.indexOf("const client = await makeClient();", startGate) < source.indexOf("finally { await client.disconnect(); }", startGate));
+  assert.ok(source.indexOf("const client = await makeClient(row.session_string);", completeGate) < source.indexOf("finally { await client.disconnect(); }", completeGate));
+});
+
+test("read-only production snapshot remains separate from the candidate", () => {
+  assert.match(source, /READ-ONLY SNAPSHOT/);
+  assert.match(source, /not wired into build or deployment/);
+});
