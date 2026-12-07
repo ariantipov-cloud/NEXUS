@@ -61,16 +61,28 @@ function decodeText(value:string){
 function hostFor(raw:string){
  try{const u=new URL(raw);return u.hostname.toLowerCase().replace(/^www\./,"");}catch{return "unknown";}
 }
+function telegramSourceKey(row:any,url:string){
+ const username=String(row.channelUsername??row.username??"").replace(/^@/,"").trim().toLowerCase();
+ if(username&&/^[a-z0-9_]{3,64}$/.test(username))return "telegram:user:"+username;
+ const channelId=String(row.channelId??row.peerId??"").trim();
+ if(channelId&&/^-?\d+$/.test(channelId))return "telegram:id:"+channelId;
+ try{
+  const u=new URL(url),parts=u.pathname.split("/").filter(Boolean);
+  const channel=parts[0]==="c"&&parts[1]?"c/"+parts[1]:parts[0]&&parts[0]!=="s"?parts[0]:"";
+  if(channel)return "telegram:path:"+u.hostname.toLowerCase()+"/"+channel.toLowerCase();
+  return "telegram:url:"+u.hostname.toLowerCase()+u.pathname.toLowerCase();
+ }catch{return "telegram:url:unknown";}
+}
 function normalizeDoc(provider:string,row:any):Doc{
- const url=canonicalUrl(row.url??row.link??row.href??"");
+ const url=canonicalUrl(row.url??row.messageUrl??row.link??row.href??"");
  const title=decodeText(row.title??row.name??"").slice(0,500);
- const body=decodeText(row.body??row.content??row.description??row.snippet??row.text??"").slice(0,12000);
+ const body=decodeText(row.body??row.text??row.message??row.content??row.description??row.snippet??"").slice(0,12000);
  const host=hostFor(url);
- const sourceKey=provider==="telegram"?"telegram:"+String(row.channelUsername??row.channel??row.channelId??host).replace(/^@/,""):"web:"+host;
+ const sourceKey=provider==="telegram"?telegramSourceKey(row,url):"web:"+host;
  const imageRaw=row.imageUrl??row.image_url??row.socialimage??null;
  let imageUrl=null;
  try{const u=new URL(imageRaw);if(u.protocol==="https:")imageUrl=u.toString();}catch{}
- return {url,title,body,publishedAt:validDate(row.publishedAt??row.published_date??row.published_at??row.date??row.seendate),imageUrl,provider,sourceKey,score:Math.max(0,Math.min(1,Number(row.score??row.relevance??0.55)||0.55))};
+ return {url,title,body,publishedAt:validDate(row.publishedAt??row.date??row.published_date??row.published_at??row.seendate),imageUrl,provider,sourceKey,score:Math.max(0,Math.min(1,Number(row.score??row.relevance??0.55)||0.55))};
 }
 
 async function fetchJson(url:string,init:any={},timeoutMs=4500,parentSignal?:AbortSignal){
@@ -359,7 +371,14 @@ async function search(raw:string,options:any={}){
  const unique=new Map<string,Doc>();
  for(const d of all){const old=unique.get(d.url);if(!old||d.score>old.score)unique.set(d.url,d);}
  const now=Date.now();
-  const languageFiltered=[...unique.values()].map(d=>{const text=d.title+" "+d.body;const localDiscovery=i.category==="classifieds"||i.category==="local_events"||!!i.location;if(localDiscovery){const hasRu=/[\u0400-\u04FF]/i.test(text),hasEn=/[a-z]/i.test(text);const preferred=i.language==="ru"?hasRu:i.language==="en"?hasEn:false;return preferred?{...d,score:Math.min(1,d.score+0.08)}:d;}if(i.language==="ru")return /[\u0400-\u04FF]/i.test(text)?d:null;if(i.language==="en")return /[a-z]/i.test(text)&&!/[\u0400-\u04FF]/i.test(text)?d:null;return d;}).filter((d):d is Doc=>d!==null);
+  const localDiscovery=i.category==="classifieds"||i.category==="local_events"||!!i.location;
+  const languageFiltered=[...unique.values()].map(d=>{
+   const text=d.title+" "+d.body;
+   if(!localDiscovery){if(i.language==="ru")return /[\\u0400-\\u04FF]/i.test(text)?d:null;if(i.language==="en")return /[a-z]/i.test(text)&&!/[\\u0400-\\u04FF]/i.test(text)?d:null;return d;}
+   const cyrillic=(text.match(/[а-яё]/gi)??[]).length,latin=(text.match(/[a-z]/gi)??[]).length,total=cyrillic+latin;
+   const wrongLanguageRatio=total?(i.language==="ru"?latin/total:i.language==="en"?cyrillic/total:0):0;
+   return {...d,score:Math.max(0,d.score-(wrongLanguageRatio>0.78?0.12:0))};
+  }).filter((d):d is Doc=>d!==null);
  
  let candidates=languageFiltered.filter(d=>{
   const minScore=i.category==="general"?0.16:i.category==="local_events"?0.20:i.category==="classifieds"?0.18:0.24;
@@ -387,7 +406,17 @@ async function search(raw:string,options:any={}){
  }
  const ranked=eventClusters.map(cluster=>{const best=[...cluster].sort((x,y)=>(y.score+(y.imageUrl?0.08:0))-(x.score+(x.imageUrl?0.08:0)))[0];return {...best,eventSourceCount:cluster.length,eventSources:[...new Set(cluster.map(x=>new URL(x.url).hostname.replace(/^www\./,"")))].slice(0,6)};}).sort((x,y)=>{const recency=(d:Doc)=>Math.max(0,1-Math.max(0,now-Date.parse(d.publishedAt??"1970-01-01"))/(30*24*60*60*1000));return (y.score+Math.log2(y.eventSourceCount)*0.10+recency(y)*0.18+(y.imageUrl?0.08:0))-(x.score+Math.log2(x.eventSourceCount)*0.10+recency(x)*0.18+(x.imageUrl?0.08:0));}).slice(0,30);
  const sources=new Map<string,{platform:string;externalId:string;title:string;url:string}>();
- for(const d of ranked){const host=new URL(d.url).hostname.replace(/^www\./,"").toLowerCase();const telegram=d.sourceKey.startsWith("telegram:");const id=telegram?d.sourceKey.slice("telegram:".length):host;sources.set(d.sourceKey,{platform:telegram?"telegram":"web",externalId:id,title:telegram?"@"+id:host,url:telegram?"https://t.me/"+id:"https://"+host});}
+ for(const d of ranked){
+  const host=new URL(d.url).hostname.replace(/^www\\./,"").toLowerCase(),telegram=d.sourceKey.startsWith("telegram:");
+  let id=host,title=host,url="https://"+host;
+  if(telegram){
+   const key=d.sourceKey;
+   if(key.startsWith("telegram:user:")){id=key.slice(14);title="@"+id;url="https://t.me/"+id;}
+   else if(key.startsWith("telegram:id:")){id=key.slice(12);title="Telegram channel "+id;url="https://t.me/";}
+   else {id=key.slice(15);title="Telegram source "+id;url=d.url;}
+  }
+  sources.set(d.sourceKey,{platform:telegram?"telegram":"web",externalId:id,title,url});
+ }
  await Promise.all([...sources].map(([key,s])=>Bun.sql.unsafe("INSERT INTO nexus_sources(source_key,platform,external_id,title,url,last_seen_at) VALUES($1,$2,$3,$4,$5,NOW()) ON CONFLICT(source_key) DO UPDATE SET title=EXCLUDED.title,url=EXCLUDED.url,last_seen_at=NOW()",[key,s.platform,s.externalId,s.title,s.url])));
  await Promise.all(ranked.map(d=>Bun.sql.unsafe("INSERT INTO nexus_documents(canonical_url,source_key,title,body,published_at,image_url) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(canonical_url) DO UPDATE SET title=EXCLUDED.title,body=EXCLUDED.body,published_at=COALESCE(EXCLUDED.published_at,nexus_documents.published_at),image_url=COALESCE(EXCLUDED.image_url,nexus_documents.image_url),collected_at=NOW()",[d.url,d.sourceKey,d.title,(d.title+" "+d.body).slice(0,12000),d.publishedAt?validDate(d.publishedAt):null,d.imageUrl])));
  const run=await Bun.sql.unsafe("INSERT INTO nexus_search_runs(query,normalized_query,category,location,language,provider_count,result_count) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id",[raw,i.normalized,i.category,i.location,i.language,providerRuns.filter(x=>x.status==="success").length,ranked.length]);
@@ -400,10 +429,37 @@ async function search(raw:string,options:any={}){
  if(!options.lightweight)await Promise.all(enrichedMedia.filter(d=>d.imageUrl).map(d=>Bun.sql.unsafe("UPDATE nexus_documents SET image_url=$2 WHERE canonical_url=$1",[d.url,d.imageUrl])));
  return {query:raw,runId:Number(run[0].id),intent:{category:i.category,location:i.location,terms:i.terms},providerCount:providerRuns.filter(x=>x.status==="success").length,providerRuns:providerRuns.sort((a,b)=>activeProviders.findIndex(p=>p.id===a.provider)-activeProviders.findIndex(p=>p.id===b.provider)),resultCount:ranked.length,pageSize,offset:0,hasMore:ranked.length>pageSize,nextOffset:ranked.length>pageSize?pageSize:null,results:firstPage.map((d,n)=>({rank:n+1,title:d.title,snippet:d.body.slice(0,400),summary:d.summary,summaryBasis:d.summaryBasis,url:d.url,publishedAt:d.publishedAt,imageUrl:d.imageUrl,source:d.sourceKey,relevance:Number(d.score.toFixed(3)),provider:d.provider,eventSourceCount:d.eventSourceCount??1,eventSources:d.eventSources??[],views:null,reactions:null,forwards:null})) ,providerErrors:errors};
 }
+async function reconcileStalePaidAiReservations(){
+ const rows=await Bun.sql.unsafe(`
+  WITH stale AS (
+   SELECT id,user_id,estimated_units,day_start,month_start FROM nexus_provider_budget_reservations
+   WHERE state='reserved' AND created_at<now()-interval '15 minutes' FOR UPDATE SKIP LOCKED
+  ),
+  day_usage AS (
+   UPDATE nexus_provider_budget_usage u
+   SET reserved_units=GREATEST(0,u.reserved_units-s.estimated_units),spent_units=u.spent_units+s.estimated_units,updated_at=now()
+   FROM stale s WHERE u.user_id=s.user_id AND u.period_type='day' AND u.period_start=s.day_start RETURNING s.id
+  ),
+  month_usage AS (
+   UPDATE nexus_provider_budget_usage u
+   SET reserved_units=GREATEST(0,u.reserved_units-s.estimated_units),spent_units=u.spent_units+s.estimated_units,updated_at=now()
+   FROM stale s WHERE u.user_id=s.user_id AND u.period_type='month' AND u.period_start=s.month_start RETURNING s.id
+  )
+  UPDATE nexus_provider_budget_reservations r
+  SET state='settled',actual_units=r.estimated_units,over_budget=false,settled_at=now()
+  FROM stale s WHERE r.id=s.id
+   AND EXISTS(SELECT 1 FROM day_usage d WHERE d.id=s.id)
+   AND EXISTS(SELECT 1 FROM month_usage m WHERE m.id=s.id)
+  RETURNING r.id
+ `);
+ if(rows.length)console.log("NEXUS AI budget reconciled stale reservations="+rows.length+" using conservative estimated charges");
+ return rows.length;
+}
 async function schema(){
  await Bun.sql.unsafe("CREATE TABLE IF NOT EXISTS nexus_provider_budget_usage(user_id TEXT NOT NULL,period_type TEXT NOT NULL CHECK(period_type IN('day','month')),period_start DATE NOT NULL,reserved_units BIGINT NOT NULL DEFAULT 0 CHECK(reserved_units>=0),spent_units BIGINT NOT NULL DEFAULT 0 CHECK(spent_units>=0),updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),PRIMARY KEY(user_id,period_type,period_start))");
  await Bun.sql.unsafe("CREATE TABLE IF NOT EXISTS nexus_provider_budget_reservations(id UUID PRIMARY KEY,user_id TEXT NOT NULL,operation TEXT NOT NULL,estimated_units BIGINT NOT NULL CHECK(estimated_units>0),actual_units BIGINT CHECK(actual_units>=0),state TEXT NOT NULL CHECK(state IN('reserved','settled','released')),day_start DATE NOT NULL,month_start DATE NOT NULL,created_at TIMESTAMPTZ NOT NULL DEFAULT now(),settled_at TIMESTAMPTZ,over_budget BOOLEAN NOT NULL DEFAULT FALSE)");
  await Bun.sql.unsafe("ALTER TABLE nexus_provider_budget_reservations ADD COLUMN IF NOT EXISTS over_budget BOOLEAN NOT NULL DEFAULT FALSE");
+ await reconcileStalePaidAiReservations();
  const rows=await Bun.sql.unsafe("SELECT to_regclass('nexus_sources') AS sources,to_regclass('nexus_documents') AS documents,to_regclass('nexus_search_runs') AS runs,to_regclass('nexus_search_results') AS results");
  const missing=Object.entries({sources:rows[0]?.sources,documents:rows[0]?.documents,runs:rows[0]?.runs,results:rows[0]?.results}).filter(([,value])=>!value).map(([name])=>name);
  if(missing.length)throw new Error("NEXUS search schema missing: "+missing.join(", "));
