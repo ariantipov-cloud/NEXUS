@@ -21,8 +21,8 @@ test("candidate creates and disconnects clients inside guarded authentication op
   assert.ok(startGate > authStart);
   assert.ok(completeGate > authComplete);
   assert.ok(source.indexOf("const row = await getAuth();", completeGate) > completeGate, "auth state must be read after entering the shared gate");
-  assert.ok(source.indexOf("const client = await makeClient();", startGate) < source.indexOf("finally { await client.disconnect(); }", startGate));
-  assert.ok(source.indexOf("const client = await makeClient(row.session_string);", completeGate) < source.indexOf("finally { await client.disconnect(); }", completeGate));
+  assert.ok(source.indexOf("const client = await makeClient();", startGate) < source.indexOf("finally { await client.destroy(); }", startGate));
+  assert.ok(source.indexOf("const client = await makeClient(row.session_string);", completeGate) < source.indexOf("finally { await client.destroy(); }", completeGate));
 });
 
 test("read-only production snapshot remains separate from the candidate", () => {
