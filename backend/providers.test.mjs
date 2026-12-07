@@ -22,6 +22,21 @@ test('Brave adapter follows the query language supplied by retrieval orchestrati
  assert.deepEqual(languages,['ru','en','ru']);
 });
 
+test('Brave adapter propagates caller cancellation to the underlying HTTP request',async()=>{
+ const controller=new AbortController();
+ let requestSignal;
+ const provider=createBraveProvider({apiKey:'test-secret',fetchImpl:async(url,init)=>{
+  requestSignal=init.signal;
+  return new Promise((resolve,reject)=>init.signal.addEventListener('abort',()=>{
+   const error=new Error('aborted');error.name='AbortError';reject(error);
+  },{once:true}));
+ }});
+ const pending=provider.search('pottery class',{signal:controller.signal});
+ controller.abort();
+ await assert.rejects(pending,/request_timeout/);
+ assert.ok(requestSignal?.aborted);
+});
+
 test('Tavily adapter maps result date and content',async()=>{
  let seen; const p=createTavilyProvider({apiKey:'x',fetchImpl:async(url,init)=>{seen={url,init};return {ok:true,json:async()=>({results:[{title:'A',url:'https://a.test',content:'B',published_date:'2026-12-01'}]})};}});
  const rows=await p.search('q'); assert.equal(seen.init.headers.Authorization,'Bearer x'); assert.equal(JSON.parse(seen.init.body).api_key,undefined); assert.equal(rows[0].publishedAt,'2026-12-01');
