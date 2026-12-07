@@ -9,7 +9,8 @@ export async function connectMtprotoClient(createClient) {
     return client;
   } catch (connectError) {
     try {
-      await client.disconnect();
+      if (typeof client.destroy === "function") await client.destroy();
+      else await client.disconnect();
     } catch {
       // Preserve the original connection failure; cleanup failure is secondary.
     }
