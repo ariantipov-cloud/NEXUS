@@ -145,7 +145,7 @@ async function searchTelegramQueries(queries: string[], limit: number) {
     console.log("NEXUS MTProto queries=" + JSON.stringify(queries) + " extracted=" + items.length + " urls=" + items.filter((x: any) => !!x.url).length);
     return { ok: true, query: queries.join(" || "), variants: queries, count: items.length, items };
   } finally {
-    try { await client.disconnect(); }
+    try { await client.destroy(); }
     catch (err) { console.warn("NEXUS MTProto disconnect warning:", String(err).slice(0, 120)); }
   }
 }
@@ -182,7 +182,7 @@ async function fetchHandler(req: Request): Promise<Response> {
             ON CONFLICT (id) DO UPDATE SET phone=EXCLUDED.phone, phone_code_hash=EXCLUDED.phone_code_hash,
             session_string=EXCLUDED.session_string, is_authorized=FALSE, updated_at=NOW()`;
           return json({ ok: true, message: "Telegram login code requested. Submit it to /auth/complete." });
-        } finally { await client.disconnect(); }
+        } finally { await client.destroy(); }
       });
     }
     if (req.method === "POST" && url.pathname === "/auth/complete") {
@@ -209,7 +209,7 @@ async function fetchHandler(req: Request): Promise<Response> {
           const session = client.session.save();
           await sql!`UPDATE nexus_telegram_auth SET session_string=${session}, phone_code_hash=NULL, is_authorized=TRUE, updated_at=NOW() WHERE id=1`;
           return json({ ok: true, authorized: true, message: "MTProto session saved securely in PostgreSQL." });
-        } finally { await client.disconnect(); }
+        } finally { await client.destroy(); }
       });
     }
     return json({ error: "Not found" }, 404);
