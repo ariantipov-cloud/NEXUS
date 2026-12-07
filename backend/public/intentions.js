@@ -26,6 +26,7 @@
     const $ = selector => panel.querySelector(selector);
     const status = (message, error = false) => { $('#intentions-status').textContent = message; $('#intentions-status').classList.toggle('error', error); };
     const token = () => sessionStorage.getItem('nexus.accessToken') || '';
+    const refreshDiscovery = () => window.dispatchEvent(new CustomEvent('nexus:refresh'));
     const request = async (path, options = {}) => {
       const accessToken = token();
       if (!accessToken) throw new Error('Сначала войди в NEXUS через секрет владельца.');
@@ -76,7 +77,8 @@
         $('#intention-form').reset();
         $('#intention-priority').value = '3';
         await load();
-        status('Намерение сохранено. Оно будет учитываться в персональном обнаружении.');
+        refreshDiscovery();
+        status('Намерение сохранено. Обновляю персональную ленту.');
       } catch (error) { status(error.message, true); }
     });
     $('#intentions-list').addEventListener('click', async event => {
@@ -86,7 +88,8 @@
       try {
         await request('/api/v1/me/intentions/' + encodeURIComponent(button.dataset.pauseIntention), {method:'PATCH',body:JSON.stringify({status:'paused'})});
         await load();
-        status('Намерение приостановлено.');
+        refreshDiscovery();
+        status('Намерение приостановлено. Обновляю персональную ленту.');
       } catch (error) { button.disabled = false; status(error.message, true); }
     });
   };
