@@ -86,3 +86,34 @@ test('owner session endpoint fails closed when disabled, rate limited or given m
  assert.equal((await h(req('/api/v1/auth/session','POST',{secret:'short'}))).status,400);
  assert.equal((await h(req('/api/v1/auth/session','POST',{secret:'a-long-enough-owner-login-secret-value',userId:'spoof'}))).status,400);
 });
+
+
+test('intention creation is authenticated, tenant-scoped and rejects identity spoofing',async()=>{
+ const calls=[];
+ const discovery={
+  addIntention:async(userId,input)=>(calls.push(['add',userId,input]),{id:'intent-123',...input}),
+  getContext:async userId=>(calls.push(['context',userId]),{activeIntentions:[{id:'intent-123',title:'Find local customers'}]})
+ };
+ const h=createApiV1Handler({authenticate:async()=>({id:'tenant-owner'}),discovery,sources:{listPublicStatus:async()=>[]}});
+ const created=await h(req('/api/v1/me/intentions','POST',{title:'Find local customers',keywords:['Nha Trang','excursions'],priority:5}));
+ assert.equal(created.status,201);
+ assert.equal(calls[0][1],'tenant-owner');
+ assert.equal(calls[0][2].title,'Find local customers');
+ const context=await h(req('/api/v1/me/context'));
+ assert.equal(context.status,200);
+ assert.equal((await context.json()).activeIntentions[0].id,'intent-123');
+ assert.equal(calls[1][1],'tenant-owner');
+ const spoofed=await h(req('/api/v1/me/intentions','POST',{title:'Spoof',userId:'another-tenant'}));
+ assert.equal(spoofed.status,400);
+});
+
+test('intention status updates are tenant-scoped and validate IDs and status',async()=>{
+ let call=null;
+ const discovery={updateIntentionStatus:async(userId,id,status)=>(call={userId,id,status},{id,status})};
+ const h=createApiV1Handler({authenticate:async()=>({id:'tenant-owner'}),discovery,sources:{listPublicStatus:async()=>[]}});
+ const updated=await h(req('/api/v1/me/intentions/intent-123','PATCH',{status:'paused'}));
+ assert.equal(updated.status,200);
+ assert.deepEqual(call,{userId:'tenant-owner',id:'intent-123',status:'paused'});
+ assert.equal((await h(req('/api/v1/me/intentions/invalid%21id','PATCH',{status:'paused'}))).status,400);
+ assert.equal((await h(req('/api/v1/me/intentions/intent-123','PATCH',{status:'deleted'}))).status,400);
+});
