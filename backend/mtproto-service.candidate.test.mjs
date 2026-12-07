@@ -6,7 +6,8 @@ const source = await readFile(new URL("./mtproto-service.candidate.ts", import.m
 
 test("candidate uses one shared process-local gate for all MTProto client lifecycles", () => {
   assert.match(source, /import \{ createMtprotoOperationGate \} from "\.\/mtproto-operation-gate\.mjs"/);
-  assert.match(source, /const mtprotoOperationGate = createMtprotoOperationGate\(\)/);\n  assert.match(source, /return connectMtprotoClient\(\(\) =>/);
+  assert.match(source, /const mtprotoOperationGate = createMtprotoOperationGate\(\)/ );
+  assert.match(source, /return connectMtprotoClient\(\(\) =>/);
   assert.match(source, /mtprotoOperationGate\.run\(\(\) => searchTelegramQueries\(queries, limit\)\)/);
   const guardedAuthRoutes = source.match(/return await mtprotoOperationGate\.run\(async \(\) => \{/g) ?? [];
   assert.equal(guardedAuthRoutes.length, 2, "auth/start and auth/complete must both use the shared gate");
