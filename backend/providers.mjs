@@ -19,10 +19,11 @@ export function normalizeCandidate(provider,row={}){
  const body=clean(row.description??row.snippet??row.content??row.text??'');
  return {provider,source:provider,title,body,url,canonicalUrl:canonicalize(url),publishedAt:row.publishedAt??row.published_at??row.age??row.date??null,category:row.category??null,location:row.location??row.city??null,raw:row};
 }
-async function requestJson(fetchImpl,url,init,provider,timeoutMs){
+async function requestJson(fetchImpl,url,init,provider,timeoutMs,externalSignal=null){
  const controller=new AbortController(); const timer=setTimeout(()=>controller.abort(),timeoutMs);
+ const signal=externalSignal?AbortSignal.any([controller.signal,externalSignal]):controller.signal;
  try{
-  const res=await fetchImpl(url,{...init,signal:controller.signal});
+  const res=await fetchImpl(url,{...init,signal});
   if(!res.ok)throw new ProviderError(provider,`HTTP ${res.status}`,res.status);
   return await res.json();
  }catch(e){
@@ -32,42 +33,42 @@ async function requestJson(fetchImpl,url,init,provider,timeoutMs){
 }
 export function createBraveProvider({apiKey,fetchImpl=fetch,timeoutMs=9000,country='ALL',searchLang='ru'}={}){
  if(!apiKey)throw new Error('Brave API key is required');
- return {name:'brave',async search(query,{limit=10,freshness=null,language=null}={}){
+ return {name:'brave',async search(query,{limit=10,freshness=null,language=null,signal=null}={}){
   const url='https://api.search.brave.com/res/v1/web/search';
   const requestedLanguage=typeof language==='string'&&/^[a-z]{2}$/i.test(language)?language.toLowerCase():searchLang;
   const body={q:query,count:Math.min(20,Math.max(1,limit)),country,search_lang:requestedLanguage,extra_snippets:true,text_decorations:false};
   if(freshness)body.freshness=freshness;
-  const data=await requestJson(fetchImpl,url,{method:'POST',headers:{'Content-Type':'application/json','X-Subscription-Token':apiKey},body:JSON.stringify(body)},'brave',timeoutMs);
+  const data=await requestJson(fetchImpl,url,{method:'POST',headers:{'Content-Type':'application/json','X-Subscription-Token':apiKey},body:JSON.stringify(body)},'brave',timeoutMs,signal);
   return (data.web?.results??[]).map(r=>normalizeCandidate('brave',{title:r.title,url:r.url,description:[r.description,...(r.extra_snippets??[])].filter(Boolean).join(' '),publishedAt:r.page_age??r.age??null}));
  }};
 }
 export function createTavilyProvider({apiKey,fetchImpl=fetch,timeoutMs=9000,searchDepth='basic'}={}){
  if(!apiKey)throw new Error('Tavily API key is required');
- return {name:'tavily',maxQueriesPerRun:1,async search(query,{limit=10,topic='general',days=null}={}){
-  const data=await requestJson(fetchImpl,'https://api.tavily.com/search',{method:'POST',headers:{'Content-Type':'application/json','Authorization':`Bearer ${apiKey}`},body:JSON.stringify({query,max_results:Math.min(20,Math.max(1,limit)),search_depth:searchDepth,topic,...(days?{days}:{}),include_answer:false,include_raw_content:false})},'tavily',timeoutMs);
+ return {name:'tavily',maxQueriesPerRun:1,async search(query,{limit=10,topic='general',days=null,signal=null}={}){
+  const data=await requestJson(fetchImpl,'https://api.tavily.com/search',{method:'POST',headers:{'Content-Type':'application/json','Authorization':`Bearer ${apiKey}`},body:JSON.stringify({query,max_results:Math.min(20,Math.max(1,limit)),search_depth:searchDepth,topic,...(days?{days}:{}),include_answer:false,include_raw_content:false})},'tavily',timeoutMs,signal);
   return (data.results??[]).map(r=>normalizeCandidate('tavily',{title:r.title,url:r.url,description:r.content,publishedAt:r.published_date??null}));
  }};
 }
 
 /** Public GitHub issues and repository discovery. Unauthenticated public API; cache and throttle in production. */
 export function createGitHubProvider({fetchImpl=fetch,timeoutMs=9000}={}){
- return {name:'github',maxQueriesPerRun:1,async search(query,{limit=8}={}){
+ return {name:'github',maxQueriesPerRun:1,async search(query,{limit=8,signal=null}={}){
   const url=new URL('https://api.github.com/search/issues');
   url.searchParams.set('q',String(query).slice(0,180)+' is:public');
   url.searchParams.set('per_page',String(Math.min(10,Math.max(1,limit))));
-  const data=await requestJson(fetchImpl,url.toString(),{headers:{Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'}},'github',timeoutMs);
+  const data=await requestJson(fetchImpl,url.toString(),{headers:{Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'}},'github',timeoutMs,signal);
   return (data.items??[]).map(r=>normalizeCandidate('github',{title:r.title,url:r.html_url,description:r.body??'',publishedAt:r.created_at}));
  }};
 }
 /** Hacker News public Algolia search, useful for projects, launches and help requests. */
 export function createHackerNewsProvider({fetchImpl=fetch,timeoutMs=9000}={}){
- return {name:'hackernews',maxQueriesPerRun:1,async search(query,{limit=8,days=null}={}){
+ return {name:'hackernews',maxQueriesPerRun:1,async search(query,{limit=8,days=null,signal=null}={}){
   const url=new URL('https://hn.algolia.com/api/v1/search_by_date');
   url.searchParams.set('query',String(query).slice(0,180));
   url.searchParams.set('tags','story');
   url.searchParams.set('hitsPerPage',String(Math.min(10,Math.max(1,limit))));
   if(days)url.searchParams.set('numericFilters',`created_at_i>${Math.floor(Date.now()/1000)-days*86400}`);
-  const data=await requestJson(fetchImpl,url.toString(),{headers:{Accept:'application/json'}},'hackernews',timeoutMs);
+  const data=await requestJson(fetchImpl,url.toString(),{headers:{Accept:'application/json'}},'hackernews',timeoutMs,signal);
   return (data.hits??[]).map(r=>normalizeCandidate('hackernews',{title:r.title??r.story_title,url:r.url??(r.objectID?`https://news.ycombinator.com/item?id=${r.objectID}`:''),description:r.story_text??r.comment_text??'',publishedAt:r.created_at})).filter(r=>r.url);
  }};
 }
@@ -81,27 +82,27 @@ export function createHackerNewsProvider({fetchImpl=fetch,timeoutMs=9000}={}){
 export function createOsmProvider({fetchImpl=fetch,timeoutMs=15000,radiusMeters=5000,maxElements=60,cacheTtlMs=15*60*1000,minIntervalMs=1000,nominatimUrl='https://nominatim.openstreetmap.org/search',overpassUrl='https://overpass-api.de/api/interpreter',userAgent='NEXUS/0.1'}={}){
  const cache=new Map(); let lastRequestAt=0;
  const pause=async()=>{const wait=Math.max(0,minIntervalMs-(Date.now()-lastRequestAt));if(wait)await new Promise(r=>setTimeout(r,wait));lastRequestAt=Date.now();};
- const getJson=async(url,init={})=>requestJson(fetchImpl,url,{...init,headers:{'User-Agent':userAgent,Accept:'application/json',...(init.headers??{})}},'osm',timeoutMs);
- const geocode=async location=>{
+ const getJson=async(url,init={},signal=null)=>requestJson(fetchImpl,url,{...init,headers:{'User-Agent':userAgent,Accept:'application/json',...(init.headers??{})}},'osm',timeoutMs,signal);
+ const geocode=async (location,signal)=>{
   const key='geo:'+location.toLowerCase();
   const cached=cache.get(key);if(cached&&cached.expires>Date.now())return cached.value;
   await pause();const url=new URL(nominatimUrl);url.searchParams.set('q',location);url.searchParams.set('format','jsonv2');url.searchParams.set('limit','1');
-  const rows=await getJson(url.toString());const row=rows?.[0];
+  const rows=await getJson(url.toString(),{},signal);const row=rows?.[0];
   if(!row||!Number.isFinite(Number(row.lat))||!Number.isFinite(Number(row.lon)))return null;
   const value={lat:Number(row.lat),lon:Number(row.lon),label:clean(row.display_name??location).split(',').slice(0,3).join(', ')};
   cache.set(key,{value,expires:Date.now()+cacheTtlMs});return value;
  };
- return {name:'osm',maxQueriesPerRun:1,async search(query,{locations=[],limit=8}={}){
+ return {name:'osm',maxQueriesPerRun:1,async search(query,{locations=[],limit=8,signal=null}={}){
   const location=Array.isArray(locations)?locations.find(x=>typeof x==='string'&&x.trim()):null;
   if(!location)return [];
   const place=String(location).replace(/[_-]+/g,' ').trim();if(!place)return [];
-  const center=await geocode(place);if(!center)return [];
+  const center=await geocode(place,signal);if(!center)return [];
   const radius=Math.min(10000,Math.max(500,Number(radiusMeters)||5000));
   const count=Math.min(100,Math.max(1,Number(maxElements)||60));
   const q=`[out:json][timeout:15];(nwr(around:${radius},${center.lat},${center.lon})[tourism];nwr(around:${radius},${center.lat},${center.lon})[leisure];nwr(around:${radius},${center.lat},${center.lon})[amenity];nwr(around:${radius},${center.lat},${center.lon})[natural];nwr(around:${radius},${center.lat},${center.lon})[route]; );out center ${count};`;
   const key='pois:'+place.toLowerCase()+':'+radius;let rows=cache.get(key);
   if(rows&&rows.expires>Date.now())return rows.value.slice(0,limit);
-  await pause();const data=await getJson(overpassUrl,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({data:q}).toString()});
+  await pause();const data=await getJson(overpassUrl,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({data:q}).toString()},signal);
   const results=(data.elements??[]).map(el=>{
    const tags=el.tags??{},name=clean(tags.name??tags.brand??tags.operator??'');
    if(!name)return null;
@@ -134,13 +135,14 @@ export async function searchProviders({plan,providers,limitPerVariant=8,timeoutM
   for(const provider of eligible){providerCalls.set(provider.name,(providerCalls.get(provider.name)??0)+1);tasks.push((async()=>{
    let timer;
    const startedAt=Date.now();
+   const controller=new AbortController();
    try{
     const dateFilter=plan.intent?.dateFilter??'none';
     const days=dateFilter==='48h'?2:dateFilter==='7d'?7:dateFilter==='30d'?30:null;
     const freshness=dateFilter==='48h'?'pd':dateFilter==='7d'?'pw':dateFilter==='30d'?'pm':null;
-    const providerOptions={limit:limitPerVariant,topic:plan.intent?.category==='news'?'news':'general',days,freshness,category:plan.intent?.category??'general',locations:plan.intent?.locations??[],language:plan.language??'und',sourceScope:plan.intent?.sourceScope??'all'};
+    const providerOptions={limit:limitPerVariant,topic:plan.intent?.category==='news'?'news':'general',days,freshness,category:plan.intent?.category??'general',locations:plan.intent?.locations??[],language:plan.language??'und',sourceScope:plan.intent?.sourceScope??'all',signal:controller.signal};
     const budget=Number.isFinite(provider.orchestrationTimeoutMs)?Math.max(250,provider.orchestrationTimeoutMs):timeoutMs;
-    const timeout=new Promise((_,rej)=>{timer=setTimeout(()=>rej(new ProviderError(provider.name,'orchestrator_timeout')),budget);});
+    const timeout=new Promise((_,rej)=>{timer=setTimeout(()=>{controller.abort();rej(new ProviderError(provider.name,'orchestrator_timeout'));},budget);});
     const results=await Promise.race([provider.search(variant.query,providerOptions),timeout]);
     return {provider:provider.name,query:variant.query,results,durationMs:Math.max(0,Date.now()-startedAt)};
    }catch(error){return {provider:provider.name,query:variant.query,results:[],durationMs:Math.max(0,Date.now()-startedAt),error:{name:error.name,message:error.message,status:error.status??null}};}
