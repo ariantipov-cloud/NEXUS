@@ -107,6 +107,8 @@
       state.apiBase = location.origin;
       const loginSecret = $('#api-token').value;
       if (loginSecret) {
+        state.token = '';
+        sessionStorage.removeItem('nexus.accessToken');
         const response = await fetch(state.apiBase + '/api/v1/auth/session', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
