@@ -7,6 +7,10 @@ test('profile normalization accepts structured interest labels without leaking o
  const profile=createProfile({interests:[{name:'boxing'},{title:'music'},'boxing']});
  assert.deepEqual(profile.interests,['boxing','music']);
 });
+test('free understanding accepts topic-shaped profile interests',()=>{
+ const understood=understandQueryFree('find boxing events',{interests:[{topic:'boxing'}]});
+ assert.ok(understood.profileOverlap>=1);
+});
 test('free understanding consumes canonical activeIntentions and their keywords',()=>{
  const context=profileContext({interests:['boxing'],privacy:{useLocation:true},location:{city:'Nha Trang'}},[
   {title:'Find a swimming club',keywords:['swimming','pool'],status:'active'},
