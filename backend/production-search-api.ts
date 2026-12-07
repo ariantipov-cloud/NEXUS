@@ -14,6 +14,20 @@ type Doc={url:string;title:string;body:string;publishedAt:string|null;imageUrl:s
 const STOP=new Set(["the","and","for","with","from","latest","recent","news","listings","telegram","channel","channels","about","find","search","open","public","publication","publications","posts","post","в","во","на","и","или","что","как","где","когда","новости","последние","найди","поиск","телеграм","канал","каналы","публикации","посты","купить","продать","аренда","снять","по","с","ли","из","для","от","к","у","рядом","около","near","in","at","by","from","of","to","with"]);
 const LOCATION_STOP=new Set(["в","во","на","по","с","из","для","от","к","у","около","рядом","near","in","at","by","from","to","of","with","сравнению","отношению","отличие","отличия","результате","зависимости","связи","мере"]);
 function norm(s:string){return String(s??"").toLocaleLowerCase().normalize("NFKC").replace(/\s+/g," ").trim();}
+function canonicalUrl(raw:any){
+ try{
+  const url=new URL(String(raw??"").trim());
+  if(url.protocol!=="http:"&&url.protocol!=="https:")return "";
+  url.hash="";
+  url.hostname=url.hostname.toLowerCase().replace(/^www\./,"");
+  for(const key of [...url.searchParams.keys()]){
+   if(/^(utm_[a-z0-9_]+|fbclid|gclid|dclid|mc_cid|mc_eid)$/i.test(key))url.searchParams.delete(key);
+  }
+  url.searchParams.sort();
+  if(url.pathname.length>1)url.pathname=url.pathname.replace(/\/$/,"");
+  return url.toString();
+ }catch{return "";}
+}
 function intentOf(raw:string):Intent{
  const n=norm(raw),terms=[...new Set(n.match(/[\p{L}\p{N}]{2,}/gu)??[])].filter(t=>!STOP.has(t));
  const transaction=/(купить|покупка|продать|продаю|продажа|аренда|снять|сдаю|buy|buying|for sale|sell|selling|rent|for rent|велосипед|скутер|мотоцикл|квартира|недвижимость|автомобиль|машина|работа|вакансия|ноутбук|телефон|bike|scooter|motorcycle|apartment|real estate|car|job|laptop|phone)/i.test(n);
@@ -48,7 +62,7 @@ function hostFor(raw:string){
  try{const u=new URL(raw);return u.hostname.toLowerCase().replace(/^www\./,"");}catch{return "unknown";}
 }
 function normalizeDoc(provider:string,row:any):Doc{
- const url=String(row.url??row.link??row.href??"").trim();
+ const url=canonicalUrl(row.url??row.link??row.href??"");
  const title=decodeText(row.title??row.name??"").slice(0,500);
  const body=decodeText(row.body??row.content??row.description??row.snippet??row.text??"").slice(0,12000);
  const host=hostFor(url);
