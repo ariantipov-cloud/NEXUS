@@ -75,3 +75,14 @@ test('saved active intentions from authenticated profile context participate in 
  assert.equal(out.results[0].personalMatch.matchedIntentions.length,1);
  assert.match(out.results[0].personalMatch.explanations.join(' '),/Find a bicycle repair course/);
 });
+
+test('partial AI reranking cannot silently discard deterministic candidates',async()=>{
+ const intelligence={model:'partial-judge',understandQuery:async()=>({data:{category:'general',sourceScope:'all',dateFilter:'none',location:null,discoveryAngles:[]}}),rerankCandidates:async({candidates})=>({ranked:[{id:candidates[0].id,relevance:.9,reason:'top match'}]})};
+ const providers=[{name:'web',search:async()=>[
+  {title:'Cycling club weekly rides',body:'Community cycling meetup',url:'https://x.test/one'},
+  {title:'Cycling club beginner course',body:'Learn group riding',url:'https://x.test/two'}
+ ]}];
+ const out=await runNexusSearch({query:'cycling club',intelligence,providers,limit:5});
+ assert.deepEqual(out.results.map(x=>x.url),['https://x.test/one','https://x.test/two']);
+ assert.equal(out.results[1].rankingFallback,'deterministic_unranked');
+});
