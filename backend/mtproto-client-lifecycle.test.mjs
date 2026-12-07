@@ -12,7 +12,7 @@ test("returns a connected client", async () => {
   assert.deepEqual(events, ["connect"]);
 });
 
-test("disconnects a client when connect fails and preserves the connect error", async () => {
+test("destroys a client when connect fails and preserves the connect error", async () => {
   const events = [];
   const connectError = new Error("simulated connect failure");
   await assert.rejects(
@@ -38,4 +38,16 @@ test("preserves the connect error even if cleanup also fails", async () => {
 
 test("rejects an invalid client factory", async () => {
   await assert.rejects(connectMtprotoClient(null), /factory must be a function/);
+});
+
+test("falls back to disconnect for a client version without destroy()", async () => {
+  const events = [];
+  await assert.rejects(
+    connectMtprotoClient(() => ({
+      async connect() { throw new Error("connect failed"); },
+      async disconnect() { events.push("disconnect"); }
+    })),
+    /connect failed/
+  );
+  assert.deepEqual(events, ["disconnect"]);
 });
