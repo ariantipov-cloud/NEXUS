@@ -38,3 +38,28 @@ test("deadline still rejects when a provider ignores its abort signal", async ()
     error => error.code === "provider_timeout"
   );
 });
+
+test("native fetch timeout errors become provider timeout diagnostics", async () => {
+  const { normalizeProviderFetchError } = await import("./search-api-runtime.mjs");
+  const normalized = normalizeProviderFetchError(
+    Object.assign(new Error("deadline"), { name: "TimeoutError" }),
+    undefined,
+    "google_news",
+    4500
+  );
+  assert.equal(normalized.code, "provider_timeout");
+  assert.equal(normalized.timeoutMs, 4500);
+});
+
+test("caller abort is not misreported as a provider timeout", async () => {
+  const { normalizeProviderFetchError } = await import("./search-api-runtime.mjs");
+  const controller = new AbortController();
+  const reason = new Error("request cancelled");
+  controller.abort(reason);
+  assert.equal(normalizeProviderFetchError(
+    Object.assign(new Error("aborted"), { name: "AbortError" }),
+    controller.signal,
+    "telegram",
+    4500
+  ), reason);
+});
