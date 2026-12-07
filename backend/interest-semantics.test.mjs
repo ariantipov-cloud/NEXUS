@@ -17,6 +17,10 @@ test('location overlap cannot satisfy a missing subject term',()=>{
 test('short technical interests remain matchable',()=>{
  assert.equal(interestCoverage('AI','AI research tools').coverage,1);
 });
+test('semantic coverage accepts name- and topic-shaped interests',()=>{
+ assert.equal(interestCoverage({name:'велосипеды'},'велосипедный маршрут').coverage,1);
+ assert.equal(interestCoverage({topic:'горы Нячанг'},'горы Нячанга').coverage,1);
+});
 
 test('interest bridge evidence requires both interests in one statement',()=>{
  assert.equal(interestBridgeEvidence('photography','cycling','Photography exhibition. Cycling event schedule.').matched,false);
