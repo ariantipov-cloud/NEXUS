@@ -14,7 +14,7 @@ function scoreGroup(text,interest){
 export function matchCandidate(candidate,profile={},intentions=[]){
  const text=candidateText(candidate),blocked=(profile.exclusions??[]).filter(x=>hasAny(text,[x]));
  if(blocked.length)return {accepted:false,score:0,reason:'excluded_by_user',explanations:blocked.map(x=>`Исключено настройкой пользователя: ${x}`),matchedInterests:[],matchedIntentions:[],synergy:null};
- const normalizedInterests=uniq((Array.isArray(profile.interests)?profile.interests:[]).map(normalizeInterest).filter(Boolean));
+ const normalizedInterests=uniq((Array.isArray(profile.interests)?profile.interests:[]).map(value=>normalizeInterest(value)).filter(Boolean));
  const interestGroups=normalizedInterests.map(interest=>scoreGroup(text,interest)),matchedGroups=interestGroups.filter(x=>x.matched),fullyMatchedGroups=matchedGroups.filter(x=>x.fullyMatched);
  const matchedInterests=uniq(matchedGroups.flatMap(x=>x.matchedTerms)),active=(intentions??[]).filter(i=>(i.status??'active')==='active'),matchedIntentions=[];
  let intentionScore=0;
