@@ -133,15 +133,17 @@ export async function searchProviders({plan,providers,limitPerVariant=8,timeoutM
   const eligible=providers.filter(p=>(plan.intent?.sourceScope!=='telegram'||p.name==='telegram')&&(!Number.isSafeInteger(p.maxQueriesPerRun)||(providerCalls.get(p.name)??0)<p.maxQueriesPerRun));
   for(const provider of eligible){providerCalls.set(provider.name,(providerCalls.get(provider.name)??0)+1);tasks.push((async()=>{
    let timer;
+   const startedAt=Date.now();
    try{
     const dateFilter=plan.intent?.dateFilter??'none';
     const days=dateFilter==='48h'?2:dateFilter==='7d'?7:dateFilter==='30d'?30:null;
     const freshness=dateFilter==='48h'?'pd':dateFilter==='7d'?'pw':dateFilter==='30d'?'pm':null;
     const providerOptions={limit:limitPerVariant,topic:plan.intent?.category==='news'?'news':'general',days,freshness,category:plan.intent?.category??'general',locations:plan.intent?.locations??[],language:plan.language??'und',sourceScope:plan.intent?.sourceScope??'all'};
-    const timeout=new Promise((_,rej)=>{timer=setTimeout(()=>rej(new ProviderError(provider.name,'orchestrator_timeout')),timeoutMs);});
+    const budget=Number.isFinite(provider.orchestrationTimeoutMs)?Math.max(250,provider.orchestrationTimeoutMs):timeoutMs;
+    const timeout=new Promise((_,rej)=>{timer=setTimeout(()=>rej(new ProviderError(provider.name,'orchestrator_timeout')),budget);});
     const results=await Promise.race([provider.search(variant.query,providerOptions),timeout]);
-    return {provider:provider.name,query:variant.query,results};
-   }catch(error){return {provider:provider.name,query:variant.query,results:[],error:{name:error.name,message:error.message,status:error.status??null}};}
+    return {provider:provider.name,query:variant.query,results,durationMs:Math.max(0,Date.now()-startedAt)};
+   }catch(error){return {provider:provider.name,query:variant.query,results:[],durationMs:Math.max(0,Date.now()-startedAt),error:{name:error.name,message:error.message,status:error.status??null}};}
    finally{if(timer)clearTimeout(timer);}
   })());}
  }
