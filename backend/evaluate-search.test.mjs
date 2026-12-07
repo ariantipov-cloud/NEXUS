@@ -38,3 +38,26 @@ test('valid URLs without a named provider do not count as source-attributed evid
  assert.equal(report.metrics.sourceAttributionCoverage,1/3);
  assert.deepEqual(report.providerUniqueRelevant,{});
 });
+
+test('provider diagnostics report independent success, timeout, relevance and latency metrics',()=>{
+ const report=evaluateSearchRun({queries:[{
+  id:'provider-q',relevantUrls:['https://a.test/relevant','https://b.test/relevant'],
+  providerRuns:[
+   {provider:'brave',count:2,durationMs:100},
+   {provider:'brave',count:1,durationMs:300,error:{code:'request_timeout'}},
+   {provider:'telegram',count:1,durationMs:200}
+  ],
+  results:[
+   {url:'https://a.test/relevant',provider:'brave',rank:1},
+   {url:'https://a.test/relevant?utm_source=copy',provider:'brave',rank:2},
+   {url:'https://c.test/unrelated',provider:'brave',rank:3},
+   {url:'https://b.test/relevant',provider:'telegram',rank:4}
+  ]
+ }]});
+ assert.deepEqual(report.providerMetrics.brave,{
+  runs:2,successRate:.5,errorRate:.5,timeoutCount:1,resultCount:3,uniqueResults:2,duplicateRate:1/3,relevantResults:1,relevancePrecision:.5,p50LatencyMs:100,p95LatencyMs:300
+ });
+ assert.equal(report.providerMetrics.telegram.successRate,1);
+ assert.equal(report.providerMetrics.telegram.relevancePrecision,1);
+ assert.equal(report.providerMetrics.telegram.p95LatencyMs,200);
+});
