@@ -25,9 +25,11 @@ test("intent AI request receives the deadline signal and provider failures remai
   assert.match(source, /status:timedOut\?"timeout":"error"/);
 });
 
-test("article summaries remain bounded to batches of three", () => {
-  assert.match(source, /offset\+=3/);
-  assert.match(source, /items\.slice\(offset,offset\+3\)/);
+test("article summary enrichment is capped to one batch and never delays remaining discoveries", () => {
+  assert.match(source, /const summaryLimit=3/);
+  assert.match(source, /items\.slice\(0,summaryLimit\)/);
+  assert.match(source, /summaryBasis:"not_requested"/);
+  assert.doesNotMatch(source, /for\(let offset=0;offset<items\.length;offset\+=3\)/);
 });
 
 
