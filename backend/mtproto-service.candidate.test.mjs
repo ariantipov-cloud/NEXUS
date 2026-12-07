@@ -15,7 +15,7 @@ test("candidate uses one shared process-local gate for all MTProto client lifecy
   assert.equal(guardedAuthRoutes.length, 2, "auth/start and auth/complete must both use the shared gate");
 });
 
-test("candidate creates and disconnects clients inside guarded authentication operations", () => {
+test("candidate creates and destroys clients inside guarded authentication operations", () => {
   const authStart = source.indexOf('url.pathname === "/auth/start"');
   const authComplete = source.indexOf('url.pathname === "/auth/complete"');
   const startGate = source.indexOf("return await mtprotoOperationGate.run(async () => {", authStart);
