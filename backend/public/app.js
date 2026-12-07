@@ -171,7 +171,7 @@
     try {
       const isOpportunity = Boolean(button.dataset.feedback);
       await api(isOpportunity ? '/api/v1/opportunities/' + encodeURIComponent(id) + '/feedback' : '/api/v1/discover/' + encodeURIComponent(id) + '/feedback', {method:'POST',body:JSON.stringify({type})});
-      button.disabled = true; button.textContent = 'Учтено ✓'; setMessage('Оценка сохранена и будет учтена в персонализации.');
+      button.disabled = true; button.textContent = 'Учтено ✓'; setMessage('Оценка сохранена. Использование её для обучения зависит от настроек приватности.');
     } catch (error) { setMessage(error.message, true); }
   });
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('/sw.js').catch(() => {});
