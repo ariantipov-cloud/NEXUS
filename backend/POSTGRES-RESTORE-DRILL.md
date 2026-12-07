@@ -10,7 +10,7 @@ Set these only on an isolated one-off runner, never on the production Worker:
 - `NEXUS_RESTORE_TEST_DATABASE_URL`: URL of a separate disposable test database. Its database name must contain a delimited `test`, `restore`, `drill`, or `disposable` token.
 - The five R2 variables already used by the backup worker: `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`, `R2_ENDPOINT`.
 
-The source and target URLs must be supplied explicitly. The target must be a different host/port/database identity from the source. Credentials are never printed.
+The source and target URLs must be supplied explicitly. The target database name must differ from the source database name, even if the URLs use different hosts. Credentials are never printed.
 
 ## Run
 
@@ -20,7 +20,7 @@ From `backend/`, run:
 npm run backup:restore-drill
 ```
 
-The drill selects the daily archive for the current UTC date. It downloads the object from R2, checks the content length and SHA-256 against the object's `sha256` metadata, and writes the archive to a temporary local directory. New backups now persist this SHA-256 metadata when uploaded.
+The drill selects the daily archive for the current UTC date. It downloads the object from R2, checks the content length and SHA-256 against the object's `sha256` metadata, and writes the archive to a temporary local directory. New backups persist this SHA-256 metadata when uploaded.
 
 Before invoking `pg_restore`, the drill connects to the target and verifies its database identity and that it contains no user relations or extra schemas. It then runs:
 
@@ -28,7 +28,13 @@ Before invoking `pg_restore`, the drill connects to the target and verifies its 
 pg_restore --exit-on-error --no-owner --no-privileges --dbname "$NEXUS_RESTORE_TEST_DATABASE_URL" <archive>
 ```
 
-After restoration it verifies that the target contains public base tables and PostgreSQL constraints, and reports the restored database name, table count, constraint count, and extension count. The temporary archive is deleted on exit.
+After restoration it verifies:
+- public base tables exist;
+- PostgreSQL constraints exist;
+- the core control table `public.nexus_observations` exists and contains at least one row;
+- the restored database name and extension count.
+
+The verification report includes table count, constraint count, and the control-data check. The temporary archive is deleted on exit.
 
 ## Safety boundaries
 
