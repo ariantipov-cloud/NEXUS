@@ -330,6 +330,7 @@ async function search(raw:string,options:any={}){
  }):Promise.resolve(fallback);
  const i=await withAbortableDeadline(signal=>intentTask(signal),{timeoutMs:6000,label:"intent"}).catch(error=>{console.log("NEXUS intent fallback reason="+String(error).slice(0,160));return fallback;});
  const activeProviders=providersFor(i);
+ if(!activeProviders.length)throw new Error("No search providers are configured for this request");
  console.log("NEXUS search start language="+i.language+" scope="+i.sourceScope+" category="+i.category+" location="+String(i.location)+" terms="+JSON.stringify(i.terms)+" providers="+activeProviders.map(p=>p.id).join(","));
  const providerRuns:any[]=[];
  const settled=await Promise.allSettled(activeProviders.map(async p=>{
