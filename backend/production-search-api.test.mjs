@@ -93,9 +93,28 @@ test("arbitrary provider-page scraping stays disabled until SSRF-safe fetching e
   assert.doesNotMatch(source, /fetch\(u\.toString\(\),\{headers:\{accept:"text\/html"\}/);
 });
 
-test("local discovery preserves cross-language listings but boosts the requested language", () => {
-  assert.match(source, /if\(localDiscovery\)\{const hasRu=/);
-  assert.match(source, /const preferred=i\.language==="ru"\?hasRu:i\.language==="en"\?hasEn:false/);
-  assert.match(source, /score:Math\.min\(1,d\.score\+0\.08\)/);
+test("local discovery preserves useful cross-language results with a bounded language penalty", () => {
+  assert.match(source, /const localDiscovery=i\.category==="classifieds"\|\|i\.category==="local_events"\|\|!!i\.location/);
+  assert.match(source, /wrongLanguageRatio>0\.78\?0\.12:0/);
+  assert.match(source, /score:Math\.max\(0,d\.score-/);
   assert.match(source, /filter\(\(d\):d is Doc=>d!==null\)/);
+});
+
+test("Telegram source identity prefers username or stable channel ID and avoids host-wide grouping", () => {
+  assert.match(source, /function telegramSourceKey\(row:any,url:string\)/);
+  assert.match(source, /"telegram:user:"\+username/);
+  assert.match(source, /"telegram:id:"\+channelId/);
+  assert.match(source, /"telegram:path:"\+u\.hostname\.toLowerCase\(\)\+\//);
+  assert.match(source, /row\.channelUsername\?\?row\.username/);
+  assert.match(source, /row\.channelId\?\?row\.peerId/);
+  assert.doesNotMatch(source, /"telegram:"\+String\(row\.channelUsername\?\?row\.channel\?\?row\.channelId\?\?host\)/);
+});
+
+test("stale paid-AI reservations are reconciled conservatively and idempotently", () => {
+  assert.match(source, /function reconcileStalePaidAiReservations\(\)/);
+  assert.match(source, /created_at<now\(\)-interval '15 minutes'/);
+  assert.match(source, /FOR UPDATE SKIP LOCKED/);
+  assert.match(source, /state='settled',actual_units=r\.estimated_units/);
+  assert.match(source, /spent_units=u\.spent_units\+s\.estimated_units/);
+  assert.match(source, /await reconcileStalePaidAiReservations\(\)/);
 });
