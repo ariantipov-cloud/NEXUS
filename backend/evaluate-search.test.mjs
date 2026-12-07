@@ -78,6 +78,36 @@ test('the same relevant URL is credited independently to every provider that ret
  assert.deepEqual(report.providerUniqueRelevant,{brave:1,telegram:1});
 });
 
+test('unlabelled live captures do not report zero precision or provider relevance',()=>{
+ const report=evaluateSearchRun({queries:[{id:'unlabelled',language:'ru',providerRuns:[{provider:'brave',durationMs:20}],results:[{url:'https://example.test/story',provider:'brave',title:'Нячанг и пляж',snippet:'Место для прогулок'}]}]});
+ assert.equal(report.metrics.precisionAt5,null);
+ assert.equal(report.metrics.recallAtK,null);
+ assert.equal(report.providerMetrics.brave.relevancePrecision,null);
+ assert.equal(report.counts.unlabeledQueries,1);
+});
+test('language and source-validity diagnostics distinguish match, mismatch, mixed text and credential URLs',()=>{
+ const report=evaluateSearchRun({queries:[{id:'language',language:'ru',results:[
+  {url:'https://example.test/ru',provider:'brave',rank:1,title:'Пляжи Нячанга',snippet:'Места для отдыха'},
+  {url:'https://example.test/en',provider:'brave',rank:2,title:'Best beaches in Nha Trang',snippet:'Travel guide'},
+  {url:'https://example.test/mixed',provider:'telegram',rank:3,title:'Нячанг Beach',snippet:'Море и прогулки'},
+  {url:'https://user:pass@example.test/private',provider:'unsafe',rank:4,title:'Закрытая ссылка',snippet:'Недоступно'}
+ ]}]});
+ assert.equal(report.metrics.languageMatchRate,.5);
+ assert.equal(report.metrics.languageMismatchRate,.5);
+ assert.equal(report.metrics.languageReviewRate,1/3);
+ assert.equal(report.metrics.sourceValidityRate,.75);
+ assert.equal(report.counts.invalidSourceUrls,1);
+});
+test('freshness coverage counts undated results instead of silently excluding them',()=>{
+ const now=Date.parse('2026-12-07T12:00:00Z');
+ const report=evaluateSearchRun({queries:[{id:'freshness',freshnessDays:7,results:[
+  {url:'https://example.test/fresh',provider:'brave',publishedAt:'2026-12-06T12:00:00Z'},
+  {url:'https://example.test/undated',provider:'telegram'}
+ ]}]},{now});
+ assert.equal(report.metrics.freshnessCoverage,.5);
+ assert.equal(report.metrics.freshnessAmongDated,1);
+ assert.equal(report.metrics.dateCoverage,.5);
+});
 test('missing latency diagnostics are not recorded as zero milliseconds',()=>{
  const report=evaluateSearchRun({queries:[{
   id:'missing-latency',latencyMs:null,providerRuns:[{provider:'brave',durationMs:null}],
