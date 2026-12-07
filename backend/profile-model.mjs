@@ -1,6 +1,10 @@
 const id=v=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,80}$/.test(v);
 const clean=(v,n=240)=>String(v??'').normalize('NFKC').trim().slice(0,n);
-const list=(v,max=30)=>[...new Set((Array.isArray(v)?v:[]).map(x=>clean(typeof x==='string'?x:x?.title??x?.name??x?.label??x?.value??'')).filter(Boolean))].slice(0,max);
+export function normalizeInterest(value,max=240){
+ const raw=typeof value==='string'||typeof value==='number'?value:value&&typeof value==='object'&&!Array.isArray(value)?value.title??value.name??value.label??value.value??value.topic??'':'';
+ return clean(raw,max);
+}
+const list=(v,max=30)=>[...new Set((Array.isArray(v)?v:[]).map(x=>normalizeInterest(x)).filter(Boolean))].slice(0,max);
 const allowed=(v,values,fallback)=>values.includes(v)?v:fallback;
 export function createProfile(input={}){
  const p={id:id(input.id)?input.id:undefined,userId:clean(input.userId,120),language:clean(input.language||'ru',12),timezone:clean(input.timezone||'UTC',64),interests:list(input.interests),exclusions:list(input.exclusions),preferredSources:list(input.preferredSources,20),location:input.location?{country:clean(input.location.country,80),region:clean(input.location.region,100),city:clean(input.location.city,100),radiusKm:Number.isFinite(input.location.radiusKm)?Math.max(0,Math.min(500,input.location.radiusKm)):null}:null,privacy:{useLocation:input.privacy?.useLocation===true,allowProfileLearning:input.privacy?.allowProfileLearning!==false,allowNotifications:input.privacy?.allowNotifications===true},createdAt:input.createdAt??null,updatedAt:input.updatedAt??null};

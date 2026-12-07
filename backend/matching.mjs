@@ -1,5 +1,6 @@
 import {normalizeToken} from './text-normalization.mjs';
 import {interestCoverage,interestBridgeEvidence} from './interest-semantics.mjs';
+import {normalizeInterest} from './profile-model.mjs';
 const tokens=s=>[...new Set((String(s??'').normalize('NFKC').toLocaleLowerCase().match(/[\p{L}\p{N}]{2,}/gu)??[]).map(normalizeToken).filter(token=>token.length>=2))];
 const uniq=a=>[...new Set(a)],norm=s=>String(s??'').normalize('NFKC').toLocaleLowerCase().trim();
 function candidateText(c){return [c.title,c.body,c.summary,c.category,c.location].filter(Boolean).join(' ');}
@@ -13,7 +14,8 @@ function scoreGroup(text,interest){
 export function matchCandidate(candidate,profile={},intentions=[]){
  const text=candidateText(candidate),blocked=(profile.exclusions??[]).filter(x=>hasAny(text,[x]));
  if(blocked.length)return {accepted:false,score:0,reason:'excluded_by_user',explanations:blocked.map(x=>`Исключено настройкой пользователя: ${x}`),matchedInterests:[],matchedIntentions:[],synergy:null};
- const interestGroups=uniq(profile.interests??[]).map(interest=>scoreGroup(text,interest)),matchedGroups=interestGroups.filter(x=>x.matched),fullyMatchedGroups=matchedGroups.filter(x=>x.fullyMatched);
+ const normalizedInterests=uniq((Array.isArray(profile.interests)?profile.interests:[]).map(value=>normalizeInterest(value)).filter(Boolean));
+ const interestGroups=normalizedInterests.map(interest=>scoreGroup(text,interest)),matchedGroups=interestGroups.filter(x=>x.matched),fullyMatchedGroups=matchedGroups.filter(x=>x.fullyMatched);
  const matchedInterests=uniq(matchedGroups.flatMap(x=>x.matchedTerms)),active=(intentions??[]).filter(i=>(i.status??'active')==='active'),matchedIntentions=[];
  let intentionScore=0;
  for(const i of active){
