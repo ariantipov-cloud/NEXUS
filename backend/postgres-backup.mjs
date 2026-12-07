@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {spawn as nodeSpawn} from 'node:child_process';
 import {mkdtemp,readFile,rm,stat} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -5,6 +6,7 @@ import {join} from 'node:path';
 import {S3Client,HeadObjectCommand,PutObjectCommand} from '@aws-sdk/client-s3';
 
 const dateKey=(date)=>date.toISOString().slice(0,10);
+const sha256=body=>createHash('sha256').update(body).digest('hex');
 
 export async function checkPostgresBackupTools({spawn=nodeSpawn,timeoutMs=3000}={}){
  const check=command=>new Promise(resolve=>{
@@ -50,8 +52,9 @@ export async function createPostgresBackup({
   if(info.size>maxBytes)throw new Error('backup_dump_exceeds_limit');
   await runCommand('pg_restore',['--list',file],{spawn});
   const body=await readFile(file);
-  const uploaded=await storage.putObject({key,body,contentType:'application/vnd.postgresql.custom'});
-  return{status:'uploaded',key,bytes:info.size,uploaded};
+  const checksum=sha256(body);
+  const uploaded=await storage.putObject({key,body,contentType:'application/vnd.postgresql.custom',metadata:{sha256:checksum}});
+  return{status:'uploaded',key,bytes:info.size,sha256:checksum,uploaded};
  }finally{
   await rm(dir,{recursive:true,force:true});
  }
@@ -61,7 +64,6 @@ export async function hasDailyBackup({client,bucket,key}={}){
  try{await client.send(new HeadObjectCommand({Bucket:bucket,Key:key}));return true;}
  catch(error){if(error?.$metadata?.httpStatusCode===404||error?.name==='NotFound'||error?.name==='NoSuchKey')return false;throw error;}
 }
-
 
 export function createR2BackupStorage(env=process.env){
  const required=['R2_ACCOUNT_ID','R2_ACCESS_KEY_ID','R2_SECRET_ACCESS_KEY','R2_BUCKET_NAME','R2_ENDPOINT'];
@@ -76,7 +78,7 @@ export function createR2BackupStorage(env=process.env){
  });
  return {
   hasObject:key=>hasDailyBackup({client,bucket,key}),
-  putObject:({key,body,contentType})=>client.send(new PutObjectCommand({Bucket:bucket,Key:key,Body:body,ContentType:contentType})),
+  putObject:({key,body,contentType,metadata={}})=>client.send(new PutObjectCommand({Bucket:bucket,Key:key,Body:body,ContentType:contentType,Metadata:metadata})),
   destroy:()=>client.destroy()
  };
 }
@@ -101,10 +103,10 @@ export async function runDailyPostgresBackup({
   if(await storage.hasObject(key))return{status:'already_backed_up',key};
   const result=await createPostgresBackup({
    databaseUrl:env.DATABASE_URL,
-   storage:{putObject:({key:objectKey,body,contentType})=>storage.putObject({key:objectKey,body,contentType})},
+   storage:{putObject:({key:objectKey,body,contentType,metadata})=>storage.putObject({key:objectKey,body,contentType,metadata})},
    now,spawn,workingDirectory
   });
-  return{status:'uploaded',key:result.key,bytes:result.bytes};
+  return{status:'uploaded',key:result.key,bytes:result.bytes,sha256:result.sha256};
  }finally{
   try{storage?.destroy?.();}catch{}
   await client.query("SELECT pg_advisory_unlock(hashtext('nexus-postgres-daily-backup'))").catch(()=>{});
