@@ -71,11 +71,14 @@ export function assertBackupConfirmed(plan,confirmed=false){
  return true;
 }
 
-export async function applyMigrations(client,migrations){
+export async function applyMigrations(client,migrations,{applyFlag=process.env.NEXUS_APPLY_MIGRATIONS,backupFlag=process.env.NEXUS_BACKUP_CONFIRMED}={}){
+ // Enforce the safety gate at the exported write boundary, not only in the CLI wrapper.
+ assertMigrationExecutionEnabled({applyFlag,backupFlag});
+ const plan=await planMigrations(client,migrations);
+ assertBackupConfirmed(plan,backupFlag==='true');
  const lock=await client.query('SELECT pg_try_advisory_lock(hashtext($1)) AS locked',[LOCK_NAME]);
  if(!lock.rows[0]?.locked)throw new Error('Another NEXUS migration process holds the advisory lock.');
  try{
-  const plan=await planMigrations(client,migrations);
   await client.query(`CREATE TABLE IF NOT EXISTS nexus_schema_migrations(
    name TEXT PRIMARY KEY,
    checksum TEXT NOT NULL,
