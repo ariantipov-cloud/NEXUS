@@ -1,6 +1,7 @@
 import pg from 'pg';
 import {createBridgeDiscovery} from './bridge-discovery.mjs';
 import {normalizedTokens} from './text-normalization.mjs';
+import {normalizeInterest} from './profile-model.mjs';
 import {interestCoverage,interestBridgeEvidence} from './interest-semantics.mjs';
 import {normalizeObservation} from './information-model.mjs';
 import {extractVerifiedKnowledge,createOpenAICompatibleKnowledgeExtractor} from './knowledge-extraction.mjs';
@@ -62,7 +63,7 @@ export function buildProfileInterestRows(profile={},intentions=[]){
   if(!topic||!isMeaningfulInterest(topic)||seen.has(key))return;
   seen.add(key);rows.push({id:kind+':'+rows.length,topic});
  };
- for(const interest of Array.isArray(profile.interests)?profile.interests:[])add(typeof interest==='string'?interest:interest?.name??interest?.topic);
+ for(const interest of Array.isArray(profile.interests)?profile.interests:[])add(normalizeInterest(interest));
  for(const intention of intentions){
   if(intention.status&&intention.status!=='active')continue;
   const keywords=Array.isArray(intention.keywords)?intention.keywords.filter(x=>typeof x==='string').slice(0,6):[];
