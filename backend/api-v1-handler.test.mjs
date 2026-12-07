@@ -117,3 +117,22 @@ test('intention status updates are tenant-scoped and validate IDs and status',as
  assert.equal((await h(req('/api/v1/me/intentions/invalid%21id','PATCH',{status:'paused'}))).status,400);
  assert.equal((await h(req('/api/v1/me/intentions/intent-123','PATCH',{status:'deleted'}))).status,400);
 });
+
+test('profile writes are authenticated, tenant-scoped and reject identity spoofing',async()=>{
+ let saved=null,contextUser=null;
+ const discovery={
+  saveProfile:async(userId,input)=>(saved={userId,input},{userId,...input}),
+  getContext:async userId=>(contextUser=userId,{interests:['cycling'],privacy:{allowProfileLearning:false}})
+ };
+ const h=createApiV1Handler({authenticate:async()=>({id:'owner-tenant'}),discovery,sources:{listPublicStatus:async()=>[]}});
+ const response=await h(req('/api/v1/me/profile','PUT',{interests:['cycling'],privacy:{allowProfileLearning:false,useLocation:false}}));
+ assert.equal(response.status,200);
+ assert.equal(saved.userId,'owner-tenant');
+ assert.equal(saved.input.privacy.allowProfileLearning,false);
+ const context=await h(req('/api/v1/me/context'));
+ assert.equal(context.status,200);
+ assert.equal(contextUser,'owner-tenant');
+ assert.equal((await context.json()).privacy.allowProfileLearning,false);
+ const spoofed=await h(req('/api/v1/me/profile','PUT',{userId:'other-tenant',interests:['private']}));
+ assert.equal(spoofed.status,400);
+});
