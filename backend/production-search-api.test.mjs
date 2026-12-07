@@ -117,4 +117,5 @@ test("stale paid-AI reservations are reconciled conservatively and idempotently"
   assert.match(source, /state='settled',actual_units=r\.estimated_units/);
   assert.match(source, /spent_units=u\.spent_units\+s\.estimated_units/);
   assert.match(source, /await reconcileStalePaidAiReservations\(\)/);
+  assert.match(source, /async function reservePaidAiCall\(operation:string\)\{\s*await reconcileStalePaidAiReservations\(\)/);
 });
