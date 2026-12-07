@@ -133,3 +133,29 @@ Backend CI and retrieval-core CI passed on the latest verified candidate revisio
 - Test supported Node runtime compatibility separately; do not switch runtime based only on documentation.
 - Keep the candidate undeployed until the above evidence is collected and explicit production approval is given.
 
+## Search API candidate hardening — 2026-12-07
+
+The latest candidate revision is `fdc244a3f463a9b5288b1ccbfa5ab2c5eca3bc11`. This remains branch-only and is not deployed to Railway.
+
+Additional source-level safeguards now covered by tests:
+
+1. **Language-aware local discovery.** General searches retain the requested-language filter. Local events, classifieds, and location-scoped discovery preserve cross-language listings and apply a bounded 0.12 score penalty only when more than 78% of letters are in the other language. This avoids discarding potentially useful local listings merely because the listing is written in English.
+2. **Telegram source identity.** Source keys prefer channel username, then stable channel/peer ID, then normalized URL path. The implementation handles stable `/c/<id>` and `/s/<channel>` paths and no longer groups unrelated channels under the shared `t.me` host.
+3. **Image-fetching safety.** Arbitrary page-image/OG-image scraping remains disabled. Only image URLs supplied directly by trusted provider data can be retained. This avoids introducing arbitrary URL fetches, redirect handling, DNS rebinding, and SSRF exposure into the search path.
+4. **Paid-AI reservation recovery.** Stale reservations older than 15 minutes are reconciled conservatively before new reservations and during schema initialization. When both usage-period rows can be updated, the reservation is settled at its estimated amount rather than released as free. Row locking and conditional state updates make the reconciliation safe against concurrent workers and repeat execution. This protects budget accounting but may conservatively count an uncertain request as spent.
+5. **Search response integrity.** Provider success count is derived from successful provider runs, not the number of configured providers. Timeouts/errors are represented explicitly. Article summaries remain opt-in and bounded to one batch of at most three items; default search and pagination responses do not wait for paid summaries.
+6. **Legacy Telegram payload compatibility.** Candidate normalization accepts the known legacy URL, body, publication-date, channel-username, and channel-ID field variants, preserving compatibility with the recovered production payload shape.
+
+### Verification on the candidate revision
+
+- Commit: `fdc244a3f463a9b5288b1ccbfa5ab2c5eca3bc11`
+- Backend CI run `47739269171`: completed successfully; 437 tests passed, 0 failed; syntax check, Bun build, deterministic benchmarks, and PostgreSQL/API integration smoke passed.
+- Retrieval Core CI run `47739269089`: completed successfully.
+- The source contract tests explicitly cover the language penalty, Telegram identity, disabled arbitrary page scraping, stale paid-AI reconciliation, provider success accounting, summary bounds, and legacy payload compatibility.
+
+### Remaining acceptance gaps
+
+- No authenticated live Search API benchmark has been captured. The capture harness is ready, but the internal token is not available to this development session. No live precision, recall, freshness, or latency metrics are claimed.
+- Production still runs the separately recovered inline Bun implementation. Passing CI for the repository candidate does not change or verify that live implementation.
+- Worker 502s and MTProto lifecycle warnings still require production-level stability evidence.
+- The candidate has not been deployed, and no Railway production settings, staged patch, services, variables, or database state have been changed.
