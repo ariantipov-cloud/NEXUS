@@ -106,3 +106,27 @@ test('OSM semantic enrichment includes Russian vocabulary and valid bounded outp
  const rows=await p.search('парки Нячанг',{locations:['nha_trang']});
  assert.match(rows[0].body,/парк/);assert.match(rows[0].body,/прогулки/);assert.match(body,/out center 60;/);assert.doesNotMatch(body,/out center tags/);
 });
+
+
+test('provider diagnostics include elapsed time for success and failure',async()=>{
+ const plan=buildQueryPlan('cycling club');
+ const out=await searchProviders({plan,providers:[
+  {name:'fast',search:async()=>[{title:'Cycling club',url:'https://fast.test/club'}]},
+  {name:'broken',search:async()=>{throw new Error('provider unavailable');}}
+ ]});
+ assert.ok(out.providerRuns.every(run=>Number.isFinite(run.durationMs)&&run.durationMs>=0));
+ assert.equal(out.providerRuns.find(run=>run.provider==='fast').error,null);
+ assert.equal(out.providerRuns.find(run=>run.provider==='broken').error.message,'provider unavailable');
+});
+
+test('provider-specific orchestration timeout is isolated and measured',async()=>{
+ const plan=buildQueryPlan('cycling club');
+ const out=await searchProviders({plan,timeoutMs:1000,providers:[
+  {name:'slow',orchestrationTimeoutMs:250,search:async()=>new Promise(resolve=>setTimeout(()=>resolve([{title:'late',url:'https://slow.test/late'}]),350))},
+  {name:'fast',search:async()=>[{title:'Cycling club',url:'https://fast.test/club'}]}
+ ]});
+ const slow=out.providerRuns.find(run=>run.provider==='slow');
+ assert.equal(slow.error.message,'orchestrator_timeout');
+ assert.ok(slow.durationMs>=200&&slow.durationMs<1000);
+ assert.ok(out.results.some(row=>row.url==='https://fast.test/club'));
+});
