@@ -31,3 +31,10 @@ test("successful provider result is returned", async () => {
   }, { timeoutMs: 1000, label: "gdelt" });
   assert.equal(result.length, 1);
 });
+
+test("deadline still rejects when a provider ignores its abort signal", async () => {
+  await assert.rejects(
+    withAbortableDeadline(() => new Promise(() => {}), { timeoutMs: 10, label: "uncooperative-provider" }),
+    error => error.code === "provider_timeout"
+  );
+});
