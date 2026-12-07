@@ -18,7 +18,7 @@ test('live benchmark executes fixed RU/EN queries and captures provider failures
  assert.equal(result.queries[1].status,429);
  assert.equal(result.queries[1].error.code,'http_error');
  assert.ok(calls.every(x=>x.headers['x-nexus-internal-token']==='secret'));
- assert.match(calls[0].url,/Новости/);
+ assert.equal(new URL(calls[0].url).searchParams.get('q'),SEARCH_BENCHMARK_QUERIES[0].query);
 });
 
 test('live benchmark refuses to run without URL and internal token',async()=>{
