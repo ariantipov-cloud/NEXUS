@@ -33,12 +33,19 @@ async function getAuth() {
   return rows[0] ?? null;
 }
 async function makeClient(session = "") {
-  return connectMtprotoClient(() =>
+  const client = await connectMtprotoClient(() =>
     new TelegramClient(new StringSession(session), API_ID, API_HASH, {
       connectionRetries: 5, requestRetries: 5, retryDelay: 1500,
       autoReconnect: false, useWSS: false
     })
   );
+  // Emit runtime/library versions without logging credentials or session material.
+  console.info("NEXUS MTProto runtime", JSON.stringify({
+    teleprotoVersion: client.__version__ ?? "unknown",
+    bunVersion: Bun.version ?? "unknown",
+    nodeVersion: process.versions?.node ?? null
+  }));
+  return client;
 }
 function toId(value: any) { return value?.toString?.() ?? String(value ?? ""); }
 const mtprotoOperationGate = createMtprotoOperationGate();
