@@ -89,6 +89,38 @@ export function createHackerNewsProvider({fetchImpl=fetch,timeoutMs=9000}={}){
  * Requires an explicit location in the query plan; never runs a global scan.
  * Public endpoints are throttled and results are cached in-process.
  */
+const OSM_QUERY_RULES=[
+ {id:'food',pattern:/\b(?:restaurant|restaurants|cafe|cafes|food|dining|eatery|lunch)\b|ресторан|кафе|ед[аыу]|поест|обед|кухн/u,filters:[{key:'amenity',values:['restaurant','cafe','fast_food','food_court']}]},
+ {id:'beach',pattern:/\b(?:beach|beaches|swim|swimming|sea|shore|pool)\b|пляж|мор|куп|плав/u,filters:[{key:'natural',values:['beach']},{key:'sport',values:['swimming']},{key:'leisure',values:['swimming_pool']},{key:'tourism',values:['beach_resort']}]},
+ {id:'nature',pattern:/\b(?:park|parks|garden|gardens|nature|forest|hiking|trail|trails)\b|парк|сад|природ|лес|поход|троп|зелён|зелен/u,filters:[{key:'leisure',values:['park','garden','nature_reserve']},{key:'natural',values:['wood','forest']},{key:'route',values:['hiking']},{key:'tourism',values:['viewpoint']}]},
+ {id:'cycling',pattern:/\b(?:bike|bikes|bicycle|cycling|cycleway)\b|велосипед|велопрокат|веломаршрут|велодорож/u,filters:[{key:'route',values:['bicycle','mtb']},{key:'amenity',values:['bicycle_rental']},{key:'shop',values:['bicycle']},{key:'cycleway',values:['lane','track','shared_lane']}]},
+ {id:'accommodation',pattern:/\b(?:hotel|hotels|hostel|hostels|guesthouse|accommodation|resort|camping)\b|отел|гостиниц|хостел|жиль|размещ|курорт|кемпинг/u,filters:[{key:'tourism',values:['hotel','hostel','guest_house','apartment','resort','camp_site']}]},
+ {id:'sights',pattern:/\b(?:attraction|attractions|sightseeing|museum|museums|temple|church|viewpoint|monument)\b|достопримеч|музей|храм|пагод|церк|смотров|экскурс|памятник/u,filters:[{key:'tourism',values:['attraction','museum','viewpoint']},{key:'historic',values:['castle','monument','archaeological_site']},{key:'amenity',values:['place_of_worship']}]},
+ {id:'sport',pattern:/\b(?:fitness|gym|boxing|sport|sports|workout)\b|спорт|фитнес|тренаж|бокс|единоборств/u,filters:[{key:'leisure',values:['sports_centre','fitness_centre','pitch']},{key:'sport',values:['boxing','fitness']},{key:'amenity',values:['dojo']}]},
+ {id:'shopping',pattern:/\b(?:shop|shopping|market|supermarket|mall|store)\b|магазин|торгов|рынок|супермаркет/u,filters:[{key:'shop',values:['supermarket','convenience','mall','department_store','marketplace']}]},
+ {id:'diving',pattern:/\b(?:diving|snorkeling|snorkelling|scuba)\b|дайв|сноркел|подводн/u,filters:[{key:'sport',values:['scuba_diving','diving']},{key:'amenity',values:['diving_centre']}]}
+];
+function classifyOsmQuery(query){
+ const text=String(query??'').normalize('NFKC').toLocaleLowerCase().replace(/ё/g,'е');
+ const matched=OSM_QUERY_RULES.filter(rule=>rule.pattern.test(text));
+ if(!matched.length)return null;
+ const merged=new Map();
+ for(const rule of matched)for(const filter of rule.filters){
+  const values=merged.get(filter.key)??new Set();
+  for(const value of filter.values)values.add(value);
+  merged.set(filter.key,values);
+ }
+ const filters=[...merged].map(([key,values])=>({key,values:[...values].sort()})).sort((a,b)=>a.key.localeCompare(b.key));
+ const signature=filters.map(filter=>filter.key+'='+filter.values.join(',')).join('|');
+ return {categories:matched.map(rule=>rule.id),filters,signature};
+}
+function osmFilterMatches(tags,filters){
+ return filters.some(({key,values})=>values.includes(String(tags?.[key]??'').toLocaleLowerCase()));
+}
+/**
+ * Bounded, query-aware OpenStreetMap discovery via Nominatim + Overpass.
+ * Requires an explicit location and a recognized place category; never runs a global or all-POI scan.
+ */
 export function createOsmProvider({fetchImpl=fetch,timeoutMs=15000,radiusMeters=5000,maxElements=60,cacheTtlMs=15*60*1000,minIntervalMs=1000,nominatimUrl='https://nominatim.openstreetmap.org/search',overpassUrl='https://overpass-api.de/api/interpreter',userAgent='NEXUS/0.1'}={}){
  const cache=new Map(); let lastRequestAt=0;
  const pause=async()=>{const wait=Math.max(0,minIntervalMs-(Date.now()-lastRequestAt));if(wait)await new Promise(r=>setTimeout(r,wait));lastRequestAt=Date.now();};
@@ -103,30 +135,35 @@ export function createOsmProvider({fetchImpl=fetch,timeoutMs=15000,radiusMeters=
   cache.set(key,{value,expires:Date.now()+cacheTtlMs});return value;
  };
  return {name:'osm',maxQueriesPerRun:1,async search(query,{locations=[],limit=8,signal=null}={}){
+  const category=classifyOsmQuery(query);
+  if(!category)return [];
   const location=Array.isArray(locations)?locations.find(x=>typeof x==='string'&&x.trim()):null;
   if(!location)return [];
   const place=String(location).replace(/[_-]+/g,' ').trim();if(!place)return [];
   const center=await geocode(place,signal);if(!center)return [];
   const radius=Math.min(10000,Math.max(500,Number(radiusMeters)||5000));
   const count=Math.min(100,Math.max(1,Number(maxElements)||60));
-  const q=`[out:json][timeout:15];(nwr(around:${radius},${center.lat},${center.lon})[tourism];nwr(around:${radius},${center.lat},${center.lon})[leisure];nwr(around:${radius},${center.lat},${center.lon})[amenity];nwr(around:${radius},${center.lat},${center.lon})[natural];nwr(around:${radius},${center.lat},${center.lon})[route]; );out center ${count};`;
-  const key='pois:'+place.toLowerCase()+':'+radius;let rows=cache.get(key);
+  const clauses=category.filters.map(({key,values})=>`nwr(around:${radius},${center.lat},${center.lon})["${key}"~"^(${values.join('|')})$"];`).join('');
+  const q=`[out:json][timeout:15];(${clauses});out center ${count};`;
+  const key='pois:'+place.toLowerCase()+':'+radius+':'+category.signature;let rows=cache.get(key);
   if(rows&&rows.expires>Date.now())return rows.value.slice(0,limit);
   await pause();const data=await getJson(overpassUrl,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({data:q}).toString()},signal);
-  const results=(data.elements??[]).map(el=>{
+  const results=(data.elements??[]).filter(el=>osmFilterMatches(el.tags??{},category.filters)).map(el=>{
    const tags=el.tags??{},name=clean(tags.name??tags.brand??tags.operator??'');
    if(!name)return null;
-   const lat=Number(el.lat??el.center?.lat),lon=Number(el.lon??el.center?.lon);
-   const details=Object.entries(tags).filter(([k])=>['tourism','leisure','amenity','natural','route','sport','access','opening_hours'].includes(k)).map(([k,v])=>`${k}: ${v}`).join('; ');
+   const details=Object.entries(tags).filter(([k])=>['tourism','leisure','amenity','natural','route','sport','access','opening_hours','historic','shop','cycleway','bicycle'].includes(k)).map(([k,v])=>`${k}: ${v}`).join('; ');
    const semanticTags=[];
-   if(tags.leisure==='park'||tags.leisure==='garden')semanticTags.push('park green space outdoor recreation nature walking picnic парк сад зелёная зона прогулки отдых');
-   if(tags.natural==='beach'||tags.sport==='swimming')semanticTags.push('beach coast swimming sea outdoor recreation пляж море побережье плавание купание');
-   if(tags.route==='bicycle'||tags.route==='mtb'||tags.bicycle==='yes')semanticTags.push('cycling bicycle bike route велосипед велосипедный маршрут велопрогулка');
-   if(tags.tourism==='attraction'||tags.tourism==='viewpoint')semanticTags.push('tourist attraction sightseeing viewpoint достопримечательность экскурсия смотровая площадка');
-   if(tags.leisure==='sports_centre'||tags.leisure==='pitch')semanticTags.push('sports fitness activity спорт фитнес тренировка спортивная площадка');
-   if(tags.amenity==='restaurant'||tags.amenity==='cafe')semanticTags.push('food restaurant cafe dining еда ресторан кафе обед');
+   if(tags.leisure==='park'||tags.leisure==='garden'||tags.leisure==='nature_reserve'||tags.natural==='wood'||tags.natural==='forest'||tags.route==='hiking')semanticTags.push('park green space outdoor recreation nature walking hiking picnic парк сад зелёная зона прогулки отдых поход');
+   if(tags.natural==='beach'||tags.sport==='swimming'||tags.leisure==='swimming_pool'||tags.tourism==='beach_resort')semanticTags.push('beach coast swimming sea outdoor recreation пляж море побережье плавание купание');
+   if(tags.route==='bicycle'||tags.route==='mtb'||tags.amenity==='bicycle_rental'||tags.shop==='bicycle'||tags.cycleway)semanticTags.push('cycling bicycle bike route велоспорт велосипед велосипедный маршрут велопрокат');
+   if(tags.tourism==='attraction'||tags.tourism==='viewpoint'||tags.tourism==='museum'||tags.historic||tags.amenity==='place_of_worship')semanticTags.push('tourist attraction sightseeing viewpoint museum temple достопримечательность экскурсия смотровая площадка музей храм');
+   if(tags.leisure==='sports_centre'||tags.leisure==='fitness_centre'||tags.leisure==='pitch'||tags.amenity==='dojo'||tags.sport==='boxing'||tags.sport==='fitness')semanticTags.push('sports fitness activity спорт фитнес тренировка спортивная площадка бокс');
+   if(['restaurant','cafe','fast_food','food_court'].includes(tags.amenity))semanticTags.push('food restaurant cafe dining еда ресторан кафе обед');
+   if(['hotel','hostel','guest_house','apartment','resort','camp_site'].includes(tags.tourism))semanticTags.push('hotel accommodation stay отель гостиница проживание жильё');
+   if(tags.shop)semanticTags.push('shopping market store магазин покупки рынок торговля');
+   if(tags.amenity==='diving_centre'||tags.sport==='scuba_diving'||tags.sport==='diving')semanticTags.push('diving scuba snorkeling дайвинг подводное плавание снорклинг');
    const type=el.type??'node',id=el.id;
-   return normalizeCandidate('osm',{title:name,url:`https://www.openstreetmap.org/${type}/${id}`,description:[details,...semanticTags].filter(Boolean).join('; ')||'OpenStreetMap map feature',location:center.label,category:null});
+   return normalizeCandidate('osm',{title:name,url:`https://www.openstreetmap.org/${type}/${id}`,description:[details,...semanticTags].filter(Boolean).join('; ')||'OpenStreetMap map feature',location:center.label,category:category.categories.join(',')});
   }).filter(Boolean);
   cache.set(key,{value:results,expires:Date.now()+cacheTtlMs});
   return results.slice(0,limit);
