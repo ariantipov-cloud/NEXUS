@@ -63,21 +63,24 @@ export function buildProfileInterestRows(profile={},intentions=[]){
   if(!topic||!isMeaningfulInterest(topic)||seen.has(key))return;
   seen.add(key);rows.push({id:kind+':'+rows.length,topic});
  };
- if(profile?.privacy?.allowProfileLearning!==false)for(const interest of Array.isArray(profile.interests)?profile.interests:[])add(typeof interest==='string'?interest:interest?.name??interest?.topic);
+ // Explicit intentions are user-directed tasks, so keep them ahead of learned interests.
  for(const intention of intentions){
   if(intention.status&&intention.status!=='active')continue;
   const keywords=Array.isArray(intention.keywords)?intention.keywords.filter(x=>typeof x==='string').slice(0,6):[];
   add([intention.title,...keywords].filter(Boolean).join(' '),'intention');
  }
+ if(profile?.privacy?.allowProfileLearning!==false)for(const interest of Array.isArray(profile.interests)?profile.interests:[])add(typeof interest==='string'?interest:interest?.name??interest?.topic);
  return rows.slice(0,MAX_INTERESTS);
 }
 
 export function buildWorkerInterestRows(legacyRows=[],profile={},intentions=[]){
  // Explicit opt-out applies to every personal-interest source, including legacy demo rows.
  const permitted=profile?.privacy?.allowProfileLearning!==false;
- const merged=[...(permitted&&Array.isArray(legacyRows)?legacyRows:[]),...buildProfileInterestRows(profile,intentions)];
+ const profileRows=buildProfileInterestRows(profile,intentions);
+ const explicit=profileRows.filter(row=>row.id.startsWith('intention:'));
+ const learned=[...(permitted&&Array.isArray(legacyRows)?legacyRows:[]),...profileRows.filter(row=>!row.id.startsWith('intention:'))];
  const seen=new Set();
- return merged.filter(row=>{const key=String(row.topic??'').toLocaleLowerCase();if(!key||seen.has(key))return false;seen.add(key);return true;}).slice(0,MAX_INTERESTS);
+ return [...explicit,...learned].filter(row=>{const key=String(row.topic??'').toLocaleLowerCase();if(!key||seen.has(key))return false;seen.add(key);return true;}).slice(0,MAX_INTERESTS);
 }
 export function isMeaningfulInterest(topic){return unique(tokens(topic)).some(term=>!GENERIC_INTEREST_TERMS.has(term));}
 export function buildSynergyQuery(left,right){
