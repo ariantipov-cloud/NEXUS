@@ -22,8 +22,8 @@ export function evaluateSearchRun(corpus,{now=Date.now()}={}){
    if(query.location){locationChecked++;if(norm(row.location)===norm(query.location))locationCorrect++;}
   }
   const runs=Array.isArray(query.providerRuns)?query.providerRuns:[];
-  for(const run of runs){const name=String(run.provider??'').trim().toLowerCase();if(!name)continue;const stat=providerRow(name);stat.runs++;const failed=Boolean(run.error);if(failed){stat.errors++;if(/timeout/i.test(String(run.error?.code??run.error?.message??run.error)))stat.timeouts++;}else stat.successes++;if(Number.isFinite(Number(run.durationMs)))stat.latencies.push(Number(run.durationMs));}
-  if(Number.isFinite(Number(query.latencyMs)))latencies.push(Number(query.latencyMs));
+  for(const run of runs){const name=String(run.provider??'').trim().toLowerCase();if(!name)continue;const stat=providerRow(name);stat.runs++;const failed=Boolean(run.error);if(failed){stat.errors++;if(/timeout/i.test(String(run.error?.code??run.error?.message??run.error)))stat.timeouts++;}else stat.successes++;if(run.durationMs!==null&&run.durationMs!==undefined&&Number.isFinite(Number(run.durationMs)))stat.latencies.push(Number(run.durationMs));}
+  if(query.latencyMs!==null&&query.latencyMs!==undefined&&Number.isFinite(Number(query.latencyMs)))latencies.push(Number(query.latencyMs));
   if(query.error||query.status==='error')errors.add(query.id??query.query??String(errors.size));
  }
  const recallValues=recall.filter(Number.isFinite),providers=Object.fromEntries(Object.entries(providerStats).map(([name,s])=>[name,{runs:s.runs,successRate:s.runs?s.successes/s.runs:null,errorRate:s.runs?s.errors/s.runs:null,timeoutCount:s.timeouts,resultCount:s.resultCount,uniqueResults:s.uniqueResults,duplicateRate:s.resultCount?s.duplicates/s.resultCount:0,relevantResults:s.relevantResults,relevancePrecision:s.uniqueResults?s.relevantResults/s.uniqueResults:null,p50LatencyMs:percentile(s.latencies,.5),p95LatencyMs:percentile(s.latencies,.95)}]));
