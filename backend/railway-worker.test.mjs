@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {extractOpportunitySignals} from './opportunity-gap-detector.mjs';
-import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,saveCoreObservation,ensureSchema,extractAndPersistKnowledge,buildProfileInterestRows,resolveProfileLocation,buildOpportunitySignalBatch,buildSearchApiUrl} from './railway-worker.mjs';
+import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,saveCoreObservation,ensureSchema,extractAndPersistKnowledge,buildProfileInterestRows,resolveProfileLocation,buildOpportunitySignalBatch,buildSearchApiUrl,createSearchApiClient} from './railway-worker.mjs';
 
 test('overlap requires evidence from the actual interest terms',()=>{
  assert.equal(overlap('photography','Photography workshop for beginners').coverage,1);
@@ -256,4 +256,18 @@ test('worker requests lightweight API results and preserves the full search quer
  assert.equal(url.pathname,'/api/search');
  assert.equal(url.searchParams.get('q'),query);
  assert.equal(url.searchParams.get('lightweight'),'1');
+});
+
+test('worker opens a search API circuit after a 5xx and does not repeat the failing request',async()=>{
+ let calls=0;
+ const client=createSearchApiClient({
+  apiUrl:'https://nexus.example',
+  token:'secret',
+  fetchImpl:async()=>{calls++;return new Response('Application failed to respond',{status:502});}
+ });
+ await assert.rejects(client.search('first query'),/search_api_http_502/);
+ assert.equal(client.circuitOpen,true);
+ assert.equal(client.circuitReason,'http_502');
+ assert.deepEqual(await client.search('second query'),[]);
+ assert.equal(calls,1);
 });
