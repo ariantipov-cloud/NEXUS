@@ -40,14 +40,14 @@ test("rejects an invalid client factory", async () => {
   await assert.rejects(connectMtprotoClient(null), /factory must be a function/);
 });
 
-test("falls back to disconnect for a client version without destroy()", async () => {
-  const events = [];
+test("refuses a client version without full destroy() support before connecting", async () => {
+  let connected = false;
   await assert.rejects(
     connectMtprotoClient(() => ({
-      async connect() { throw new Error("connect failed"); },
-      async disconnect() { events.push("disconnect"); }
+      async connect() { connected = true; },
+      async disconnect() {}
     })),
-    /connect failed/
+    /lacks destroy/
   );
-  assert.deepEqual(events, ["disconnect"]);
+  assert.equal(connected, false);
 });
