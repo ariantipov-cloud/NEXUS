@@ -212,6 +212,10 @@ test('profile interest pool deduplicates repeated topics and respects the bounde
  assert.equal(rows.length,8);
  assert.equal(rows.filter(x=>x.topic==='cycling').length,1);
 });
+test('worker normalizes every supported structured interest label',()=>{
+ const rows=buildProfileInterestRows({interests:[{name:'boxing'},{topic:'music'},{title:'photography'},{label:'hiking'},{value:'climbing'},'boxing']},[]);
+ assert.deepEqual(rows.map(x=>x.topic),['boxing','music','photography','hiking','climbing']);
+});
 
 
 test('worker uses only explicitly enabled coarse profile location for opportunity searches',()=>{
