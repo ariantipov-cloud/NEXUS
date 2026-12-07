@@ -21,7 +21,7 @@ function inferBuyer(candidate,rows){
  const explicit=first([candidate.targetAudience,...fieldValues(rows,['buyer','customer','customerSegment','customerSegments','targetAudience','audience','userSegment'])]);
  if(explicit)return {value:explicit,basis:'explicit_source_field'};
  const industries=compact(candidate.domains??[],3);
- if(industries.length)return {value:(isRussian(rows)?'Организации в смежных отраслях: ':'Organizations operating in ')+localizedTerms(industries,isRussian(rows)).join(', '),basis:'domain_level_inference'};
+ if(industries.length)return {value:(isRussian(rows)?'Организации в сфере: ':'Organizations operating in ')+localizedTerms(industries,isRussian(rows)).join(', '),basis:'domain_level_inference'};
  return {value:null,basis:'not_established'};
 }
 function inferProblem(candidate,rows){
