@@ -187,11 +187,11 @@ async function fetchHandler(req: Request): Promise<Response> {
     }
     if (req.method === "POST" && url.pathname === "/auth/complete") {
       const body = await req.json() as { code?: string; password?: string };
-      const row = await getAuth();
-      if (!row?.phone || !row?.phone_code_hash || !row?.session_string) return json({ error: "Start authentication again to request a fresh code." }, 409);
       const codeValue = String(body.code ?? "").trim();
       if (!/^\d{4,8}$/.test(codeValue)) return json({ error: "Invalid login code." }, 400);
       return await mtprotoOperationGate.run(async () => {
+        const row = await getAuth();
+        if (!row?.phone || !row?.phone_code_hash || !row?.session_string) return json({ error: "Start authentication again to request a fresh code." }, 409);
         const client = await makeClient(row.session_string);
         try {
           try {
