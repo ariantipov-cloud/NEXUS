@@ -128,6 +128,7 @@
     } catch (error) { setConnected(false); setMessage(error.message, true); }
   });
   $('#refresh-button').addEventListener('click', async () => { try { await load(); } catch (error) { setMessage(error.message, true); } });
+  window.addEventListener('nexus:refresh', () => { if (state.token) load().catch(error => setMessage(error.message, true)); });
   $('#profile-form').addEventListener('submit', async (event) => {
     event.preventDefault();
     try {
