@@ -6,7 +6,7 @@ test("returns a connected client", async () => {
   const events = [];
   const client = {
     async connect() { events.push("connect"); },
-    async disconnect() { events.push("disconnect"); }
+    async destroy() { events.push("destroy"); }
   };
   assert.equal(await connectMtprotoClient(() => client), client);
   assert.deepEqual(events, ["connect"]);
@@ -18,11 +18,11 @@ test("disconnects a client when connect fails and preserves the connect error", 
   await assert.rejects(
     connectMtprotoClient(() => ({
       async connect() { events.push("connect"); throw connectError; },
-      async disconnect() { events.push("disconnect"); }
+      async destroy() { events.push("destroy"); }
     })),
     error => error === connectError
   );
-  assert.deepEqual(events, ["connect", "disconnect"]);
+  assert.deepEqual(events, ["connect", "destroy"]);
 });
 
 test("preserves the connect error even if cleanup also fails", async () => {
@@ -30,7 +30,7 @@ test("preserves the connect error even if cleanup also fails", async () => {
   await assert.rejects(
     connectMtprotoClient(() => ({
       async connect() { throw connectError; },
-      async disconnect() { throw new Error("disconnect failed"); }
+      async destroy() { throw new Error("destroy failed"); }
     })),
     error => error === connectError
   );
