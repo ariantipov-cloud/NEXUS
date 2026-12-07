@@ -8,6 +8,21 @@ test('pipeline runs intent, retrieval, deterministic filters, then AI rerank',as
  const out=await runNexusSearch({query:'cycling club Nha Trang',intelligence,providers});
  assert.equal(out.results.length,1); assert.equal(out.results[0].url,'https://x.test/1'); assert.equal(calls[0],1); assert.equal(out.discoveryAngles[0],'beginner rides');
 });
+
+test('pipeline forwards detected language to providers and preserves partial results on provider failure',async()=>{
+ const observed=[];
+ const intelligence={model:'test',understandQuery:async()=>({data:{category:'general',sourceScope:'all',dateFilter:'none',location:null,discoveryAngles:[]}}),rerankCandidates:async({candidates})=>({ranked:candidates.map(c=>({id:c.id,relevance:.9,reason:'grounded'}))})};
+ const providers=[
+  {name:'brave',search:async(query,options)=>{observed.push({name:'brave',language:options.language});return[{title:'Велосипедный клуб Нячанг',body:'Групповые поездки',url:'https://example.test/ru'}];}},
+  {name:'broken',search:async()=>{throw new Error('provider unavailable');}}
+ ];
+ const out=await runNexusSearch({query:'велосипедный клуб Нячанг',intelligence,providers});
+ assert.deepEqual(observed,[{name:'brave',language:'ru'}]);
+ assert.equal(out.results.length,1);
+ assert.equal(out.results[0].url,'https://example.test/ru');
+ assert.ok(out.diagnostics.providerRuns.some(run=>run.provider==='broken'&&run.error?.message==='provider unavailable'));
+});
+
 test('pipeline expands using a profile angle without dropping original anchors',async()=>{
  const seen=[]; const intelligence={model:'test',understandQuery:async()=>({data:{category:'general',sourceScope:'all',dateFilter:'none',location:null,discoveryAngles:[{topic:'beginner rides'}]}}),rerankCandidates:async({candidates})=>({ranked:candidates.map(c=>({id:c.id,relevance:.9}))})};
  const providers=[{name:'web',search:async q=>{seen.push(q);return[];}}]; await runNexusSearch({query:'cycling club',intelligence,providers}); assert.ok(seen.includes('cycling club beginner rides'));
