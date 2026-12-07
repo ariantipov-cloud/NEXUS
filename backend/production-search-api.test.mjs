@@ -114,6 +114,8 @@ test("stale paid-AI reservations are reconciled conservatively and idempotently"
   assert.match(source, /function reconcileStalePaidAiReservations\(\)/);
   assert.match(source, /created_at<now\(\)-interval '15 minutes'/);
   assert.match(source, /FOR UPDATE SKIP LOCKED/);
+  assert.match(source, /AND EXISTS\(SELECT 1 FROM nexus_provider_budget_usage d WHERE d\.user_id=nexus_provider_budget_reservations\.user_id AND d\.period_type='day'/);
+  assert.match(source, /AND EXISTS\(SELECT 1 FROM nexus_provider_budget_usage m WHERE m\.user_id=nexus_provider_budget_reservations\.user_id AND m\.period_type='month'/);
   assert.match(source, /state='settled',actual_units=r\.estimated_units/);
   assert.match(source, /spent_units=u\.spent_units\+s\.estimated_units/);
   assert.match(source, /await reconcileStalePaidAiReservations\(\)/);
