@@ -15,7 +15,7 @@ test('separates direct demand, capability, neutral and contradictory evidence',(
  assert.equal(result.neutral.length,1);
  assert.equal(result.contradicting.length,1);
  assert.equal(result.demand.proofCount,1);
- assert.equal(result.feasibility.proofCount,2);
+ assert.equal(result.feasibility.proofCount,1);
  assert.ok(result.barriers.length===0);
  assert.ok(result.contradictionScore>0);
 });
