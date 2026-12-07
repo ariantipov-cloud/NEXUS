@@ -47,3 +47,15 @@ The verification report includes table count, constraint count, and the control-
 - This drill does not authorize schema migrations, production changes, or deployment.
 
 Older R2 objects without `sha256` metadata are rejected. Create a new verified daily backup with the updated Worker before running the drill.
+
+## Acceptance record
+
+After a successful isolated run, retain a redacted record containing:
+
+- UTC completion time and Railway runner deployment ID;
+- R2 object key, byte count, and verified SHA-256 (never access keys or signed URLs);
+- source and target database names plus hostnames, with credentials removed;
+- restored public-table count, constraint count, extension count, and the non-empty `nexus_observations` control-table result;
+- final process exit code and the exact code revision used for the drill.
+
+A run is not accepted if any field above is missing, if the archive metadata check is skipped, or if the target identity cannot be distinguished from the source. Keep the report outside the production database and do not attach raw connection strings.
