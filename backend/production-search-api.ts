@@ -374,7 +374,7 @@ async function search(raw:string,options:any={}){
   const localDiscovery=i.category==="classifieds"||i.category==="local_events"||!!i.location;
   const languageFiltered=[...unique.values()].map(d=>{
    const text=d.title+" "+d.body;
-   if(!localDiscovery){if(i.language==="ru")return /[\\u0400-\\u04FF]/i.test(text)?d:null;if(i.language==="en")return /[a-z]/i.test(text)&&!/[\\u0400-\\u04FF]/i.test(text)?d:null;return d;}
+   if(!localDiscovery){if(i.language==="ru")return /[\u0400-\u04FF]/i.test(text)?d:null;if(i.language==="en")return /[a-z]/i.test(text)&&!/[\u0400-\u04FF]/i.test(text)?d:null;return d;}
    const cyrillic=(text.match(/[а-яё]/gi)??[]).length,latin=(text.match(/[a-z]/gi)??[]).length,total=cyrillic+latin;
    const wrongLanguageRatio=total?(i.language==="ru"?latin/total:i.language==="en"?cyrillic/total:0):0;
    return {...d,score:Math.max(0,d.score-(wrongLanguageRatio>0.78?0.12:0))};
