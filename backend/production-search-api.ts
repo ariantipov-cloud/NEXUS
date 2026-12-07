@@ -404,7 +404,7 @@ async function search(raw:string,options:any={}){
   }
   if(match)match.push(d);else eventClusters.push([d]);
  }
- const ranked=eventClusters.map(cluster=>{const best=[...cluster].sort((x,y)=>(y.score+(y.imageUrl?0.08:0))-(x.score+(x.imageUrl?0.08:0)))[0];return {...best,eventSourceCount:cluster.length,eventSources:[...new Set(cluster.map(x=>new URL(x.url).hostname.replace(/^www\./,"")))].slice(0,6)};}).sort((x,y)=>{const recency=(d:Doc)=>Math.max(0,1-Math.max(0,now-Date.parse(d.publishedAt??"1970-01-01"))/(30*24*60*60*1000));return (y.score+Math.log2(y.eventSourceCount)*0.10+recency(y)*0.18+(y.imageUrl?0.08:0))-(x.score+Math.log2(x.eventSourceCount)*0.10+recency(x)*0.18+(x.imageUrl?0.08:0));}).slice(0,30);
+ const ranked=eventClusters.map(cluster=>{const best=[...cluster].sort((x,y)=>(y.score-(y.languagePenalty??0)+(y.imageUrl?0.08:0))-(x.score-(x.languagePenalty??0)+(x.imageUrl?0.08:0)))[0];return {...best,eventSourceCount:cluster.length,eventSources:[...new Set(cluster.map(x=>new URL(x.url).hostname.replace(/^www\./,"")))].slice(0,6)};}).sort((x,y)=>{const recency=(d:Doc)=>Math.max(0,1-Math.max(0,now-Date.parse(d.publishedAt??"1970-01-01"))/(30*24*60*60*1000));return (y.score-(y.languagePenalty??0)+Math.log2(y.eventSourceCount)*0.10+recency(y)*0.18+(y.imageUrl?0.08:0))-(x.score-(x.languagePenalty??0)+Math.log2(x.eventSourceCount)*0.10+recency(x)*0.18+(x.imageUrl?0.08:0));}).slice(0,30);
  const sources=new Map<string,{platform:string;externalId:string;title:string;url:string}>();
  for(const d of ranked){
   const host=new URL(d.url).hostname.replace(/^www\\./,"").toLowerCase(),telegram=d.sourceKey.startsWith("telegram:");
