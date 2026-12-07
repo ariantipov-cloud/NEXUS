@@ -89,7 +89,7 @@ test('PostgreSQL backup does not upload when archive validation fails', async ()
  }
 });
 
-test('daily backup uploads once to R2 and skips when today's object already exists',async()=>{
+test("daily backup uploads once to R2 and skips when today's object already exists",async()=>{
  const root=await mkdtemp(join(tmpdir(),'nexus-daily-backup-test-'));
  const {spawn}=fakeSpawn();
  let uploaded=0,unlocked=false;
