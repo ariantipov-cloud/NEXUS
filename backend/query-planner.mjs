@@ -37,7 +37,7 @@ const sameTerm = (a,b) => {
  return min>=8&&n>=7&&n/Math.max(x.length,y.length)>=.8;
 };
 const hasTerm = (tokens,term)=>tokens.some(t=>sameTerm(t,term));
-function detectLanguage(raw){const t=tokenize(raw),ru=t.filter(x=>/[а-яё]/i.test(x)).length,en=t.filter(x=>/[a-z]/i.test(x)).length;return ru>en?'ru':en>ru?'en':'und';}
+function detectLanguage(raw){const value=String(raw??'').normalize('NFKC');const ru=(value.match(/[а-яё]/gi)??[]).length,en=(value.match(/[a-z]/gi)??[]).length;return ru>en?'ru':en>ru?'en':'und';}
 function extractLocations(raw){return LOCATION_ALIASES.filter(x=>x.re.test(raw)).map(x=>x.key);}
 function extractDate(raw){
  const q=raw.toLocaleLowerCase();
