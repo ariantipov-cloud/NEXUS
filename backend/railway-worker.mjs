@@ -56,15 +56,14 @@ export function resolveProfileLocation(profile={}){
  return parts.join(', ').slice(0,160)||null;
 }
 export function buildProfileInterestRows(profile={},intentions=[]){
- // Background discovery must honor the user's explicit profile-learning consent.
- if(profile?.privacy?.allowProfileLearning===false)return [];
+ // Learned profile interests require consent; explicitly saved intentions remain user-directed tasks.
  const rows=[],seen=new Set();
  const add=(value,kind='profile')=>{
   const topic=String(value??'').normalize('NFKC').replace(/\\s+/g,' ').trim().slice(0,240),key=topic.toLocaleLowerCase();
   if(!topic||!isMeaningfulInterest(topic)||seen.has(key))return;
   seen.add(key);rows.push({id:kind+':'+rows.length,topic});
  };
- for(const interest of Array.isArray(profile.interests)?profile.interests:[])add(typeof interest==='string'?interest:interest?.name??interest?.topic);
+ if(profile?.privacy?.allowProfileLearning!==false)for(const interest of Array.isArray(profile.interests)?profile.interests:[])add(typeof interest==='string'?interest:interest?.name??interest?.topic);
  for(const intention of intentions){
   if(intention.status&&intention.status!=='active')continue;
   const keywords=Array.isArray(intention.keywords)?intention.keywords.filter(x=>typeof x==='string').slice(0,6):[];
