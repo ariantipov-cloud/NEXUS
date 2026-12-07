@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {extractOpportunitySignals} from './opportunity-gap-detector.mjs';
-import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,saveCoreObservation,attachOpportunityObservationIds,ensureSchema,extractAndPersistKnowledge,buildProfileInterestRows,resolveProfileLocation,buildOpportunitySignalBatch} from './railway-worker.mjs';
+import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,saveCoreObservation,attachOpportunityObservationIds,ensureSchema,extractAndPersistKnowledge,buildProfileInterestRows,buildWorkerInterestRows,resolveProfileLocation,buildOpportunitySignalBatch} from './railway-worker.mjs';
 
 test('overlap requires evidence from the actual interest terms',()=>{
  assert.equal(overlap('photography','Photography workshop for beginners').coverage,1);
@@ -275,4 +275,19 @@ test('background profile discovery remains enabled unless explicitly disabled',(
   [{title:'Найти маршруты',keywords:['горы'],status:'active'}]
  );
  assert.deepEqual(rows.map(x=>x.topic),['велосипеды','Найти маршруты горы']);
+});
+
+
+test('worker privacy opt-out blocks legacy demo interests as well as profile interests and intentions',()=>{
+ const legacy=[{id:1,topic:'legacy customer leads',legacy:true}];
+ const rows=buildWorkerInterestRows(legacy,{interests:['cycling'],privacy:{allowProfileLearning:false}},[
+  {title:'Find local customers',keywords:['tourism'],status:'active'}
+ ]);
+ assert.deepEqual(rows,[]);
+});
+
+test('worker retains legacy interests when profile learning has not been disabled',()=>{
+ const rows=buildWorkerInterestRows([{id:1,topic:'legacy customer leads',legacy:true}],{privacy:{allowProfileLearning:true}},[]);
+ assert.deepEqual(rows.map(row=>row.topic),['legacy customer leads']);
+ assert.equal(rows[0].legacy,true);
 });
