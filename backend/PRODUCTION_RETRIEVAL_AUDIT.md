@@ -104,34 +104,32 @@ Before changing production behavior, extract a single process-wide exclusive-ope
 
 No production service, deployment, database, variable, or staged Railway patch was changed.
 
-## MTProto library lifecycle finding — 2026-12-07
+## MTProto library lifecycle finding — 2026-12-07 (corrected)
 
-A review of the current upstream teleproto implementation found a concrete mechanism that closely matches the production warning:
+The production source recovered directly from Railway confirms that all three current routes create a client and call client.disconnect() in finally: search, /auth/start and /auth/complete. Search has a process-local queue, but both authentication routes bypass it. The Railway service currently has one replica.
 
-- TelegramBaseClient._setConfig() schedules a delayed config reload.
-- _reloadConfig() later invokes help.GetConfig() and, on failure, logs the exact warning pattern 'help.getConfig failed, retrying in 60s' and schedules another retry.
-- disconnect() stops the update loop, disconnects the sender, resets file state and update state, but does not clear _configTimer or mark the client destroyed.
-- destroy() sets _destroyed, clears _configTimer, calls disconnect, closes the network and destroys update state.
-- Therefore, when an operation calls disconnect() and discards the client, its scheduled config reload can remain alive and later attempt an RPC on the disconnected client. This is a strong source-level explanation for the repeated warning, not yet proof that the exact installed production package version has identical implementation.
+The public teleproto v1.234.0 API documentation confirms that TelegramClient exposes both disconnect() and destroy(). It describes destroy() as disconnecting all senders and removing handlers, while disconnect() preserves handlers. That distinction supports using destroy() for short-lived clients that are discarded after one request. However, the documentation alone does not prove that a delayed config timer is the cause of the production warning.
 
-The live Railway service is configured with the Bun function image ghcr.io/railwayapp/function-bun:1.4.4 and the recovered inline source imports teleproto. The currently published teleproto FAQ explicitly says Bun is not a targeted or tested runtime. The exact installed teleproto version in the live deployment has not yet been established from the available deployment metadata. Runtime compatibility is therefore a separate confirmed risk to resolve, not a reason to switch runtimes blindly.
+Important counter-evidence: the published teleproto v1.224.2 release notes say it fixed disconnect() returning before the underlying TCP socket was actually closed, which had caused overlapping reconnect cycles. They also mention fixes to pending update buffers and state surviving disconnects. The exact teleproto version resolved by the live Railway Bun image is still unknown. Therefore the earlier assertion that the current upstream disconnect() definitely leaves _configTimer active is withdrawn until the exact installed version's source is inspected. The repeated help.getConfig warning remains consistent with a lifecycle race, but the precise mechanism is not yet established.
 
-### Candidate remediation
+The Railway service is running from image ghcr.io/railwayapp/function-bun:1.4.4 and its inline production source imports teleproto. The exact installed teleproto version and Bun compatibility for that version remain unverified.
 
-A non-deployed candidate now:
-1. Serializes search, auth-start and auth-complete through one process-local gate.
-2. Uses client.destroy() at the end of every operation, including failed connection cleanup, instead of only client.disconnect().
-3. Reads pending authentication state inside the gate so an auth-start cannot race with a stale pre-gate DB read.
-4. Preserves the original connect error if cleanup also fails. It now fails closed before connecting if the installed client does not expose destroy(); a disconnect-only fallback would reintroduce the delayed-timer risk.
+### Candidate remediation completed (not deployed)
 
-### Remaining verification
+1. A single process-local exclusive-operation gate now covers search, /auth/start and /auth/complete.
+2. Candidate clients are fully destroyed with client.destroy() after every operation.
+3. A failed connect triggers destroy() cleanup while preserving the original connection error.
+4. The candidate fails closed before connecting if destroy() is unavailable; it will not silently fall back to disconnect().
+5. /auth/complete reads pending auth state only after entering the gate, preventing stale state from racing with /auth/start.
+6. Tests cover gate ordering, failed-operation release, client cleanup, unsupported destroy(), and route-level lifecycle contracts.
 
-- Establish the exact teleproto version resolved by the live deployment and compare its disconnect() / destroy() implementation.
-- Run a minimal fake-timer or instrumented library test proving disconnect() leaves the config timer active while destroy() clears it.
-- Verify whether the deployed Bun runtime is actually causing incompatibility; compare under a supported Node.js runtime in an isolated non-production environment.
-- Run the candidate's lifecycle tests and full backend CI.
-- Do not deploy this candidate until compatibility is proven and explicit production approval is given.
+Backend CI and retrieval-core CI passed on the latest verified candidate revision. This is test evidence for the candidate, not a live production fix.
 
-This narrows the repeated warning to a likely library lifecycle bug: the service currently calls disconnect() where the upstream implementation's full teardown is destroy(). It does not establish that all MTProto transport failures are fixed.
+### Remaining proof required before deployment
 
-The current Railway MTProto service configuration reports one replica in the IAD region. The process-local operation gate therefore covers the currently configured topology; if replica count is increased later, the gate will no longer coordinate all clients and must be replaced or supplemented with cross-replica coordination.
+- Identify the exact teleproto package version used by the running Bun image and inspect that version's disconnect()/destroy() implementation.
+- Build an isolated fake-timer/library harness to determine whether a delayed config retry survives disconnect() and is cleared by destroy().
+- Reproduce the production warning under the exact runtime/package combination, then verify whether destroy() removes it.
+- Test supported Node runtime compatibility separately; do not switch runtime based only on documentation.
+- Keep the candidate undeployed until the above evidence is collected and explicit production approval is given.
+
