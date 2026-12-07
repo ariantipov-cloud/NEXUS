@@ -56,3 +56,83 @@ test('GET opportunity detail returns 404 rather than disclosing cross-tenant rec
  assert.equal(response.status,404);
  assert.deepEqual(await response.json(),{error:'opportunity_not_found'});
 });
+
+
+test('owner session endpoint issues a token before bearer authentication and rate-limits attempts',async()=>{
+ let authenticated=0,limited=null;
+ const h=createApiV1Handler({
+  authenticate:async()=>{authenticated++;return{id:'unexpected'};},
+  discovery:{},sources:{listPublicStatus:async()=>[]},
+  rateLimit:async(userId,method,path)=>(limited={userId,method,path},true),
+  issueSession:async(secret)=>secret==='correct-owner-secret-that-is-long-enough'?{accessToken:'signed.jwt.token',tokenType:'Bearer',expiresAt:1234}:null
+ });
+ const ok=await h(req('/api/v1/auth/session','POST',{secret:'correct-owner-secret-that-is-long-enough'}));
+ assert.equal(ok.status,200);
+ assert.deepEqual(await ok.json(),{accessToken:'signed.jwt.token',tokenType:'Bearer',expiresAt:1234});
+ assert.deepEqual(limited,{userId:'nexus-owner-login',method:'POST',path:'/api/v1/auth/session'});
+ assert.equal(authenticated,0);
+ const denied=await h(req('/api/v1/auth/session','POST',{secret:'incorrect-owner-secret-that-is-long-enough'}));
+ assert.equal(denied.status,401);
+ assert.equal(authenticated,0);
+});
+
+test('owner session endpoint fails closed when disabled, rate limited or given malformed input',async()=>{
+ const base={authenticate:async()=>({id:'u1'}),discovery:{},sources:{listPublicStatus:async()=>[]}};
+ let h=createApiV1Handler(base);
+ assert.equal((await h(req('/api/v1/auth/session','POST',{secret:'a-long-enough-owner-login-secret-value'}))).status,503);
+ h=createApiV1Handler({...base,issueSession:async()=>({accessToken:'token'}),rateLimit:async()=>false});
+ assert.equal((await h(req('/api/v1/auth/session','POST',{secret:'a-long-enough-owner-login-secret-value'}))).status,429);
+ h=createApiV1Handler({...base,issueSession:async()=>({accessToken:'token'})});
+ assert.equal((await h(req('/api/v1/auth/session','POST',{secret:'short'}))).status,400);
+ assert.equal((await h(req('/api/v1/auth/session','POST',{secret:'a-long-enough-owner-login-secret-value',userId:'spoof'}))).status,400);
+});
+
+
+test('intention creation is authenticated, tenant-scoped and rejects identity spoofing',async()=>{
+ const calls=[];
+ const discovery={
+  addIntention:async(userId,input)=>(calls.push(['add',userId,input]),{id:'intent-123',...input}),
+  getContext:async userId=>(calls.push(['context',userId]),{activeIntentions:[{id:'intent-123',title:'Find local customers'}]})
+ };
+ const h=createApiV1Handler({authenticate:async()=>({id:'tenant-owner'}),discovery,sources:{listPublicStatus:async()=>[]}});
+ const created=await h(req('/api/v1/me/intentions','POST',{title:'Find local customers',keywords:['Nha Trang','excursions'],priority:5}));
+ assert.equal(created.status,201);
+ assert.equal(calls[0][1],'tenant-owner');
+ assert.equal(calls[0][2].title,'Find local customers');
+ const context=await h(req('/api/v1/me/context'));
+ assert.equal(context.status,200);
+ assert.equal((await context.json()).activeIntentions[0].id,'intent-123');
+ assert.equal(calls[1][1],'tenant-owner');
+ const spoofed=await h(req('/api/v1/me/intentions','POST',{title:'Spoof',userId:'another-tenant'}));
+ assert.equal(spoofed.status,400);
+});
+
+test('intention status updates are tenant-scoped and validate IDs and status',async()=>{
+ let call=null;
+ const discovery={updateIntentionStatus:async(userId,id,status)=>(call={userId,id,status},{id,status})};
+ const h=createApiV1Handler({authenticate:async()=>({id:'tenant-owner'}),discovery,sources:{listPublicStatus:async()=>[]}});
+ const updated=await h(req('/api/v1/me/intentions/intent-123','PATCH',{status:'paused'}));
+ assert.equal(updated.status,200);
+ assert.deepEqual(call,{userId:'tenant-owner',id:'intent-123',status:'paused'});
+ assert.equal((await h(req('/api/v1/me/intentions/invalid%21id','PATCH',{status:'paused'}))).status,400);
+ assert.equal((await h(req('/api/v1/me/intentions/intent-123','PATCH',{status:'deleted'}))).status,400);
+});
+
+test('profile writes are authenticated, tenant-scoped and reject identity spoofing',async()=>{
+ let saved=null,contextUser=null;
+ const discovery={
+  saveProfile:async(userId,input)=>(saved={userId,input},{userId,...input}),
+  getContext:async userId=>(contextUser=userId,{interests:['cycling'],privacy:{allowProfileLearning:false}})
+ };
+ const h=createApiV1Handler({authenticate:async()=>({id:'owner-tenant'}),discovery,sources:{listPublicStatus:async()=>[]}});
+ const response=await h(req('/api/v1/me/profile','PUT',{interests:['cycling'],privacy:{allowProfileLearning:false,useLocation:false}}));
+ assert.equal(response.status,200);
+ assert.equal(saved.userId,'owner-tenant');
+ assert.equal(saved.input.privacy.allowProfileLearning,false);
+ const context=await h(req('/api/v1/me/context'));
+ assert.equal(context.status,200);
+ assert.equal(contextUser,'owner-tenant');
+ assert.equal((await context.json()).privacy.allowProfileLearning,false);
+ const spoofed=await h(req('/api/v1/me/profile','PUT',{userId:'other-tenant',interests:['private']}));
+ assert.equal(spoofed.status,400);
+});

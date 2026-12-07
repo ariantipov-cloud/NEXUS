@@ -6,6 +6,15 @@ import {normalizeFeedback} from './feedback.mjs';
 function requireUser(userId){if(typeof userId!=='string'||!userId.trim())throw new TypeError('Authenticated userId is required');return userId;}
 const OPPORTUNITY_FEEDBACK=new Set(['useful','not_relevant','already_seen','save','dismiss','validated','actionable','invalidated']);
 const OPPORTUNITY_FEEDBACK_REASONS=new Set(['demand','buyer','evidence','feasibility','timing','novelty','market','commercial','risk','competition']);
+export function buildConsentScopedDiscoveryContext(profile={},intentions=[]){
+ const learningAllowed=profile?.privacy?.allowProfileLearning!==false;
+ return {
+  profile:{...(profile??{}),location:profile?.privacy?.useLocation===true?profile.location:null},
+  intentions:Array.isArray(intentions)?intentions:[],
+  learningAllowed
+ };
+}
+
 export function createDiscoveryService({profiles,intentions,observations,matches,feedback,knowledge=null,opportunities=null,engine=createDiscoveryEngine(),opportunityEngine=createOpportunityEngine()}){
  if(!profiles||!intentions||!observations||!matches||!feedback)throw new TypeError('All repositories are required');
  return {
@@ -28,15 +37,16 @@ export function createDiscoveryService({profiles,intentions,observations,matches
    for(const event of feedbackEvents)feedbackByCandidate[event.candidateId]=(feedbackByCandidate[event.candidateId]??0)+(feedbackWeights[event.type]??0)*(event.confidence==='strong'?1.5:1);
    const rankingModel=learningAllowed&&feedbackEvents.length?learnRankingWeights(feedbackEvents):null;
    const previousLifecycleStates=Object.fromEntries(previousOpportunities.filter(x=>x.fingerprint&&x.dimensions?.lifecycle?.state).map(x=>[x.fingerprint,x.dimensions.lifecycle.state]));
-   const discoveryProfile={...(profile??{}),location:profile?.privacy?.useLocation===true?profile.location:null};
-   const result=await engine.discover({candidates:recent,profile:discoveryProfile,intentions:activeIntentions,knowledgeGraph,feedbackByCandidate,rankingModel,previousLifecycleStates,priorOpportunities:previousOpportunities,limit});
+   const consentContext=buildConsentScopedDiscoveryContext(profile??{},activeIntentions);
+   const discoveryProfile=consentContext.profile,discoveryIntentions=consentContext.intentions;
+   const result=await engine.discover({candidates:recent,profile:discoveryProfile,intentions:discoveryIntentions,knowledgeGraph,feedbackByCandidate,rankingModel,previousLifecycleStates,priorOpportunities:previousOpportunities,limit});
    const byId=new Map(recent.map(candidate=>[String(candidate.id),candidate])),persisted=[];
    for(const item of result.items){const candidateId=item.id??item.evidence.find(x=>x.id)?.id;const row=await matches.upsert(userId,candidateId,item.score,item.match.explanations);persisted.push({...item,candidate:byId.get(String(candidateId))??null,matchRecordId:row.id});}
    // Opportunity discovery scans the full recent pool that matches at least one user interest or active intention,
    // not only the top-N representative clusters returned by the feed. This preserves weak cross-domain signals.
    const opportunitySignalMap=new Map();
    for(const candidate of recent){
-    const match=matchDiscoveryCandidate(candidate,discoveryProfile,activeIntentions);
+    const match=matchDiscoveryCandidate(candidate,discoveryProfile,discoveryIntentions);
     if(!match.accepted||match.score<.08)continue;
     opportunitySignalMap.set(String(candidate.id),{...candidate,profileRelevance:match.score,profileMatchReasons:match.explanations??[]});
    }
@@ -49,7 +59,7 @@ export function createDiscoveryService({profiles,intentions,observations,matches
     opportunitySignalMap.set(id,{...source,...prior,title:evidence.title??source.title??item.title,source:evidence.source??source.source??item.source,provider:evidence.source??source.provider??item.source,url:evidence.url??source.url??item.url,publishedAt:evidence.publishedAt??source.publishedAt??item.publishedAt,profileRelevance:prior?.profileRelevance??item.match?.score??0,profileMatchReasons:prior?.profileMatchReasons??item.match?.explanations??[],temporal:item.temporal??null,graphConnections:item.graphConnections??[]});
    }
    const opportunitySignals=[...opportunitySignalMap.values()];
-   const opportunityResult=await opportunityEngine.discover({signals:opportunitySignals,profile:discoveryProfile,knowledgeGraph,feedbackEvents:learningAllowed?opportunityFeedback:[],previousLifecycleStates,priorOpportunities:previousOpportunities,now:Date.now(),limit:opportunityLimit});
+   const opportunityResult=await opportunityEngine.discover({signals:opportunitySignals,profile:discoveryProfile,knowledgeGraph,feedbackEvents:consentContext.learningAllowed?opportunityFeedback:[],previousLifecycleStates,priorOpportunities:previousOpportunities,now:Date.now(),limit:opportunityLimit});
    const savedOpportunities=[];
    for(const opportunity of opportunityResult.items){const saved=opportunities?.upsert?await opportunities.upsert(userId,opportunity):null;savedOpportunities.push({...opportunity,id:saved?.id??opportunity.id,recordId:saved?.id??null,firstSeen:saved?.firstSeen??null,lastSeen:saved?.lastSeen??null});}
    const expiredOpportunities=opportunities?.expireStale?await opportunities.expireStale(userId,{staleDays:45}):0;

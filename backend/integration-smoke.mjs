@@ -7,7 +7,7 @@ import {createNexusRuntime} from './server.mjs';
 import {createPostgresKnowledgeRepository} from './postgres-knowledge-repository.mjs';
 import {normalizeObservation,normalizeEntity,normalizeRelationship} from './information-model.mjs';
 import {createPostgresRepositories} from './postgres-repositories.mjs';
-import {saveCoreObservation,ensureSchema} from './railway-worker.mjs';
+import {saveCoreObservation,ensureSchema,buildWorkerInterestRows} from './railway-worker.mjs';
 import {createOpportunityEngine} from './opportunity-engine.mjs';
 import {exportTenantOpportunityDataset} from './opportunity-dataset-exporter.mjs';
 import {createDiscoveryService} from './discovery-service.mjs';
@@ -47,6 +47,12 @@ try{
  const repositories=createPostgresRepositories(pool);
  await repositories.profiles.upsert('ci-worker-user',createProfile({userId:'ci-worker-user',language:'en',interests:['hotel'],privacy:{allowProfileLearning:true}}));
  const discovery=createDiscoveryService(repositories);
+ const intention=await discovery.addIntention('ci-worker-user',{title:'Find hotel automation buyers',keywords:['guest support'],category:'business',priority:5});
+ assert.ok(intention.id,'Explicit user intentions must persist in PostgreSQL');
+ const context=await discovery.getContext('ci-worker-user');
+ assert.equal(context.activeIntentions[0].id,intention.id,'Authenticated context must hydrate the active intention');
+ const workerInterestRows=buildWorkerInterestRows([],{interests:['hotel'],privacy:{allowProfileLearning:false}},context.activeIntentions);
+ assert.deepEqual(workerInterestRows.map(row=>row.topic),['Find hotel automation buyers guest support'],'Worker must preserve explicit intentions while profile learning is disabled');
  const feed=await discovery.discover('ci-worker-user',{limit:50,opportunityLimit:20});
  assert.ok(feed.items.length>0,'Authenticated discovery must expose Worker observations');
  const savedOpportunity=feed.opportunities.find(x=>x.evidence.length>=3);
@@ -71,6 +77,16 @@ try{
  assert.ok(evidenceLinks.rows.every(row=>workerSignals.some(signal=>signal.id===row.observation_id)),'Every normalized evidence link must resolve to a worker observation');
  const opportunityFeedback=await discovery.recordOpportunityFeedback('ci-worker-user',{opportunityId:savedOpportunity.id,type:'useful'});
  assert.ok(opportunityFeedback.id,'Opportunity feedback must be persisted for the authenticated user');
+ // Disabling feedback learning must stop both discovery and opportunity feedback from influencing ranking,
+ // while explicitly saved intentions remain available to the matching/worker path.
+ await repositories.profiles.upsert('ci-worker-user',createProfile({userId:'ci-worker-user',language:'en',interests:['hotel'],privacy:{allowProfileLearning:false}}));
+ const consentFeed=await discovery.discover('ci-worker-user',{limit:50,opportunityLimit:20});
+ assert.equal(consentFeed.diagnostics.feedbackEventsUsed,0,'Profile feedback must not influence discovery when learning consent is disabled');
+ assert.equal(consentFeed.diagnostics.opportunityFeedbackEventsUsed,0,'Opportunity feedback must not influence ranking when learning consent is disabled');
+ const consentContext=await discovery.getContext('ci-worker-user');
+ assert.equal(consentContext.activeIntentions[0].id,intention.id,'Explicit intentions must remain active when feedback learning is disabled');
+ const consentWorkerRows=buildWorkerInterestRows([],{interests:['hotel'],privacy:{allowProfileLearning:false}},consentContext.activeIntentions);
+ assert.deepEqual(consentWorkerRows.map(row=>row.topic),['Find hotel automation buyers guest support'],'Worker must continue matching explicit intentions without feedback learning');
 
 
  const knowledge=createPostgresKnowledgeRepository(pool);

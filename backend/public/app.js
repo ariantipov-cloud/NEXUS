@@ -95,22 +95,40 @@
     $('#city').value = context.savedLocation?.city || context.location?.city || '';
     $('#use-location').checked = context.privacy?.useLocation === true;
     $('#learn-profile').checked = context.privacy?.allowProfileLearning === true;
-    setConnected(true); setMessage('Контекст загружен. Возможности и находки обновлены.'); render();
+    setConnected(true); setMessage('Контекст загружен. Возможности и находки обновлены.'); render(); window.dispatchEvent(new CustomEvent('nexus:authenticated'));
   };
   $('#api-base').value = state.apiBase;
-  $('#api-token').value = state.token;
   $('#connection-form').addEventListener('submit', async (event) => {
     event.preventDefault();
     try {
       const base = $('#api-base').value.trim().replace(/\/$/, '');
       let parsedBase; try { parsedBase = new URL(base); } catch { throw new Error('Адрес API недействителен.'); }
       if (parsedBase.origin !== location.origin) throw new Error('API должен работать на том же домене, что и NEXUS.');
-      state.apiBase = location.origin; state.token = $('#api-token').value.trim();
-      sessionStorage.setItem('nexus.accessToken', state.token);
+      state.apiBase = location.origin;
+      const loginSecret = $('#api-token').value;
+      if (loginSecret) {
+        state.token = '';
+        sessionStorage.removeItem('nexus.accessToken');
+        const response = await fetch(state.apiBase + '/api/v1/auth/session', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ secret: loginSecret })
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok || typeof payload.accessToken !== 'string') {
+          throw new Error(payload.error || ('HTTP ' + response.status));
+        }
+        state.token = payload.accessToken;
+        sessionStorage.setItem('nexus.accessToken', state.token);
+        $('#api-token').value = '';
+      } else if (!state.token) {
+        throw new Error('Введи секрет владельца NEXUS.');
+      }
       await load();
     } catch (error) { setConnected(false); setMessage(error.message, true); }
   });
   $('#refresh-button').addEventListener('click', async () => { try { await load(); } catch (error) { setMessage(error.message, true); } });
+  window.addEventListener('nexus:refresh', () => { if (state.token) load().catch(error => setMessage(error.message, true)); });
   $('#profile-form').addEventListener('submit', async (event) => {
     event.preventDefault();
     try {
@@ -153,7 +171,7 @@
     try {
       const isOpportunity = Boolean(button.dataset.feedback);
       await api(isOpportunity ? '/api/v1/opportunities/' + encodeURIComponent(id) + '/feedback' : '/api/v1/discover/' + encodeURIComponent(id) + '/feedback', {method:'POST',body:JSON.stringify({type})});
-      button.disabled = true; button.textContent = 'Учтено ✓'; setMessage('Оценка сохранена и будет учтена в персонализации.');
+      button.disabled = true; button.textContent = 'Учтено ✓'; setMessage('Оценка сохранена. Использование её для обучения зависит от настроек приватности.');
     } catch (error) { setMessage(error.message, true); }
   });
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('/sw.js').catch(() => {});

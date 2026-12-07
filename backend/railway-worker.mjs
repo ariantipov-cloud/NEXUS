@@ -56,21 +56,32 @@ export function resolveProfileLocation(profile={}){
  return parts.join(', ').slice(0,160)||null;
 }
 export function buildProfileInterestRows(profile={},intentions=[]){
+ // Learned profile interests require consent; explicitly saved intentions remain user-directed tasks.
  const rows=[],seen=new Set();
  const add=(value,kind='profile')=>{
   const topic=String(value??'').normalize('NFKC').replace(/\\s+/g,' ').trim().slice(0,240),key=topic.toLocaleLowerCase();
   if(!topic||!isMeaningfulInterest(topic)||seen.has(key))return;
   seen.add(key);rows.push({id:kind+':'+rows.length,topic});
  };
- for(const interest of Array.isArray(profile.interests)?profile.interests:[])add(typeof interest==='string'?interest:interest?.name??interest?.topic);
+ // Explicit intentions are user-directed tasks, so keep them ahead of learned interests.
  for(const intention of intentions){
   if(intention.status&&intention.status!=='active')continue;
   const keywords=Array.isArray(intention.keywords)?intention.keywords.filter(x=>typeof x==='string').slice(0,6):[];
   add([intention.title,...keywords].filter(Boolean).join(' '),'intention');
  }
+ if(profile?.privacy?.allowProfileLearning!==false)for(const interest of Array.isArray(profile.interests)?profile.interests:[])add(typeof interest==='string'?interest:interest?.name??interest?.topic);
  return rows.slice(0,MAX_INTERESTS);
 }
 
+export function buildWorkerInterestRows(legacyRows=[],profile={},intentions=[]){
+ // Explicit opt-out applies to every personal-interest source, including legacy demo rows.
+ const permitted=profile?.privacy?.allowProfileLearning!==false;
+ const profileRows=buildProfileInterestRows(profile,intentions);
+ const explicit=profileRows.filter(row=>row.id.startsWith('intention:'));
+ const learned=[...(permitted&&Array.isArray(legacyRows)?legacyRows:[]),...profileRows.filter(row=>!row.id.startsWith('intention:'))];
+ const seen=new Set();
+ return [...explicit,...learned].filter(row=>{const key=String(row.topic??'').toLocaleLowerCase();if(!key||seen.has(key))return false;seen.add(key);return true;}).slice(0,MAX_INTERESTS);
+}
 export function isMeaningfulInterest(topic){return unique(tokens(topic)).some(term=>!GENERIC_INTEREST_TERMS.has(term));}
 export function buildSynergyQuery(left,right){
  const a=String(left??'').normalize('NFKC').trim().replace(/\s+/g,' '),b=String(right??'').normalize('NFKC').trim().replace(/\s+/g,' ');
@@ -234,9 +245,7 @@ async function run(){
   let opportunityRuns=0,opportunitySignalsScanned=0,opportunityCandidates=0,opportunityItems=0,opportunityPersisted=0,opportunityEvidenceLinksPersisted=0,opportunityValidated=0,opportunityActionable=0,opportunitySamples=[],opportunityErrors=[];
   for(const user of users){
    const legacyInterests=hasDemoInterests&&user.legacyId?await client.query('SELECT id,topic,TRUE AS legacy FROM nexus_demo_interests WHERE user_id=$1 ORDER BY id LIMIT $2',[user.legacyId,MAX_INTERESTS]):{rows:[]};
-   const profileInterests=buildProfileInterestRows(user.profile??{},user.intentions??[]);
-   const mergedInterests=[...legacyInterests.rows,...profileInterests],seenTopics=new Set();
-   const interests=mergedInterests.filter(row=>{const key=String(row.topic).toLocaleLowerCase();if(seenTopics.has(key))return false;seenTopics.add(key);return true;}).slice(0,MAX_INTERESTS);
+   const interests=buildWorkerInterestRows(legacyInterests.rows,user.profile??{},user.intentions??[]);
    if(!interests.length)continue;
    userCount++;
    const activeInterests=interests.filter(interest=>isMeaningfulInterest(interest.topic));
