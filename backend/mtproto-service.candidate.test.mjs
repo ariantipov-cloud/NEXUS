@@ -24,6 +24,6 @@ test("candidate creates and disconnects clients inside guarded authentication op
 });
 
 test("read-only production snapshot remains separate from the candidate", () => {
-  assert.match(source, /READ-ONLY SNAPSHOT/);
+  assert.match(source, /CANDIDATE COPY based on the read-only live Railway MTProto source snapshot/);
   assert.match(source, /not wired into build or deployment/);
 });
