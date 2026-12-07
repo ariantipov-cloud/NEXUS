@@ -7,6 +7,13 @@ test('normalizes candidates and strips tracking parameters',()=>{
  const x=normalizeCandidate('brave',{title:' T ',url:'https://EXAMPLE.com/a?utm_source=x#top',description:'<b>Body</b>'});
  assert.equal(x.canonicalUrl,'https://example.com/a'); assert.equal(x.body,'Body');
 });
+
+test('canonical URLs merge www, tracking parameters and query parameter order',()=>{
+ const a=normalizeCandidate('brave',{url:'https://www.Example.com/story?b=2&utm_source=feed&a=1#section'});
+ const b=normalizeCandidate('telegram',{url:'https://example.com/story?a=1&b=2&fbclid=tracking'});
+ assert.equal(a.canonicalUrl,'https://example.com/story?a=1&b=2');
+ assert.equal(a.canonicalUrl,b.canonicalUrl);
+});
 test('Brave adapter sends key in header and maps results',async()=>{
  let seen; const provider=createBraveProvider({apiKey:'test-secret',fetchImpl:async(url,init)=>{seen={url,init};return {ok:true,json:async()=>({web:{results:[{title:'Workshop',url:'https://x.test',description:'Clay class'}]}})};}});
  const rows=await provider.search('pottery class');
