@@ -199,6 +199,20 @@ test('orchestration timeout aborts the underlying provider request',async()=>{
  assert.equal(out.providerRuns[0].error.message,'orchestrator_timeout');
 });
 
+test('orchestration timeout abort reaches the actual provider fetch signal',async()=>{
+ const signals=[];
+ const brave=createBraveProvider({apiKey:'test-key',fetchImpl:async(_url,options)=>new Promise((resolve,reject)=>{
+  signals.push(options.signal);
+  const abort=()=>reject(new DOMException('Aborted','AbortError'));
+  if(options.signal.aborted)abort();
+  else options.signal.addEventListener('abort',abort,{once:true});
+ })});
+ const out=await searchProviders({plan:{execution:[{query:'cycling club'}],intent:{category:'general',sourceScope:'all',dateFilter:'none'},language:'en'},providers:[{...brave,orchestrationTimeoutMs:250}],timeoutMs:1000});
+ assert.equal(signals.length,1);
+ assert.equal(signals[0].aborted,true);
+ assert.equal(out.providerRuns[0].count,0);
+});
+
 test('provider normalization rejects non-web and credential-bearing evidence URLs',()=>{
  for(const url of ['javascript:alert(1)','data:text/html,unsafe','ftp://example.com/file','https://user:pass@example.com/private','/relative/path']){
   const row=normalizeCandidate('untrusted',{title:'Untrusted source',url});
