@@ -77,3 +77,12 @@ test("provider success count is based on successful runs, not configured provide
   assert.doesNotMatch(source, /providerCount:activeProviders\.length/);
   assert.match(source, /i\.language,providerRuns\.filter\(x=>x\.status==="success"\)\.length,ranked\.length/);
 });
+
+test("provider URLs are canonicalized before deduplication and persistence", () => {
+  assert.match(source, /function canonicalUrl\(raw:any\)/);
+  assert.match(source, /url\.hostname\.toLowerCase\(\)\.replace\(\/\^www\\\\\.\//);
+  assert.match(source, /utm_\[a-z0-9_\]\+\|fbclid\|gclid\|dclid\|mc_cid\|mc_eid/);
+  assert.match(source, /url\.searchParams\.sort\(\)/);
+  assert.match(source, /const url=canonicalUrl\(row\.url\?\?row\.link\?\?row\.href\?\?""\)/);
+  assert.match(source, /if\(url\.protocol!=="http:"&&url\.protocol!=="https:"\)return ""/);
+});
