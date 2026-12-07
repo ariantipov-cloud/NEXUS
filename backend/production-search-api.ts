@@ -5,7 +5,7 @@
 // controlled migration from Railway's inline startCommand into version-controlled source.
 // Do not deploy this snapshot without review, tests, and explicit approval.
 
-import { withAbortableDeadline } from "./search-api-runtime.mjs";
+import { withAbortableDeadline, normalizeProviderFetchError } from "./search-api-runtime.mjs";
 
 type Intent={raw:string;normalized:string;terms:string[];language:string;category:"news"|"general"|"local_events"|"classifieds";location:string|null;searchQuery?:string;sourceScope:"telegram"|"web"|"all";dateFilter:"7d"|"30d"|"none"};
 const PORT=Number(Bun.env.PORT??3000);
@@ -57,15 +57,6 @@ function normalizeDoc(provider:string,row:any):Doc{
  let imageUrl=null;
  try{const u=new URL(imageRaw);if(u.protocol==="https:")imageUrl=u.toString();}catch{}
  return {url,title,body,publishedAt:validDate(row.publishedAt??row.published_date??row.published_at??row.date??row.seendate),imageUrl,provider,sourceKey,score:Math.max(0,Math.min(1,Number(row.score??row.relevance??0.55)||0.55))};
-}
-function normalizeProviderFetchError(error:any,parentSignal:AbortSignal|undefined,provider:string,timeoutMs:number){
- if(parentSignal?.aborted)return parentSignal.reason??error;
- if(error?.name==="TimeoutError"||error?.name==="AbortError"){
-  const timeout=new Error(provider+" request timed out after "+timeoutMs+"ms") as any;
-  timeout.name="TimeoutError";timeout.code="provider_timeout";timeout.timeoutMs=timeoutMs;
-  return timeout;
- }
- return error;
 }
 
 async function fetchJson(url:string,init:any={},timeoutMs=4500,parentSignal?:AbortSignal){
