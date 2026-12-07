@@ -9,7 +9,10 @@ import {normalizeInterest} from './profile-model.mjs';
  * evidence-backed entities/relations or a semantic model, never a hand-written
  * list that silently makes unrelated concepts interchangeable.
  */
-const tokens=value=>[...new Set((normalizeInterest(value).normalize('NFKC').toLocaleLowerCase().match(/[\p{L}\p{N}]{2,}/gu)??[]).map(normalizeToken).filter(token=>token.length>=2))];
+const tokens=value=>{
+ const text=Array.isArray(value)?value.map(normalizeInterest).filter(Boolean).join(' '):normalizeInterest(value);
+ return [...new Set((text.normalize('NFKC').toLocaleLowerCase().match(/[\p{L}\p{N}]{2,}/gu)??[]).map(normalizeToken).filter(token=>token.length>=2))];
+};
 
 export function interestCoverage(interest,text){
  const terms=tokens(interest),found=new Set(tokens(text));
