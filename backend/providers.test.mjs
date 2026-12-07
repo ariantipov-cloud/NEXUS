@@ -115,7 +115,40 @@ test('OSM adapter geocodes only explicit locations and returns bounded mapped fe
  assert.deepEqual(await p.search('parks nearby',{}),[]);assert.equal(calls.length,0);
  const rows=await p.search('parks nearby',{locations:['nha_trang'],limit:5});
  assert.equal(calls.length,2);assert.equal(rows[0].provider,'osm');assert.equal(rows[0].title,'Beach Park');assert.match(rows[0].url,/openstreetmap\.org\/node\/42/);
- const overpass=decodeURIComponent(calls[1].init.body);assert.match(overpass,/around:5000,12\.2388,109\.1967/);assert.equal(p.maxQueriesPerRun,1);
+ const overpass=new URLSearchParams(calls[1].init.body).get('data')??'';assert.match(overpass,/around:5000,12\.2388,109\.1967/);assert.equal(p.maxQueriesPerRun,1);
+});
+test('OSM filters POIs by requested category and keeps category caches separate',async()=>{
+ const overpassBodies=[];
+ const p=createOsmProvider({minIntervalMs:0,fetchImpl:async(url,init={})=>{
+  if(String(url).includes('nominatim'))return{ok:true,json:async()=>[{lat:'12.2',lon:'109.1',display_name:'Nha Trang, Vietnam'}]};
+  overpassBodies.push(new URLSearchParams(init.body??'').get('data')??'');
+  return{ok:true,json:async()=>({elements:[
+   {type:'node',id:1,lat:12.2,lon:109.1,tags:{name:'Cafe One',amenity:'cafe'}},
+   {type:'node',id:2,lat:12.2,lon:109.1,tags:{name:'Central Park',leisure:'park'}},
+   {type:'node',id:3,lat:12.2,lon:109.1,tags:{name:'Bike Rental',amenity:'bicycle_rental'}}
+  ]})};
+ }});
+ const food=await p.search('кафе Нячанг',{locations:['Nha Trang']});
+ assert.deepEqual(food.map(row=>row.title),['Cafe One']);
+ assert.match(overpassBodies[0],/amenity/);assert.doesNotMatch(overpassBodies[0],/leisure/);
+ const parks=await p.search('парки Нячанг',{locations:['Nha Trang']});
+ assert.deepEqual(parks.map(row=>row.title),['Central Park']);
+ assert.match(overpassBodies[1],/leisure/);assert.equal(overpassBodies.length,2);
+});
+test('OSM skips queries with no recognizable place category',async()=>{
+ let calls=0;const p=createOsmProvider({minIntervalMs:0,fetchImpl:async()=>{calls++;return{ok:true,json:async()=>[]};}});
+ assert.deepEqual(await p.search('find new opportunities',{locations:['Nha Trang']}),[]);
+ assert.equal(calls,0);
+});
+test('OSM maps Russian cycling queries to bicycle-specific Overpass filters',async()=>{
+ let body='';const p=createOsmProvider({minIntervalMs:0,fetchImpl:async(url,init={})=>{
+  if(String(url).includes('nominatim'))return{ok:true,json:async()=>[{lat:'12.2',lon:'109.1'}]};
+  body=new URLSearchParams(init.body??'').get('data')??'';
+  return{ok:true,json:async()=>({elements:[{type:'node',id:4,lat:12.2,lon:109.1,tags:{name:'Cycle Route',route:'bicycle'}}]})};
+ }});
+ const rows=await p.search('веломаршруты Нячанг',{locations:['Nha Trang']});
+ assert.equal(rows[0].title,'Cycle Route');
+ assert.match(body,/route.*bicycle/);assert.match(body,/bicycle_rental/);assert.match(body,/cycleway/);
 });
 test('OSM adapter does not query beyond its configured radius cap',async()=>{
  let body='';const p=createOsmProvider({radiusMeters:50000,minIntervalMs:0,fetchImpl:async(url,init={})=>{if(String(url).includes('nominatim'))return{ok:true,json:async()=>[{lat:'1',lon:'2'}]};body=(new URLSearchParams(init.body??'')).get('data')??'';return{ok:true,json:async()=>({elements:[]})};}});
