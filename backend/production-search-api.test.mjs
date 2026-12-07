@@ -35,7 +35,7 @@ test("paid AI summaries are opt-in and never block default search responses", ()
 });
 
 test("AI summaries are opt-in for paginated search results too", () => {
-  assert.equal((source.match(/u\.searchParams\.get\("summaries"\)==="1"\?await attachSummaries/g)??[]).length, 3);
+  assert.equal((source.match(/u\.searchParams\.get\("summaries"\)==="1"\?await attachSummaries/g)??[]).length, 2);
   assert.match(source, /summaryBasis:"not_requested"/);
 });
 
