@@ -3,13 +3,10 @@
  * This is a baseline, not a replacement for a capable reasoning model.
  */
 import {buildQueryPlan,rankCandidates} from './query-planner.mjs';
+import {normalizeInterest} from './profile-model.mjs';
 
 const STOP=new Set('найди найти покажи мне пожалуйста хочу ищу нужен нужна нужно для в на по с со и или the a an find search please want need looking for'.split(' '));
-const asText=value=>{
- if(typeof value==='string'||typeof value==='number')return String(value);
- if(value&&typeof value==='object')return String(value.title??value.name??value.label??value.value??'');
- return '';
-};
+const asText=value=>normalizeInterest(value);
 const words=value=>(String(value??'').toLowerCase().match(/[\p{L}\p{N}]+/gu)??[]).filter(x=>x.length>2&&!STOP.has(x));
 const overlap=(a,b)=>{const set=new Set(b);return a.filter(x=>set.has(x)).length;};
 const activeIntentionTerms=profile=>{
