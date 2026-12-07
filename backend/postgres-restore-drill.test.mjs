@@ -18,6 +18,7 @@ test('restore drill rejects missing, same, and non-disposable targets',()=>{
  assert.throws(()=>assertRestoreTargetIsIsolated({sourceUrl,targetUrl:''}),/test_database_url_required/);
  assert.throws(()=>assertRestoreTargetIsIsolated({sourceUrl,targetUrl:sourceUrl}),/source_target_database_match/);
  assert.throws(()=>assertRestoreTargetIsIsolated({sourceUrl,targetUrl:'postgres://u:p@other:5432/nexus'}),/target_name_not_disposable/);
+ assert.throws(()=>assertRestoreTargetIsIsolated({sourceUrl,targetUrl:'postgres://u:p@other:5432/nexus_restore_test'}),/source_target_database_match/);
  assert.doesNotThrow(()=>assertRestoreTargetIsIsolated({sourceUrl,targetUrl}));
 });
 
@@ -27,40 +28,46 @@ test('restore drill refuses a target containing relations or extra schemas',asyn
  await assert.rejects(()=>assertDatabaseIsEmpty({query:async()=>({rows:[{relations:0,extra_schemas:1}]})}),/target_database_not_empty/);
 });
 
-test('restore verification requires tables and constraints',async()=>{
- const client={query:async(sql)=>{
+function verificationClient({tables=12,constraints=19,controlTable=true,controlRows=true}={}){
+ return {query:async sql=>{
   if(sql.includes('current_database'))return{rows:[{database:'nexus_restore_test'}]};
-  if(sql.includes('information_schema.tables'))return{rows:[{count:12}]};
-  if(sql.includes('pg_constraint'))return{rows:[{count:19}]};
-  return{rows:[{count:1}]};
+  if(sql.includes('information_schema.tables'))return{rows:[{count:tables}]};
+  if(sql.includes('pg_constraint'))return{rows:[{count:constraints}]};
+  if(sql.includes('pg_extension'))return{rows:[{count:1}]};
+  if(sql.includes('to_regclass'))return{rows:[{exists:controlTable}]};
+  if(sql.includes('SELECT EXISTS'))return{rows:[{has_rows:controlRows}]};
+  return{rows:[{count:0}]};
  }};
- assert.deepEqual(await inspectRestoredDatabase(client),{database:'nexus_restore_test',tables:12,constraints:19,extensions:1});
- await assert.rejects(()=>inspectRestoredDatabase({...client,query:async sql=>sql.includes('information_schema.tables')?{rows:[{count:0}]}:sql.includes('pg_constraint')?{rows:[{count:0}]}:{rows:[{database:'x',count:0}]}}),/no_public_tables_restored/);
+}
+
+test('restore verification requires tables, constraints, and control data',async()=>{
+ assert.deepEqual(await inspectRestoredDatabase(verificationClient()),{
+  database:'nexus_restore_test',tables:12,constraints:19,extensions:1,
+  controlData:{table:'nexus_observations',hasRows:true}
+ });
+ await assert.rejects(()=>inspectRestoredDatabase(verificationClient({tables:0})),/no_public_tables_restored/);
+ await assert.rejects(()=>inspectRestoredDatabase(verificationClient({constraints:0})),/no_constraints_restored/);
+ await assert.rejects(()=>inspectRestoredDatabase(verificationClient({controlTable:false})),/control_table_missing/);
+ await assert.rejects(()=>inspectRestoredDatabase(verificationClient({controlRows:false})),/control_data_missing/);
 });
 
 test('restore drill downloads, hashes, restores into an empty isolated DB and verifies it',async()=>{
- const body=Buffer.from('PGDMP-test-restore-archive');
- const hash=digest(body);
- const calls=[];
- const client={query:async sql=>{
-  if(sql.includes('current_database'))return{rows:[{database:'nexus_restore_test'}]};
-  if(sql.includes('AS relations'))return{rows:[{relations:0,extra_schemas:0}]};
-  if(sql.includes('information_schema.tables'))return{rows:[{count:12}]};
-  if(sql.includes('pg_constraint'))return{rows:[{count:19}]};
-  return{rows:[{count:1}]};
- },release(){}};
- const pool={connect:async()=>client,end:async()=>{}};
+ const body=Buffer.from('PGDMP-test-restore-archive'),hash=digest(body),calls=[];
+ const emptyClient={query:async sql=>sql.includes('current_database')?{rows:[{database:'nexus_restore_test'}]}:{rows:[{relations:0,extra_schemas:0}]},release(){}};
+ const pool={connect:async()=>emptyClient,end:async()=>{}};
  const result=await runPostgresRestoreDrill({
-  sourceUrl,targetUrl,now:new Date('2026-12-07T00:00:00Z'),
-  env:{},
+  sourceUrl,targetUrl,now:new Date('2026-12-07T00:00:00Z'),env:{},
   storageFactory:()=>({download:async key=>({body,metadata:{sha256:hash},contentLength:body.length}),destroy(){}}),
-  targetPoolFactory:url=>{assert.equal(url,targetUrl);return pool;},
+  targetPoolFactory:url=>{assert.equal(url,targetUrl);return{
+   connect:async()=>{if(calls.length===0)return emptyClient;return verificationClient();},end:async()=>{}
+  };},
   commandRunner:async(command,args)=>{calls.push({command,args});}
  });
  assert.equal(result.status,'restored_and_verified');
  assert.equal(result.key,'postgres/daily/nexus-2026-12-07.dump');
  assert.equal(result.sha256,hash);
  assert.equal(result.verification.tables,12);
+ assert.equal(result.verification.controlData.table,'nexus_observations');
  assert.equal(calls.length,1);
  assert.equal(calls[0].command,'pg_restore');
  assert.ok(calls[0].args.includes('--exit-on-error'));
@@ -69,8 +76,7 @@ test('restore drill downloads, hashes, restores into an empty isolated DB and ve
 });
 
 test('restore drill rejects archive without SHA-256 metadata before connecting to target',async()=>{
- const body=Buffer.from('archive');
- let connected=false;
+ const body=Buffer.from('archive');let connected=false;
  await assert.rejects(()=>runPostgresRestoreDrill({
   sourceUrl,targetUrl,now:new Date('2026-12-07T00:00:00Z'),env:{},
   storageFactory:()=>({download:async()=>({body,metadata:{},contentLength:body.length}),destroy(){}}),
@@ -80,8 +86,7 @@ test('restore drill rejects archive without SHA-256 metadata before connecting t
 });
 
 test('restore drill rejects SHA-256 mismatch before restore',async()=>{
- const body=Buffer.from('archive');
- let restored=false;
+ const body=Buffer.from('archive');let restored=false;
  await assert.rejects(()=>runPostgresRestoreDrill({
   sourceUrl,targetUrl,now:new Date('2026-12-07T00:00:00Z'),env:{},
   storageFactory:()=>({download:async()=>({body,metadata:{sha256:'0'.repeat(64)},contentLength:body.length}),destroy(){}}),
