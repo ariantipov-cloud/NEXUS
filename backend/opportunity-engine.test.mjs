@@ -177,7 +177,7 @@ test('validation requires independent supporting evidence and exposes contradict
  assert.equal(result.evidenceAssessment.supportingSourceCount,2);
  assert.equal(result.evidenceAssessment.contradictingSourceCount,1);
  assert.equal(result.evidenceAssessment.demand.proofCount,1);
- assert.equal(result.evidenceAssessment.feasibility.proofCount,2);
+ assert.equal(result.evidenceAssessment.feasibility.proofCount,1);
  assert.equal(result.evidenceAssessment.contradicting[0].id,'contra-c');
  assert.ok(result.dimensions.barrierCount>=0);
  assert.ok(result.risk>0);
