@@ -17,6 +17,9 @@ test('location overlap cannot satisfy a missing subject term',()=>{
 test('short technical interests remain matchable',()=>{
  assert.equal(interestCoverage('AI','AI research tools').coverage,1);
 });
+test('interest coverage preserves arrays of canonical profile interests',()=>{
+ assert.equal(interestCoverage(['nature','swimming'],'natural beach outdoor recreation nature walking swimming').coverage,1);
+});
 test('semantic coverage accepts name- and topic-shaped interests',()=>{
  assert.equal(interestCoverage({name:'велосипеды'},'велосипедный маршрут').coverage,1);
  assert.equal(interestCoverage({topic:'горы Нячанг'},'горы Нячанга').coverage,1);
