@@ -259,3 +259,20 @@ test('opportunity signal batch canonicalizes URLs, merges duplicates and keeps p
  assert.deepEqual(rows[0].demandSignals,['unmet_need']);
  assert.equal(rows[0].provider,'google_news');
 });
+
+
+test('background profile discovery honors explicit profile-learning opt-out',()=>{
+ const rows=buildProfileInterestRows(
+  {interests:['велосипеды','фотография'],privacy:{allowProfileLearning:false}},
+  [{title:'Найти маршруты',keywords:['горы'],status:'active'}]
+ );
+ assert.deepEqual(rows,[]);
+});
+
+test('background profile discovery remains enabled unless explicitly disabled',()=>{
+ const rows=buildProfileInterestRows(
+  {interests:['велосипеды'],privacy:{allowProfileLearning:true}},
+  [{title:'Найти маршруты',keywords:['горы'],status:'active'}]
+ );
+ assert.deepEqual(rows.map(x=>x.topic),['велосипеды','Найти маршруты горы']);
+});
