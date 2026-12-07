@@ -3,7 +3,7 @@ const canonical=raw=>{try{const u=new URL(String(raw));if(!['http:','https:'].in
 const norm=value=>String(value??'').normalize('NFKC').toLocaleLowerCase().replace(/[\p{P}\p{S}]+/gu,' ').replace(/\s+/g,' ').trim();
 const percentile=(values,p)=>{if(!values.length)return null;const sorted=[...values].sort((a,b)=>a-b);return sorted[Math.min(sorted.length-1,Math.max(0,Math.ceil(p*sorted.length)-1))];};
 export function evaluateSearchRun(corpus,{now=Date.now()}={}){
- const queries=Array.isArray(corpus?.queries)?corpus.queries:[],precision=[],recall=[],latencies=[],providerRelevant={},providerStats={},relevantOwners=new Set(),errors=new Set();
+ const queries=Array.isArray(corpus?.queries)?corpus.queries:[],precision=[],recall=[],latencies=[],providerRelevant={},providerStats={},errors=new Set();
  let total=0,duplicates=0,dated=0,fresh=0,locationChecked=0,locationCorrect=0,attributed=0;
  const providerRow=(name)=>providerStats[name]??(providerStats[name]={runs:0,successes:0,errors:0,timeouts:0,resultCount:0,uniqueResults:0,duplicates:0,relevantResults:0,latencies:[]});
  for(const query of queries){
@@ -13,11 +13,11 @@ export function evaluateSearchRun(corpus,{now=Date.now()}={}){
   precision.push(top.length?topHits.length/top.length:0);
   const allHits=rows.filter(row=>{const url=canonical(row.url);return url&&expected.has(url);});
   recall.push(expected.size?new Set(allHits.map(row=>canonical(row.url))).size/expected.size:null);
-  const querySeen=new Set();
+  const providerSeen=new Map();
   for(const row of rows){
    total++;const url=canonical(row.url),provider=String(row.provider??row.source??'').trim().toLowerCase(),namedProvider=provider&&!['unknown','none','n/a'].includes(provider)?provider:'';
-   if(namedProvider){const stat=providerRow(namedProvider);stat.resultCount++;if(url){if(querySeen.has(url))stat.duplicates++;else{querySeen.add(url);stat.uniqueResults++;if(expected.has(url))stat.relevantResults++;}}}
-   if(url){if(seen.has(url))duplicates++;seen.add(url);if(namedProvider)attributed++;const contributionKey=String(query.id??query.query??'')+'|'+url;if(expected.has(url)&&namedProvider&&!relevantOwners.has(contributionKey)){const list=providerRelevant[namedProvider]??new Set();list.add(url);providerRelevant[namedProvider]=list;relevantOwners.add(contributionKey);}}
+   if(namedProvider){const stat=providerRow(namedProvider);stat.resultCount++;if(url){let seenForProvider=providerSeen.get(namedProvider);if(!seenForProvider){seenForProvider=new Set();providerSeen.set(namedProvider,seenForProvider);}if(seenForProvider.has(url))stat.duplicates++;else{seenForProvider.add(url);stat.uniqueResults++;if(expected.has(url)){stat.relevantResults++;const list=providerRelevant[namedProvider]??new Set();list.add(url);providerRelevant[namedProvider]=list;}}}}
+   if(url){if(seen.has(url))duplicates++;seen.add(url);if(namedProvider)attributed++;}
    if(query.freshnessDays!==undefined&&query.freshnessDays!==null){const ts=Date.parse(row.publishedAt??'');if(Number.isFinite(ts)){dated++;if(ts<=now&&now-ts<=Number(query.freshnessDays)*86400000)fresh++;}}
    if(query.location){locationChecked++;if(norm(row.location)===norm(query.location))locationCorrect++;}
   }
