@@ -203,7 +203,7 @@ test('scheduled worker builds a domain-neutral interest pool from authenticated 
   {title:'Найти новые маршруты',keywords:['горы','походы'],status:'active'},
   {title:'Завершённая цель',keywords:['архив'],status:'completed'}
  ]);
- assert.deepEqual(rows.map(x=>x.topic),['велосипеды','фотография','Найти новые маршруты горы походы']);
+ assert.deepEqual(rows.map(x=>x.topic),['Найти новые маршруты горы походы','велосипеды','фотография']);
  assert.ok(rows.every(x=>typeof x.id==='string'&&x.id.length>0));
 });
 
@@ -274,7 +274,7 @@ test('background profile discovery remains enabled unless explicitly disabled',(
   {interests:['велосипеды'],privacy:{allowProfileLearning:true}},
   [{title:'Найти маршруты',keywords:['горы'],status:'active'}]
  );
- assert.deepEqual(rows.map(x=>x.topic),['велосипеды','Найти маршруты горы']);
+ assert.deepEqual(rows.map(x=>x.topic),['Найти маршруты горы','велосипеды']);
 });
 
 
@@ -284,6 +284,16 @@ test('worker privacy opt-out blocks legacy and inferred interests but retains ex
   {title:'Find local customers',keywords:['tourism'],status:'active'}
  ]);
  assert.deepEqual(rows.map(x=>x.topic),['Find local customers tourism']);
+});
+
+test('explicit intentions keep their worker slots ahead of legacy and learned interests',()=>{
+ const legacy=Array.from({length:8},(_,i)=>({id:i+1,topic:'legacy topic '+i,legacy:true}));
+ const profile={interests:Array.from({length:8},(_,i)=>'profile topic '+i),privacy:{allowProfileLearning:true}};
+ const intentions=[{title:'Urgent explicit goal',keywords:['buyers'],status:'active',priority:5}];
+ const rows=buildWorkerInterestRows(legacy,profile,intentions);
+ assert.equal(rows.length,8);
+ assert.equal(rows[0].topic,'Urgent explicit goal buyers');
+ assert.ok(rows[0].id.startsWith('intention:'));
 });
 
 test('worker retains legacy interests when profile learning has not been disabled',()=>{
