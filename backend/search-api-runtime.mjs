@@ -41,3 +41,15 @@ export async function withAbortableDeadline(task, { timeoutMs, signal, label = "
     if (externalAbort) signal.removeEventListener("abort", externalAbort);
   }
 }
+
+export function normalizeProviderFetchError(error, parentSignal, provider, timeoutMs) {
+  if (parentSignal?.aborted) return parentSignal.reason ?? error;
+  if (error?.name === "TimeoutError" || error?.name === "AbortError") {
+    const timeout = new Error(String(provider) + " request timed out after " + timeoutMs + "ms");
+    timeout.name = "TimeoutError";
+    timeout.code = "provider_timeout";
+    timeout.timeoutMs = timeoutMs;
+    return timeout;
+  }
+  return error;
+}
