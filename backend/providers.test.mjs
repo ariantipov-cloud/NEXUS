@@ -130,3 +130,16 @@ test('provider-specific orchestration timeout is isolated and measured',async()=
  assert.ok(slow.durationMs>=200&&slow.durationMs<1000);
  assert.ok(out.results.some(row=>row.url==='https://fast.test/club'));
 });
+
+
+test('orchestration timeout aborts the underlying provider request',async()=>{
+ const plan=buildQueryPlan('cycling club');
+ let aborted=false;
+ const out=await searchProviders({plan,timeoutMs:1000,providers:[
+  {name:'abortable',orchestrationTimeoutMs:250,search:async(query,{signal})=>new Promise((resolve,reject)=>{
+   signal.addEventListener('abort',()=>{aborted=true;reject(new Error('aborted'));},{once:true});
+  })}
+ ]});
+ assert.equal(aborted,true);
+ assert.equal(out.providerRuns[0].error.message,'orchestrator_timeout');
+});
