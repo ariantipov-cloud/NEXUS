@@ -51,6 +51,9 @@ test('serves the investor-ready PWA shell with restrictive same-origin security 
   assert.match(script,/parsedBase\.origin !== location\.origin/);
   assert.match(script,/savedLocation/);
   assert.match(script,/location:city/);
+  const intentions=await fetch('http://127.0.0.1:'+address.port+'/intentions.js');
+  assert.equal(intentions.status,200);
+  assert.match(await intentions.text(),/api\/v1\/me\/intentions/);
   const traversal=await fetch('http://127.0.0.1:'+address.port+'/..%2Fserver.mjs');
   assert.equal(traversal.status,200); assert.equal(await traversal.text(),'api');
  }finally{await new Promise(resolve=>server.close(resolve));}
