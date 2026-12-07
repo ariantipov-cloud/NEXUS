@@ -1,0 +1,65 @@
+# Production retrieval audit — 2026-12-07
+
+## Scope and safety
+
+Read-only inspection of Railway production service configuration and recent runtime logs. No production settings, variables, source, deployments, or database state were changed.
+
+The production Search API and MTProto services use inline Bun source encoded in Railway `startCommand`, not the Node retrieval adapters in this repository. The Node provider control plane is therefore not the production implementation. Railway Search API currently has a pre-existing staged patch with four changes; it was left untouched.
+
+## Confirmed production observations
+
+### Search API
+
+Recent runtime logs show:
+- Repeated AI article-summary timeouts (`TimeoutError: The operation timed out.`).
+- GDELT collector timeouts.
+- Search requests that sometimes return ten collected/unique candidates, while GDELT errors are recorded.
+- Worker-side calls to Search API have returned HTTP 502 `Application failed to respond`.
+
+The inline Search API implementation has the following measurable behavior:
+1. Provider collectors are raced against a 3,000 ms timer that resolves to an empty array.
+2. The provider's own HTTP timeout is 4,500 ms.
+3. The 3-second race does not abort the collector's underlying request.
+4. A provider that loses the race is treated as fulfilled with zero results, not as a timeout/error. It is therefore counted in `providerCount` as successful.
+5. AI intent understanding has an 8-second request timeout but is raced against a 2-second fallback. The losing AI request is not cancelled by the race.
+6. Article summaries have a 2-second timeout and are requested concurrently for the first page. Failures return `summary: null` and `summaryBasis: "unavailable"`; they are not verified summaries.
+
+Consequences:
+- Provider timeout/error metrics under-report failures.
+- Timed-out collectors can continue consuming sockets/resources after the search has moved on.
+- A fallback intent can be used while the AI request continues in the background.
+- Summary latency can materially extend first-page response time; logs confirm repeated failures.
+- The 3-second orchestration deadline is shorter than the provider's own 4.5-second timeout, so GDELT can be silently dropped by the outer race.
+
+### Telegram MTProto
+
+The inline service source creates a new Telegram client per operation with:
+- `connectionRetries: 5`
+- `requestRetries: 5`
+- `retryDelay: 1500`
+- `autoReconnect: false`
+
+It explicitly connects before use and disconnects in `finally`. Production logs repeatedly show:
+`help.getConfig failed, retrying in 60s: Cannot send requests while disconnected. Please connect first.`
+
+This establishes a connection-lifecycle/retry interaction, but does not yet prove whether the initiating cause is concurrent client shutdown, an internal background retry, Telegram transport instability, or a library defect. Do not change reconnect settings blindly.
+
+### Railway state
+
+The Search API service is live with a staged patch containing four changes to its inline source. The patch was not accepted or modified. The MTProto service is live. The worker is configured as a scheduled service and its recent run logs include HTTP 502 failures from Search API.
+
+## Required remediation design before any production change
+
+1. Replace the provider `Promise.race` empty-array timeout with an abortable deadline. Pass the abort signal into each collector and fetch; classify timeout separately from a valid empty result.
+2. Make the orchestration deadline greater than or equal to the provider's own timeout, with a small cleanup margin, or give each provider an explicit independent budget.
+3. Record per-provider `status`, `durationMs`, `resultCount`, and structured `errorCode`; compute `providerCount` from successful providers only.
+4. Cancel the intent request when the fallback deadline wins, or remove the competing deadline and use one explicit end-to-end budget. Do not leave paid model calls running after their result is discarded.
+5. Keep summaries optional and bounded. Return source excerpt immediately; summarize asynchronously or use a single bounded batch. Preserve `summaryBasis: unavailable` on failure.
+6. Investigate MTProto client's disconnect/retry lifecycle with a minimal reproducible test. Ensure one owner controls connect/use/disconnect and no delayed request can use a closed client.
+7. Add production-like tests for overlapping Telegram requests, disconnect during `help.getConfig`, provider abort propagation, partial success, and response deadline behavior.
+8. Recover the inline Bun source into a version-controlled source file before migration. Do not hand-edit an opaque base64 command as a substitute for source control.
+
+## Non-goals
+
+- No production deploy, service restart, environment-variable change, database migration, or staged-patch acceptance was performed.
+- No claim is made that the Node provider adapters have fixed the legacy production Search API.
