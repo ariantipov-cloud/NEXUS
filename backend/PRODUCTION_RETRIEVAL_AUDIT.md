@@ -4,7 +4,7 @@
 
 Read-only inspection of Railway production service configuration and recent runtime logs. No production settings, variables, source, deployments, or database state were changed.
 
-The production Search API and MTProto services use inline Bun source encoded in Railway `startCommand`, not the Node retrieval adapters in this repository. The Node provider control plane is therefore not the production implementation. Railway Search API currently has a pre-existing staged patch with four changes; it was left untouched.
+The production Search API and MTProto services use inline Bun source encoded in Railway `startCommand`, not the Node retrieval adapters in this repository. The live Search API source has now been preserved verbatim in [`backend/legacy-production-search-api.snapshot.ts`](./legacy-production-search-api.snapshot.ts) as a read-only migration baseline. It is not wired into any build or deployment. The Node provider control plane is therefore not the production implementation. Railway Search API currently has a pre-existing staged patch with four changes; it was left untouched.
 
 ## Confirmed production observations
 
