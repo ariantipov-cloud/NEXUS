@@ -339,3 +339,22 @@ test('stale evidence cannot remain validated or actionable',()=>{
  assert.equal(result.validated,false);
  assert.equal(result.actionable,false);
 });
+
+test('all related candidate variants inherit material contradictory evidence',()=>{
+ const rows=[
+  {id:'global-need',publisherDomain:'hotel-buyer.example',title:'Small hotels need multilingual guest support',domains:['tourism'],demandSignals:['unmet_need'],customerInterview:{participants:8,repeatedProblem:true},entities:['multilingual guest support']},
+  {id:'global-supply',publisherDomain:'api-vendor.example',title:'Working multilingual guest support API is deployed',domains:['software'],supplySignals:['technology'],workingPrototype:{name:'Support API',status:'deployed',verified:true},entities:['multilingual guest support']},
+  {id:'global-market',publisherDomain:'hotel-market.example',title:'Demand for multilingual guest support is growing',domains:['tourism'],entities:['multilingual guest support']},
+  {id:'global-negative-a',publisherDomain:'review-a.example',title:'No demand for multilingual guest support; customers rejected the service',domains:['tourism'],evidencePolarity:'contradicting',entities:['multilingual guest support']},
+  {id:'global-negative-b',publisherDomain:'review-b.example',title:'Hotels report that multilingual support is not needed',domains:['tourism'],evidencePolarity:'contradicting',entities:['multilingual guest support']}
+ ];
+ const candidates=generateOpportunityCandidates({signals:rows});
+ assert.ok(candidates.length>0);
+ for(const candidate of candidates){
+  assert.ok(candidate.signalIds.includes('global-negative-a'));
+  assert.ok(candidate.signalIds.includes('global-negative-b'));
+  const result=validateOpportunity(candidate,{signals:rows,now});
+  assert.equal(result.validated,false);
+  assert.equal(result.status,'invalidated');
+ }
+});
