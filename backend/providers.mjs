@@ -153,5 +153,5 @@ export async function searchProviders({plan,providers,limitPerVariant=8,timeoutM
   const key=row.canonicalUrl||canonicalize(row.url)||`${row.title}|${row.body}`;
   if(!key||seen.has(key))continue; seen.add(key); results.push({...row,matchedQuery:batch.query});
  }
- return {results,providerRuns:batches.map(({provider,query,results,error})=>({provider,query,count:results.length,error:error??null}))};
+ return {results,providerRuns:batches.map(({provider,query,results,error,durationMs})=>({provider,query,count:results.length,durationMs,error:error??null}))};
 }
