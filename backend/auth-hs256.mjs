@@ -38,3 +38,38 @@ export function signHs256ForTest(payload, secret, header = { alg: 'HS256', typ: 
   const input = `${b64url(JSON.stringify(header))}.${b64url(JSON.stringify(payload))}`;
   return `${input}.${createHmac('sha256', secret).update(input).digest('base64url')}`;
 }
+
+
+/**
+ * Single-owner MVP session issuer. The login secret is never stored client-side;
+ * only the short-lived signed access token is returned.
+ */
+export function createOwnerSessionIssuer({
+  loginSecret, signingSecret, issuer, audience, subject = 'nexus-owner',
+  clock = () => Math.floor(Date.now() / 1000), expiresInSeconds = 3600
+} = {}) {
+  if (typeof loginSecret !== 'string' || Buffer.byteLength(loginSecret) < 32) {
+    throw new TypeError('NEXUS_LOGIN_SECRET must contain at least 32 bytes');
+  }
+  if (typeof signingSecret !== 'string' || Buffer.byteLength(signingSecret) < 32) {
+    throw new TypeError('NEXUS_AUTH_SECRET must contain at least 32 bytes');
+  }
+  if (!issuer || !audience || typeof subject !== 'string' || !subject) {
+    throw new TypeError('JWT issuer, audience and subject are required');
+  }
+  const lifetime = Math.max(300, Math.min(86400, Number(expiresInSeconds) || 3600));
+  return async suppliedSecret => {
+    if (typeof suppliedSecret !== 'string') return null;
+    const expected = Buffer.from(loginSecret);
+    const supplied = Buffer.from(suppliedSecret);
+    if (expected.length !== supplied.length || !timingSafeEqual(expected, supplied)) return null;
+    const now = clock();
+    const header = b64url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
+    const payload = b64url(JSON.stringify({
+      sub: subject, iss: issuer, aud: audience, iat: now, exp: now + lifetime
+    }));
+    const input = header + '.' + payload;
+    const signature = createHmac('sha256', signingSecret).update(input).digest('base64url');
+    return { accessToken: input + '.' + signature, tokenType: 'Bearer', expiresAt: now + lifetime };
+  };
+}
