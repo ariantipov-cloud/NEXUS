@@ -54,7 +54,7 @@ export function createOwnerSessionIssuer({
   if (typeof signingSecret !== 'string' || Buffer.byteLength(signingSecret) < 32) {
     throw new TypeError('NEXUS_AUTH_SECRET must contain at least 32 bytes');
   }
-  if (!issuer || !audience || typeof subject !== 'string' || !subject) {
+  if (!issuer || !audience || typeof subject !== 'string' || !subject || subject.length > 128) {
     throw new TypeError('JWT issuer, audience and subject are required');
   }
   const lifetime = Math.max(300, Math.min(86400, Number(expiresInSeconds) || 3600));
