@@ -454,7 +454,7 @@ const server=Bun.serve({hostname:"0.0.0.0",port:PORT,async fetch(req){
    const next=offset+rows.length<count?offset+rows.length:null;
    const enrichedImages=await Promise.all(rows.map(async (r:any)=>({...r,image_url:r.image_url??await pageImage(r.url)??await topicImage(r.title??"C5?8>4F<O",r.body??"")})));
    await Promise.all(enrichedImages.filter((r:any)=>r.image_url).map((r:any)=>Bun.sql.unsafe("UPDATE nexus_documents SET image_url=$2 WHERE canonical_url=$1",[r.url,r.image_url])));
-   const enriched=await attachSummaries(enrichedImages.map((r:any)=>({url:r.url,title:r.title??"G5;<>0F<O",body:r.body??""})),intentOf(session.query).language);
+    const enriched=u.searchParams.get("summaries")==="1"?await it attachSummaries(enrichedImages.map((r:any)=>({url:r.url,title:r.title??"G5;<>0F<O",body:r.body??""})),intentOf(session.query).language) : enrichedImages.map(()=>({summary:null,summaryBasis:"not_requested"}));
    const advanced=await Bun.sql.unsafe("UPDATE nexus_chat_sessions SET next_offset=$3,updated_at=NOW() WHERE chat_id=$1 AND next_offset=$2 RETURNING chat_id",[chatId,offset,next??count]);
    if(!advanced.length)return Response.json({error:"Page already requested. Retry to load the next page."},{status:409});
    return Response.json({query:session.query,runId,offset,resultCount:count,pageSize:5,hasMore:next!==null,nextOffset:next,results:rows.map((r:any,n:number)=>({rank:Number(r.rank),title:r.title??"C5?8>4F<O",snippet:r.body,url:r.url,publishedAt:r.published_at,imageUrl:enrichedImages[n]?.image_url??null,source:r.source_title,summary:enriched[n]?.summary??null,summaryBasis:enriched[n]?.summaryBasis??"unavailable",provider:r.provider,relevance:r.relevance===null?null:Number(r.relevance),views:null,reactions:null,forwards:null}))});
@@ -471,7 +471,7 @@ const server=Bun.serve({hostname:"0.0.0.0",port:PORT,async fetch(req){
    const language=String(runMeta[0]?.language??"und");
    const enrichedImages=await Promise.all(rows.map(async (r:any)=>({...r,image_url:r.image_url??await pageImage(r.url)??await topicImage(r.title??"C5?8>4F<O",r.body??"")})));
    await Promise.all(enrichedImages.filter((r:any)=>r.image_url).map((r:any)=>Bun.sql.unsafe("UPDATE nexus_documents SET image_url=$2 WHERE canonical_url=$1",[r.url,r.image_url])));
-   const enriched=await attachSummaries(enrichedImages.map((r:any)=>({url:r.url,title:r.title??(r.platform==="telegram"?r.source_title+" � Telegram":"G5;<>0F<O"),body:r.body??""})),language);
+    const enriched=u.searchParams.get("summaries")==="1"?await it attachSummaries(enrichedImages.map((r:any)=>({url:r.url,title:r.title??(r.platform==="telegram"?r.source_title+" � Telegram":"G5;<>0F<O"),body:r.body??""})),language) : enrichedImages.map(()=>({summary:null,summaryBasis:"not_requested"}));
    return Response.json({runId,offset,resultCount:count,pageSize:5,hasMore:offset+rows.length<count,nextOffset:offset+rows.length<count?offset+rows.length:null,results:rows.map((r:any,n:number)=>({rank:Number(r.rank),title:r.title??(r.platform==="telegram"?r.source_title+" � Telegram":"G5;<>0F<O"),snippet:r.body,url:r.url,publishedAt:r.published_at,imageUrl:enrichedImages[n]?.image_url??null,source:r.source_title,summary:enriched[n]?.summary??null,summaryBasis:enriched[n]?.summaryBasis??"unavailable",provider:r.platform==="telegram"?"telegram_public_post":"web",relevance:null,views:null,reactions:null,forwards:null}))});
   }catch(e){return Response.json({error:String(e).slice(0,200)},{status:500});}
  }
