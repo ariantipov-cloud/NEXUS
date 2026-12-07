@@ -413,7 +413,7 @@ async function search(raw:string,options:any={}){
    const key=d.sourceKey;
    if(key.startsWith("telegram:user:")){id=key.slice(14);title="@"+id;url="https://t.me/"+id;}
    else if(key.startsWith("telegram:id:")){id=key.slice(12);title="Telegram channel "+id;url="https://t.me/";}
-   else {id=key.slice(15);title="Telegram source "+id;url=d.url;}
+   else {id=key.startsWith("telegram:path:")?key.slice(14):key.startsWith("telegram:url:")?key.slice(13):key.slice(9);title="Telegram source "+id;url=d.url;}
   }
   sources.set(d.sourceKey,{platform:telegram?"telegram":"web",externalId:id,title,url});
  }
