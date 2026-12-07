@@ -84,7 +84,7 @@ test("provider URLs are canonicalized before deduplication and persistence", () 
   assert.match(source, /www/);
   assert.match(source, /utm_\[a-z0-9_\]\+\|fbclid\|gclid\|dclid\|mc_cid\|mc_eid/);
   assert.match(source, /url\.searchParams\.sort\(\)/);
-  assert.match(source, /const url=canonicalUrl\(row\.url\?\?row\.link\?\?row\.href\?\?""\)/);
+  assert.match(source, /const url=canonicalUrl\(row\.url\?\?row\.messageUrl\?\?row\.link\?\?row\.href\?\?""\)/);
   assert.match(source, /if\(url\.protocol!=="http:"&&url\.protocol!=="https:"\)return ""/);
 });
 
@@ -104,7 +104,7 @@ test("Telegram source identity prefers username or stable channel ID and avoids 
   assert.match(source, /function telegramSourceKey\(row:any,url:string\)/);
   assert.match(source, /"telegram:user:"\+username/);
   assert.match(source, /"telegram:id:"\+channelId/);
-  assert.match(source, /"telegram:path:"\+u\.hostname\.toLowerCase\(\)\+\//);
+  assert.match(source, /"telegram:path:"\+u\.hostname\.toLowerCase\(\)\+"\/"/);
   assert.match(source, /row\.channelUsername\?\?row\.username/);
   assert.match(source, /row\.channelId\?\?row\.peerId/);
   assert.doesNotMatch(source, /"telegram:"\+String\(row\.channelUsername\?\?row\.channel\?\?row\.channelId\?\?host\)/);
