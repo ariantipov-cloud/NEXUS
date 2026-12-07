@@ -261,12 +261,12 @@ test('opportunity signal batch canonicalizes URLs, merges duplicates and keeps p
 });
 
 
-test('background profile discovery honors explicit profile-learning opt-out',()=>{
+test('profile-learning opt-out blocks inferred interests but preserves explicit active intentions',()=>{
  const rows=buildProfileInterestRows(
   {interests:['велосипеды','фотография'],privacy:{allowProfileLearning:false}},
-  [{title:'Найти маршруты',keywords:['горы'],status:'active'}]
+  [{title:'Найти маршруты',keywords:['горы'],status:'active'},{title:'Завершённая цель',status:'completed'}]
  );
- assert.deepEqual(rows,[]);
+ assert.deepEqual(rows.map(x=>x.topic),['Найти маршруты горы']);
 });
 
 test('background profile discovery remains enabled unless explicitly disabled',()=>{
@@ -278,12 +278,12 @@ test('background profile discovery remains enabled unless explicitly disabled',(
 });
 
 
-test('worker privacy opt-out blocks legacy demo interests as well as profile interests and intentions',()=>{
+test('worker privacy opt-out blocks legacy and inferred interests but retains explicit intentions',()=>{
  const legacy=[{id:1,topic:'legacy customer leads',legacy:true}];
  const rows=buildWorkerInterestRows(legacy,{interests:['cycling'],privacy:{allowProfileLearning:false}},[
   {title:'Find local customers',keywords:['tourism'],status:'active'}
  ]);
- assert.deepEqual(rows,[]);
+ assert.deepEqual(rows.map(x=>x.topic),['Find local customers tourism']);
 });
 
 test('worker retains legacy interests when profile learning has not been disabled',()=>{
