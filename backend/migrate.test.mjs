@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {loadMigrations,planMigrations,preflightMigrationDependencies,assertBackupConfirmed,assertMigrationExecutionEnabled} from './migrate.mjs';
+import {loadMigrations,planMigrations,preflightMigrationDependencies,assertBackupConfirmed,assertMigrationExecutionEnabled,applyMigrations} from './migrate.mjs';
 
 test('migration loader sorts numbered SQL files and computes stable SHA-256 checksums',async()=>{
  const migrations=await loadMigrations();
@@ -55,4 +55,13 @@ test('migration plan refuses to guess a baseline when managed tables exist witho
   throw new Error('Unexpected query');
  }};
  await assert.rejects(()=>planMigrations(client,migrations),/Untracked NEXUS schema detected.*nexus_observations.*nexus_provider_budget_usage/);
+});
+
+
+test('exported migration apply boundary rejects missing safety flags before any database query',async()=>{
+ let queries=0;
+ const client={query:async()=>{queries++;return{rows:[{locked:true}]};}};
+ await assert.rejects(()=>applyMigrations(client,[]),/NEXUS_APPLY_MIGRATIONS/);
+ await assert.rejects(()=>applyMigrations(client,[],{applyFlag:'true'}),/NEXUS_BACKUP_CONFIRMED/);
+ assert.equal(queries,0);
 });
