@@ -60,6 +60,7 @@
       status('Активных намерений: ' + intentions.length + '. Они учитываются при поиске совпадений.');
     };
     $('#intentions-load').addEventListener('click', () => load().catch(error => status(error.message, true)));
+    window.addEventListener('nexus:authenticated', () => load().catch(error => status(error.message, true)));
     $('#intention-form').addEventListener('submit', async event => {
       event.preventDefault();
       const title = $('#intention-title').value.trim();
