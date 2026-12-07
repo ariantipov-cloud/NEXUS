@@ -9,8 +9,8 @@ const OPPORTUNITY_FEEDBACK_REASONS=new Set(['demand','buyer','evidence','feasibi
 export function buildConsentScopedDiscoveryContext(profile={},intentions=[]){
  const learningAllowed=profile?.privacy?.allowProfileLearning!==false;
  return {
-  profile:{...(profile??{}),interests:learningAllowed?(profile?.interests??[]):[],location:profile?.privacy?.useLocation===true?profile.location:null},
-  intentions:learningAllowed?(Array.isArray(intentions)?intentions:[]):[],
+  profile:{...(profile??{}),location:profile?.privacy?.useLocation===true?profile.location:null},
+  intentions:Array.isArray(intentions)?intentions:[],
   learningAllowed
  };
 }
