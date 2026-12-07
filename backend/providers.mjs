@@ -17,8 +17,10 @@ const canonicalize = raw => {
  const u=safeWebUrl(raw);
  if(!u)return null;
  u.hash='';
- for(const k of [...u.searchParams.keys()]) if(/^(utm_|fbclid|gclid|ref$|source$)/i.test(k))u.searchParams.delete(k);
- u.hostname=u.hostname.toLowerCase(); return u.toString().replace(/\/$/,'');
+ u.hostname=u.hostname.toLowerCase().replace(/^www\./,'');
+ for(const k of [...u.searchParams.keys()]) if(/^(utm_|fbclid|gclid|dclid|mc_cid|mc_eid|ref$|source$)/i.test(k))u.searchParams.delete(k);
+ u.searchParams.sort();
+ return u.toString().replace(/\/$/,'');
 };
 export function normalizeCandidate(provider,row={}){
  const rawUrl=row.url??row.link??row.href??'';
