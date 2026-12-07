@@ -45,3 +45,14 @@ test('migration execution requires explicit apply and backup confirmation flags'
  assert.throws(()=>assertMigrationExecutionEnabled({backupFlag:'true'}),/NEXUS_APPLY_MIGRATIONS/);
  assert.equal(assertMigrationExecutionEnabled({applyFlag:'true',backupFlag:'true'}),true);
 });
+
+
+test('migration plan refuses to guess a baseline when managed tables exist without a ledger',async()=>{
+ const migrations=[{name:'001_first.sql',checksum:'a'.repeat(64)}];
+ const client={async query(sql){
+  if(sql.includes('to_regclass'))return{rows:[{users:'nexus_demo_users',interests:'nexus_demo_interests',table_name:null}]};
+  if(sql.includes('information_schema.tables'))return{rows:[{table_name:'nexus_observations'},{table_name:'nexus_provider_budget_usage'}]};
+  throw new Error('Unexpected query');
+ }};
+ await assert.rejects(()=>planMigrations(client,migrations),/Untracked NEXUS schema detected.*nexus_observations.*nexus_provider_budget_usage/);
+});
