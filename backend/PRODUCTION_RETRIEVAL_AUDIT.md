@@ -133,3 +133,5 @@ A non-deployed candidate now:
 - Do not deploy this candidate until compatibility is proven and explicit production approval is given.
 
 This narrows the repeated warning to a likely library lifecycle bug: the service currently calls disconnect() where the upstream implementation's full teardown is destroy(). It does not establish that all MTProto transport failures are fixed.
+
+The current Railway MTProto service configuration reports one replica in the IAD region. The process-local operation gate therefore covers the currently configured topology; if replica count is increased later, the gate will no longer coordinate all clients and must be replaced or supplemented with cross-replica coordination.
