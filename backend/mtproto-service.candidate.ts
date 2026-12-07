@@ -1,7 +1,7 @@
-// READ-ONLY SNAPSHOT of the live Railway MTProto service source, captured 2026-12-07.
-// Recovered from Railway deploy.startCommand; not wired into build or deployment.
-// No production credentials or Telegram session string are embedded here.
-// Do not deploy this snapshot without review, tests, and explicit approval.
+// CANDIDATE COPY based on the read-only live Railway MTProto source snapshot, captured 2026-12-07.
+// This candidate adds process-local serialization for search and authentication client lifecycles.
+// It is not wired into build or deployment. No production credentials or session string are embedded.
+// Do not deploy without library-lifecycle review, tests, compatibility checks, and explicit approval.
 
 import { TelegramClient, Api } from "teleproto";
 import { StringSession } from "teleproto/sessions";
