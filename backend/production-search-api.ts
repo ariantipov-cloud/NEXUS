@@ -154,6 +154,7 @@ async function pageImage(_raw:string){return null;}
 async function topicImage(_title:string,_body:string){return null;}
 
 async function reservePaidAiCall(operation:string){
+ await reconcileStalePaidAiReservations();
  const now=new Date(),day=now.toISOString().slice(0,10),month=day.slice(0,7)+"-01",id=crypto.randomUUID();
  const daily=await Bun.sql.unsafe(`
   INSERT INTO nexus_provider_budget_usage(user_id,period_type,period_start,reserved_units,spent_units)
