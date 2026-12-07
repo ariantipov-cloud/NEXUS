@@ -434,7 +434,7 @@ async function reconcileStalePaidAiReservations(){
  const rows=await Bun.sql.unsafe(`
   WITH stale AS (
    SELECT id,user_id,estimated_units,day_start,month_start FROM nexus_provider_budget_reservations
-   WHERE state='reserved' AND created_at<now()-interval '15 minutes' FOR UPDATE SKIP LOCKED
+   WHERE state='reserved' AND created_at<now()-interval '15 minutes' AND EXISTS(SELECT 1 FROM nexus_provider_budget_usage d WHERE d.user_id=nexus_provider_budget_reservations.user_id AND d.period_type='day' AND d.period_start=nexus_provider_budget_reservations.day_start) AND EXISTS(SELECT 1 FROM nexus_provider_budget_usage m WHERE m.user_id=nexus_provider_budget_reservations.user_id AND m.period_type='month' AND m.period_start=nexus_provider_budget_reservations.month_start) FOR UPDATE SKIP LOCKED
   ),
   day_usage AS (
    UPDATE nexus_provider_budget_usage u
