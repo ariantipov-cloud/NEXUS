@@ -165,9 +165,18 @@ export function buildOpportunitySignalBatch(rows=[],{limit=150}={}){
 function canonicalUrl(raw){
  try{const u=new URL(raw);if(!['http:','https:'].includes(u.protocol))return null;u.hash='';u.hostname=u.hostname.toLowerCase().replace(/^www\./,'');if((u.protocol==='https:'&&u.port==='443')||(u.protocol==='http:'&&u.port==='80'))u.port='';for(const k of [...u.searchParams.keys()])if(/^(utm_|fbclid|gclid|ref$)/i.test(k))u.searchParams.delete(k);u.searchParams.sort();return u.toString().replace(/\/$/,'');}catch{return null;}
 }
+export function buildSearchApiUrl(apiUrl,query){
+ const base=String(apiUrl??'').replace(/\\/+$/,'');
+ if(!base)throw new Error('NEXUS_SEARCH_API_URL is required');
+ const url=new URL('/api/search',base);
+ url.searchParams.set('q',String(query));
+ url.searchParams.set('lightweight','1');
+ return url.toString();
+}
+
 let searchShapeLogged=false;
 async function search(query){
- const url=API_URL+'/api/search?q='+encodeURIComponent(query);
+ const url=buildSearchApiUrl(API_URL,query);
  const response=await fetch(url,{headers:{'x-nexus-internal-token':INTERNAL_TOKEN,'accept':'application/json'},signal:AbortSignal.timeout(45000)});
  if(!response.ok){const detail=(await response.text()).replace(/\\s+/g,' ').slice(0,220);throw new Error('search_api_http_'+response.status+(detail?' '+detail:''));}
  const data=await response.json();
