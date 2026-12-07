@@ -34,6 +34,11 @@ test("paid AI summaries are opt-in and never block default search responses", ()
   assert.match(source, /includeSummaries:u\.searchParams\.get\("summaries"\)==="1"/);
 });
 
+test("AI summaries are opt-in for paginated search results too", () => {
+  assert.equal((source.match(/u\.searchParams\.get\("summaries"\)==="1"\?await attachSummaries/g)??[]).length, 3);
+  assert.match(source, /summaryBasis:"not_requested"/);
+});
+
 test("article summary enrichment is capped to one batch and never delays remaining discoveries", () => {
   assert.match(source, /const summaryLimit=3/);
   assert.match(source, /items\.slice\(0,summaryLimit\)/);
