@@ -31,11 +31,11 @@
         <div class="panel-heading"><div><p class="eyebrow">ПОДКЛЮЧЕНИЕ</p><h2 id="connection-title">Рабочее пространство</h2></div><span class="pill muted" id="auth-pill">Требуется вход</span></div>
         <form id="connection-form" class="connection-form">
           <label>Адрес API (тот же домен)<input id="api-base" type="url" autocomplete="url" spellcheck="false" readonly></label>
-          <label>Токен доступа<input id="api-token" type="password" autocomplete="off" placeholder="Вставь JWT пользователя"></label>
+          <label>Секрет входа<input id="api-token" type="password" autocomplete="current-password" placeholder="Секрет владельца NEXUS"></label>
           <button class="button primary" type="submit">Подключиться</button>
         </form>
-        <p class="hint">Токен хранится только в текущей сессии браузера. Используй адрес Node API, а не старого Search API.</p>
-        <p class="notice" id="connection-message" role="status" aria-live="polite">Для загрузки персональных данных нужен действующий токен пользователя.</p>
+        <p class="hint">Секрет отправляется только для входа и не сохраняется. Краткоживущий JWT хранится только в текущей сессии браузера.</p>
+        <p class="notice" id="connection-message" role="status" aria-live="polite">Для загрузки персональных данных войди с секретом владельца NEXUS.</p>
       </section>
 
       <section class="dashboard-grid">
