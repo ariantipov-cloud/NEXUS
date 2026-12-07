@@ -62,11 +62,11 @@ function normalizeDoc(provider:string,row:any):Doc{
 async function fetchJson(url:string,init:any={},timeoutMs=4500,parentSignal?:AbortSignal){
  const timeoutSignal=AbortSignal.timeout(timeoutMs);
  const signal=parentSignal?AbortSignal.any([parentSignal,timeoutSignal]):timeoutSignal;
- let response:Response;
- try{response=await fetch(url,{...init,signal,redirect:"error"});}
- catch(error){throw normalizeProviderFetchError(error,parentSignal,new URL(url).hostname,timeoutMs);}
- if(!response.ok)throw new Error("http_"+response.status);
- return response.json();
+ try{
+  const response=await fetch(url,{...init,signal,redirect:"error"});
+  if(!response.ok)throw new Error("http_"+response.status);
+  return await response.json();
+ }catch(error){throw normalizeProviderFetchError(error,parentSignal,new URL(url).hostname,timeoutMs);}
 }
 async function collectTavily(intent:Intent,signal?:AbortSignal){
  const key=Bun.env.TAVILY_API_KEY;if(!key)return [];
@@ -92,11 +92,12 @@ async function collectGoogleNews(intent:Intent,signal?:AbortSignal){
  url.searchParams.set("q",query+(intent.dateFilter==="7d"?" when:7d":intent.dateFilter==="30d"?" when:30d":""));
  for(const [k,v] of Object.entries(lang))url.searchParams.set(k,v);
  const timeoutSignal=AbortSignal.timeout(4500),requestSignal=signal?AbortSignal.any([signal,timeoutSignal]):timeoutSignal;
- let response:Response;
- try{response=await fetch(url.toString(),{headers:{accept:"application/rss+xml, application/xml, text/xml"},signal:requestSignal,redirect:"error"});}
- catch(error){throw normalizeProviderFetchError(error,signal,"google_news",4500);}
- if(!response.ok)throw new Error("google_news_http_"+response.status);
- const xml=(await response.text()).slice(0,900000);
+ let xml:string;
+ try{
+  const response=await fetch(url.toString(),{headers:{accept:"application/rss+xml, application/xml, text/xml"},signal:requestSignal,redirect:"error"});
+  if(!response.ok)throw new Error("google_news_http_"+response.status);
+  xml=(await response.text()).slice(0,900000);
+ }catch(error){throw normalizeProviderFetchError(error,signal,"google_news",4500);}
  const rows=[...xml.matchAll(/<item(?:\s[^>]*)?>([\s\S]*?)<\/item>/gi)].slice(0,15).map(match=>{
   const item=match[1],get=(tag:string)=>decodeText(item.match(new RegExp("<"+tag+"(?:\\s[^>]*)?>([\\s\\S]*?)<\\/"+tag+"\\s*>","i"))?.[1]??"");
   return normalizeDoc("google_news",{title:get("title"),url:get("link"),description:get("description"),publishedAt:get("pubDate"),score:0.56});
