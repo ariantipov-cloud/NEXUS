@@ -174,5 +174,5 @@ test('provider normalization rejects non-web and credential-bearing evidence URL
  }
  const safe=normalizeCandidate('trusted',{title:'Safe source',url:'https://www.example.com/story?utm_source=x#part'});
  assert.equal(safe.url,'https://www.example.com/story?utm_source=x#part');
- assert.equal(safe.canonicalUrl,'https://www.example.com/story');
+ assert.equal(safe.canonicalUrl,'https://example.com/story');
 });
