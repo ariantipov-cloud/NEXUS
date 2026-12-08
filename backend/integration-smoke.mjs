@@ -80,7 +80,7 @@ try{
  const issuer='https://nexus.test',audience='nexus-product-core-test',nowSeconds=Math.floor(Date.now()/1000);
  const authenticate=createHs256Authenticator({secret:authSecret,issuer,audience});
  const nexus=createNexusServer({db:pool,authenticate,rateLimit:async()=>true,sources:{listPublicStatus:async()=>[]}});
- const tokens=new Map(['ci-worker-user','ci-worker-other','ci-empty-user','ci-error-user'].map(userId=>[userId,signHs256ForTest({sub:userId,iss:issuer,aud:audience,iat:nowSeconds,exp:nowSeconds+3600},authSecret)]));
+ const tokens=new Map(['ci-worker-user','ci-worker-other','ci-empty-user','ci-error-user','ci-intention-only-user'].map(userId=>[userId,signHs256ForTest({sub:userId,iss:issuer,aud:audience,iat:nowSeconds,exp:nowSeconds+3600},authSecret)]));
  const apiRequest=(userId,path,method='GET',body)=>nexus.handle(new Request('https://nexus.test'+path,{method,headers:{...(tokens.has(userId)?{authorization:'Bearer '+tokens.get(userId)}:{}),...(body===undefined?{}:{'content-type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)})}));
  const intentionSpecs=[
   ['ci-worker-user','hotel guest support automation',['multilingual service']],
@@ -96,6 +96,10 @@ try{
   assert.equal(created.status,201,'each test tenant intention must be persisted');
   intentionIds.set(userId,(await created.json()).id);
  }
+ const intentionOnly=await apiRequest('ci-intention-only-user','/api/v1/me/intentions','POST',{title:'hotel guest support automation standalone account',priority:5});
+ assert.equal(intentionOnly.status,201,'an authenticated user must be able to create an intention before saving a profile');
+ const intentionOnlyProfile=await pool.query('SELECT user_id FROM nexus_user_profiles WHERE user_id=$1',['ci-intention-only-user']);
+ assert.equal(intentionOnlyProfile.rowCount,0,'the Worker scenario must cover a real intention-only user without a profile row');
  const paused=await apiRequest('ci-worker-user','/api/v1/me/intentions','POST',{title:'paused test query must never run',status:'active'});
  assert.equal(paused.status,201);
  const disabled=await apiRequest('ci-worker-user','/api/v1/me/intentions/'+(await paused.json()).id,'PATCH',{status:'paused'});
@@ -132,6 +136,7 @@ try{
  assert.ok(fixtureQueries.some(query=>query.includes('hotel guest support automation')),'Worker must search active user intentions');
  assert.ok(fixtureQueries.some(query=>query.includes('quantum ceramic research')),'Worker must attempt the no-result intention');
  assert.ok(fixtureQueries.some(query=>query.includes('partial error source probe')),'Worker must attempt the failing fixture source');
+ assert.ok(fixtureQueries.some(query=>query.includes('standalone account')),'Worker must process active intentions for users without a saved profile');
  assert.ok(fixtureQueries.every(query=>!query.includes('paused test query')),'paused intentions must not reach search');
  assert.ok(fixtureQueries.every(query=>!query.includes('expired test query')),'expired active-status intentions must not reach search');
  const afterFirstRun=await pool.query('SELECT count(*)::int AS count FROM nexus_observations');
@@ -166,6 +171,8 @@ try{
  const errorTenantFeed=await discovery.discover('ci-error-user',{limit:50,opportunityLimit:20});
  assert.equal(emptyTenantFeed.items.length,0,'a tenant with no search results must receive an empty feed');
  assert.equal(errorTenantFeed.items.length,0,'a tenant whose source failed must receive an empty feed');
+ const intentionOnlyFeed=await discovery.discover('ci-intention-only-user',{limit:50,opportunityLimit:20});
+ assert.ok(intentionOnlyFeed.items.length>0,'a user who only created an intention must receive the Worker finding without a profile row');
  const feedApiA=await apiRequest('ci-worker-user','/api/v1/discover?limit=50&opportunityLimit=20');
  const feedApiB=await apiRequest('ci-worker-other','/api/v1/discover?limit=50&opportunityLimit=20');
  const feedApiAItems=(await feedApiA.json()).items,feedApiBItems=(await feedApiB.json()).items;

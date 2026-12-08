@@ -291,7 +291,18 @@ export async function run(){
     userMap.set(id,prior);
    }
   }
-  const users=[...userMap.values()].sort((a,b)=>Number(Boolean(b.profile))-Number(Boolean(a.profile))).slice(0,MAX_USERS);
+  if(hasIntentions){
+   const intentionUsers=await client.query(hasProfiles
+    ?"SELECT i.user_id FROM nexus_intentions i WHERE i.status='active' AND (i.expires_at IS NULL OR i.expires_at>now()) AND NOT EXISTS (SELECT 1 FROM nexus_user_profiles p WHERE p.user_id=i.user_id) GROUP BY i.user_id ORDER BY MAX(i.updated_at) DESC LIMIT $1"
+    :"SELECT user_id FROM nexus_intentions WHERE status='active' AND (expires_at IS NULL OR expires_at>now()) GROUP BY user_id ORDER BY MAX(updated_at) DESC LIMIT $1",[MAX_USERS]);
+   for(const row of intentionUsers.rows){
+    const id=String(row.user_id),prior=userMap.get(id)??{id,legacyId:null,profile:null,intentions:[]};
+    const active=await client.query("SELECT title,keywords,status FROM nexus_intentions WHERE user_id=$1 AND status='active' AND (expires_at IS NULL OR expires_at>now()) ORDER BY priority DESC,updated_at DESC LIMIT $2",[id,MAX_INTERESTS]);
+    prior.intentions=active.rows;
+    userMap.set(id,prior);
+   }
+  }
+  const users=[...userMap.values()].sort((a,b)=>Number(Boolean(b.intentions?.length))-Number(Boolean(a.intentions?.length))||Number(!b.profile)-Number(!a.profile)||Number(Boolean(b.profile))-Number(Boolean(a.profile))).slice(0,MAX_USERS);
   let userCount=0,interestCount=0,skippedInterests=0,knowledgeExtractionBatches=0,knowledgeBudgetExhausted=0,knowledgeObservations=0,knowledgeEntities=0,knowledgeRelationships=0,knowledgeExtractionErrors=[],individualQueries=0,individualResults=0,synergyQueries=0,synergyResults=0,bridgePlans=0,bridgeCandidatesPrepared=0,bridgeJudged=0,bridgeAccepted=0,bridgeAcceptedAI=0,bridgeAcceptedFallback=0,coreObservationWrites=0,coreObservationErrors=[],bridgeEvaluationWrites=0,bridgeEvaluationRejected=0,bridgeEvaluationErrors=[],saved=0,errors=[],pairDiagnostics=[],bridgeAcceptedSamples=[];
   let opportunityRuns=0,opportunitySignalsScanned=0,opportunityCandidates=0,opportunityItems=0,opportunityPersisted=0,opportunityValidated=0,opportunityActionable=0,opportunitySamples=[],opportunityErrors=[];
   for(const user of users){
