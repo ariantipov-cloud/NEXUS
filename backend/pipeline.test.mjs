@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {runNexusSearch} from './pipeline.mjs';
 import {createFreeIntelligence} from './ai-config.mjs';
+import {createOpenAICompatibleIntelligence} from './ai-runtime.mjs';
 test('free deterministic intelligence is identified as a fallback, not an AI evaluation',async()=>{
  const intelligence=createFreeIntelligence(),providers=[{name:'fixture',search:async()=>[{title:'Cycling club weekly rides',body:'Community cycling meetup',url:'https://fixture.test/cycling'}]}];
  const out=await runNexusSearch({query:'cycling club',intelligence,providers});
@@ -130,4 +131,13 @@ test('an explicit low AI relevance judgment rejects a direct candidate instead o
  const intelligence={model:'relevance-judge',understandQuery:async()=>({data:{category:'general',sourceScope:'all',dateFilter:'none',location:null,discoveryAngles:[]}}),rerankCandidates:async({candidates})=>({ranked:[{id:candidates[0].id,relevance:.2,reason:'source does not meet this intent'}]})};
  const providers=[{name:'web',search:async()=>[{title:'Cycling club weekly rides',body:'Community cycling meetup',url:'https://example.test/club'}]}];
  const out=await runNexusSearch({query:'cycling club',intelligence,providers});assert.equal(out.results.length,0);assert.equal(out.diagnostics.rankingMode,'ai_rejected');
+});
+
+test('a direct candidate with a fabricated OpenAI quote is not restored as a deterministic fallback',async()=>{
+ const openai=createOpenAICompatibleIntelligence({provider:'openai',baseUrl:'https://api.openai.test/v1',apiKey:'test',model:'test-model',maxAttempts:1,fetchImpl:async()=>new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({ranked:[{id:'0',relevance:.99,reason:'The report confirms a relevant battery diagnostic opportunity.',evidenceQuotes:[{text:'The source confirms a profitable market with thousands of buyers.',supports:'commercial demand'}],nextAction:'Review the original report.'}]})}}],usage:{prompt_tokens:100,completion_tokens:40}}),{status:200,headers:{'content-type':'application/json'}})});
+ const intelligence={...openai,understandQuery:async()=>({provider:'openai',runtime:{provider:'xai'},data:{category:'technology',sourceScope:'all',dateFilter:'none',location:null,discoveryAngles:[]}})};
+ const providers=[{name:'web',search:async()=>[{title:'Battery diagnostic system flags early component wear',body:'The report describes measurements that detect early battery component wear.',url:'https://example.test/battery-diagnostics'}]}];
+ const out=await runNexusSearch({query:'battery diagnostics',intelligence,providers});
+ assert.equal(out.results.length,0);
+ assert.equal(out.diagnostics.rankingMode,'ai_rejected');
 });

@@ -69,7 +69,7 @@ export async function runNexusSearch({query,profile={},activeIntent=null,intelli
  }
  const byId=new Map(judgePool.map((c,i)=>[String(i),c]));
  const aiRows=(judged.ranked??[]).filter(r=>byId.has(String(r.id))&&Number(r.relevance)>=0.35);
- const explicitlyJudgedIds=new Set((judged.ranked??[]).map(row=>String(row?.id??'')));
+ const explicitlyJudgedIds=new Set((Array.isArray(judged.judgedIds)?judged.judgedIds:(judged.ranked??[]).map(row=>row?.id)).map(String));
  const acceptedAiIds=new Set();
  const aiResults=aiRows.flatMap(row=>{
   const candidate=byId.get(String(row.id));

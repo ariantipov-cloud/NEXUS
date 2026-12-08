@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {extractOpportunitySignals} from './opportunity-gap-detector.mjs';
-import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,buildBridgeEvidenceSnippet,saveCoreObservation,saveOpenAIBridgeEvaluation,ensureSchema,extractAndPersistKnowledge,buildProfileInterestRows,resolveProfileLocation,buildOpportunitySignalBatch,buildSearchApiUrl,createSearchApiClient} from './railway-worker.mjs';
+import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,buildBridgeEvidenceSnippet,saveCoreObservation,saveOpenAIBridgeEvaluation,saveOpenAISearchEvaluation,ensureSchema,extractAndPersistKnowledge,buildProfileInterestRows,resolveProfileLocation,buildOpportunitySignalBatch,buildSearchApiUrl,createSearchApiClient} from './railway-worker.mjs';
 
 test('overlap requires evidence from the actual interest terms',()=>{
  assert.equal(overlap('photography','Photography workshop for beginners').coverage,1);
@@ -125,6 +125,18 @@ test('OpenAI bridge evaluation persists only an exact source quote in the owning
  assert.equal(await saveOpenAIBridgeEvaluation(client,{userId:'tenant-b',observationId:'observation-a',item:{...item,bridgeEvidenceQuote:'A quote that never appeared in the source.'}}),null);
  assert.equal(await saveOpenAIBridgeEvaluation(client,{userId:'tenant-b',observationId:'observation-a',item:{...item,bridgeMode:'lexical_fallback'}}),null);
  assert.equal(calls.length,1,'invalid or non-OpenAI evidence must not reach persistence');
+});
+test('OpenAI search evaluation persists a verified source quote and rejects fabricated or non-OpenAI evaluation',async()=>{
+ const calls=[],client={async query(sql,params){calls.push({sql,params});return{rows:[{id:'match-search',user_id:params[0],observation_id:params[1],score:params[2],explanation:JSON.parse(params[3])}]};}};
+ const quote='The pilot uses battery storage to balance the local grid.';
+ const item={url:'https://news.ycombinator.com/item?id=123',title:'Battery storage pilot',snippet:quote,openAiEvaluation:{evaluator:'openai',reason:'The source directly connects the pilot to grid balancing.',score:.91,quotes:[{text:quote,supports:'grid balancing'}]}};
+ const saved=await saveOpenAISearchEvaluation(client,{userId:'tenant-a',observationId:'observation-search',item});
+ assert.equal(saved.user_id,'tenant-a');assert.equal(saved.observation_id,'observation-search');
+ assert.match(calls[0].sql,/prior\.item->>'code' IS DISTINCT FROM 'openai_search_evaluation'/);
+ assert.deepEqual(saved.explanation,[{code:'openai_search_evaluation',text:'OpenAI independently evaluated this source: The source directly connects the pilot to grid balancing. Source quote: "'+quote+'"',quote,sourceUrl:'https://news.ycombinator.com/item?id=123',evaluator:'openai',score:.91}]);
+ assert.equal(await saveOpenAISearchEvaluation(client,{userId:'tenant-a',observationId:'observation-search',item:{...item,openAiEvaluation:{...item.openAiEvaluation,quotes:[{text:'A fabricated quote absent from the source.'}]}}}),null);
+ assert.equal(await saveOpenAISearchEvaluation(client,{userId:'tenant-a',observationId:'observation-search',item:{...item,openAiEvaluation:{...item.openAiEvaluation,evaluator:'xai'}}}),null);
+ assert.equal(calls.length,1,'fabricated evidence and another provider must not be persisted as OpenAI evaluation');
 });
 
 test('pair candidate selection promotes a cross-interest result over higher-ranked single-side noise',()=>{

@@ -10,6 +10,16 @@ test('maps core results to the legacy worker response contract',()=>{
  assert.equal(rows.length,1);
  assert.deepEqual(rows[0],{url:'https://example.test/a',title:'A',snippet:'Evidence',provider:'gdelt',publishedAt:'2026-01-01',relevance:.8});
 });
+test('passes OpenAI source-grounded evaluation to the worker only for OpenAI-ranked results',()=>{
+ const quote='The pilot uses battery storage to balance the local grid.';
+ const result={diagnostics:{aiProviders:{evaluator:'openai'},rankingMode:'ai'},results:[{url:'https://example.test/pilot',title:'Battery storage pilot',body:quote,provider:'hackernews',aiRelevance:.91,aiReason:'The source connects battery storage to grid balancing.',evidenceQuotes:[{text:quote,supports:'Grid balancing'}]}]};
+ const rows=mapLegacySearchResults(result);
+ assert.deepEqual(rows[0].openAiEvaluation,{evaluator:'openai',reason:'The source connects battery storage to grid balancing.',score:.91,quotes:[{text:quote,supports:'Grid balancing'}]});
+ const grokOnly=mapLegacySearchResults({...result,diagnostics:{aiProviders:{evaluator:'xai'},rankingMode:'ai'}});
+ assert.equal(Object.hasOwn(grokOnly[0],'openAiEvaluation'),false,'Grok must not be represented as the independent OpenAI evaluator');
+ const deterministic=mapLegacySearchResults({...result,diagnostics:{aiProviders:{evaluator:'openai'},rankingMode:'deterministic_fallback'}});
+ assert.equal(Object.hasOwn(deterministic[0],'openAiEvaluation'),false,'a configured evaluator is not proof that this row was evaluated');
+});
 test('requires a verified internal token for legacy search route',async()=>{
  const server=createNexusHttpServer({api:{handle:async()=>new Response('api')},providerRuntime:{discover:async()=>({results:[]})},internalToken:'secret',logger:{error(){}}});
  const address=await new Promise(resolve=>server.listen(0,'127.0.0.1',()=>resolve(server.address())));

@@ -23,14 +23,23 @@ function tokenMatches(expected,provided){
 }
 export function mapLegacySearchResults(result){
  const rows=Array.isArray(result?.results)?result.results:[];
- return rows.map(row=>({
-  url:row.url??row.canonicalUrl??null,
-  title:String(row.title??''),
-  snippet:String(row.body??row.summary??row.snippet??''),
-  provider:String(row.provider??row.source??'unknown'),
-  publishedAt:row.publishedAt??null,
-  relevance:Number(row.discoveryScore??row.match?.score??row.score??0)
- })).filter(row=>typeof row.url==='string'&&/^https?:\/\//i.test(row.url));
+ const openAiEvaluated=result?.diagnostics?.aiProviders?.evaluator==='openai'&&result?.diagnostics?.rankingMode==='ai';
+ return rows.map(row=>{
+  const mapped={
+   url:row.url??row.canonicalUrl??null,
+   title:String(row.title??''),
+   snippet:String(row.body??row.summary??row.snippet??''),
+   provider:String(row.provider??row.source??'unknown'),
+   publishedAt:row.publishedAt??null,
+   relevance:Number(row.discoveryScore??row.match?.score??row.score??0)
+  };
+  if(openAiEvaluated&&Array.isArray(row.evidenceQuotes)){
+   const quotes=row.evidenceQuotes.slice(0,3).map(item=>({text:String(typeof item==='string'?item:item?.text??'').slice(0,280),supports:String(typeof item==='object'?item?.supports??'':'').slice(0,160)})).filter(item=>item.text);
+   const reason=String(row.aiReason??'').trim().slice(0,400),score=Number(row.aiRelevance);
+   if(quotes.length&&reason.length>=10&&Number.isFinite(score)&&score>=.35&&score<=1)mapped.openAiEvaluation={evaluator:'openai',reason,score,quotes};
+  }
+  return mapped;
+ }).filter(row=>typeof row.url==='string'&&/^https?:\/\//i.test(row.url));
 }
 export function createNexusHttpServer({api,providerRuntime,internalToken,logger=console}){
  if(!api?.handle||typeof providerRuntime?.discover!=='function')throw new TypeError('API handler and provider runtime are required');

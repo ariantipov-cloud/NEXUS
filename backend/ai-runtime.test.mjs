@@ -24,7 +24,7 @@ test('ranking drops unknown IDs and ungrounded or fabricated evidence quotes',as
   {id:'unknown',relevance:1,evidenceQuotes:[{text:'invented source evidence',supports:'anything'}]}
  ]})});
  const result=await ai.rerankCandidates({query:'battery diagnostics',intent:{},candidates});
- assert.deepEqual(result.ranked.map(row=>row.id),['good']);assert.deepEqual(result.ranked[0].evidenceQuotes,[{text:'Impedance measurements detect early battery degradation',supports:'early degradation detection'}]);
+ assert.deepEqual(result.ranked.map(row=>row.id),['good']);assert.deepEqual(result.ranked[0].evidenceQuotes,[{text:'Impedance measurements detect early battery degradation',supports:'early degradation detection'}]);assert.deepEqual(result.judgedIds,['good','bad'],'valid candidate IDs remain marked judged even when their source quote is invalid');
 });
 
 test('AI retries a bounded rate-limit response and never includes provider response text in errors',async()=>{
