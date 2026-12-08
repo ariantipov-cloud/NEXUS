@@ -4,9 +4,12 @@ import {loadMigrations,planMigrations,preflightMigrationDependencies,assertBacku
 
 test('migration loader sorts numbered SQL files and computes stable SHA-256 checksums',async()=>{
  const migrations=await loadMigrations();
- assert.equal(migrations.length,11);
+ assert.equal(migrations.length,14); assert.equal(migrations.at(-1).name,'014_ai_provider_campaign_budget.sql');
  assert.deepEqual(migrations.map(x=>x.name),[...migrations.map(x=>x.name)].sort((a,b)=>a.localeCompare(b,'en')));
  assert.ok(migrations.every(x=>/^[a-f0-9]{64}$/.test(x.checksum)&&x.sql.length>0));
+ const aiBudget=migrations.at(-1).sql;
+ assert.match(aiBudget,/nexus_ai_budget_campaign/);assert.match(aiBudget,/nexus_ai_provider_budget_usage/);
+ assert.match(aiBudget,/provider IN \('openai', 'grok'\)/);assert.match(aiBudget,/provider_week_index/);
 });
 
 test('preflight refuses migration 002 before any write when legacy prerequisites are absent',async()=>{

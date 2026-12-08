@@ -11,7 +11,7 @@ export function createFreeIntelligence(){
 }
 export function createIntelligenceFromEnv({env=process.env,fetchImpl=fetch,createPaid=null,budgetStore=null,userId='anonymous'}={}){
  const free=createFreeIntelligence(),mode=String(env.NEXUS_AI_MODE??'free').toLowerCase();
- const local=env.NEXUS_AI_MODEL?createOpenAICompatibleIntelligence({baseUrl:env.NEXUS_AI_BASE_URL??'http://127.0.0.1:11434/v1',apiKey:env.NEXUS_AI_API_KEY??'',model:env.NEXUS_AI_MODEL,fetchImpl}):null;
+ const local=env.NEXUS_AI_MODEL?createOpenAICompatibleIntelligence({baseUrl:env.NEXUS_AI_BASE_URL??'http://127.0.0.1:11434/v1',apiKey:env.NEXUS_AI_API_KEY??'',model:env.NEXUS_AI_MODEL,allowUnauthenticated:true,fetchImpl}):null;
  const paid=typeof createPaid==='function'?createPaid({env,fetchImpl}):null;
  return createResilientIntelligence({free,local,paid,mode,budgetStore,userId});
 }

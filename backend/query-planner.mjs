@@ -74,7 +74,8 @@ export function buildQueryPlan(raw,{maxVariants=3,semanticVariants=[],intent:ups
  const add=(query,source)=>{
   const value=String(query??'').trim().replace(/\s+/g,' ');
   const words=meaningful(value);
-  if(words.length<1||!anchors.every(a=>words.some(w=>sameTerm(w,a))))return;
+  if(words.length<1)return;
+  if(source==='semantic'?words.length<2:!anchors.every(a=>words.some(w=>sameTerm(w,a))))return;
   if(!variants.some(v=>v.query.toLocaleLowerCase()===value.toLocaleLowerCase()))variants.push({query:value,source});
  };
  add(original,'exact');
@@ -121,16 +122,33 @@ export function evaluateCandidateConstraints(plan,candidate={},now=Date.now()){
  const missing=intent.mustHave??[];for(const term of missing)if(!hasConstraint(term))reasons.push('must_have_missing:'+String(term).slice(0,80));
  const forbidden=intent.mustNotHave??[];for(const term of forbidden)if(hasConstraint(term))reasons.push('must_not_have_present:'+String(term).slice(0,80));
  let source='unknown',date='unknown',category='unknown';
- if(intent.sourceScope==='telegram'){
+ if(intent.sourceScope==='telegram'||intent.sourceScope==='web'){
   const provider=String(candidate.provider??candidate.source??'').toLowerCase();
-  source=/telegram/.test(provider)||String(candidate.url??'').toLowerCase().includes('t.me/')?'pass':provider?'reject':'unknown';
-  if(source==='reject')reasons.push('source_scope_mismatch');
+  const isTelegram=/telegram/.test(provider)||String(candidate.url??'').toLowerCase().includes('t.me/');
+  const valid=intent.sourceScope==='telegram'?isTelegram:!isTelegram;
+  source=valid?'pass':'reject';if(!valid)reasons.push('source_scope_mismatch');
+ }else if(intent.sourceScope==='official'){
+  let host='';try{host=new URL(String(candidate.url??'')).hostname.toLowerCase().replace(/^www\./,'');}catch{}
+  const provider=String(candidate.provider??candidate.source??'').toLowerCase();
+  const official=provider==='official'||host==='europa.eu'||host.endsWith('.europa.eu')||/(^|\.)(gov|gouv|go|gob)(\.[a-z]{2,3})*$/i.test(host);
+  source=official?'pass':'reject';if(!official)reasons.push('official_source_unverified');
+ }
+ const requestedLocations=Array.isArray(intent.locations)?intent.locations:(intent.location?[intent.location]:[]);
+ if(requestedLocations.length){
+  const locationText=`${candidate.location??candidate.city??''} ${candidate.title??''} ${candidate.body??''} ${candidate.snippet??''}`;
+  for(const requested of requestedLocations){
+   const value=String(requested??'').trim();if(!value)continue;
+   const alias=LOCATION_ALIASES.find(rule=>rule.key===value||rule.re.test(value));
+   const matched=alias?alias.re.test(locationText):tokenize(value).every(token=>hasTerm(tokenize(locationText),token));
+   if(!matched)reasons.push('required_location_missing:'+value.slice(0,80));
+  }
  }
  const windowDays=intent.dateFilter==='48h'?2:intent.dateFilter==='7d'?7:intent.dateFilter==='30d'?30:null;
  if(windowDays!==null){
   const raw=candidate.publishedAt??candidate.published_at??candidate.timestamp;
   const ts=typeof raw==='number'?(raw<1e12?raw*1000:raw):Date.parse(raw??'');
   if(Number.isFinite(ts)){date=ts<=now&&now-ts<=windowDays*86400000?'pass':'reject';if(date==='reject')reasons.push('date_window_mismatch');}
+  else{date='unverified';reasons.push('date_unverified');}
  }
  if(intent.category&&intent.category!=='general'){
   const got=String(candidate.category??'').toLowerCase();

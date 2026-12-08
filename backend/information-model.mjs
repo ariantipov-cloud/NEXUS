@@ -2,6 +2,8 @@ import{createHash}from'node:crypto';
 const text=(v,max=20000)=>typeof v==='string'?v.normalize('NFKC').trim().slice(0,max):'';
 const iso=v=>{if(v==null||v==='')return null;const d=typeof v==='number'?new Date(v<1e12?v*1000:v):new Date(v);return Number.isNaN(d.getTime())?null:d.toISOString();};
 const hash=v=>createHash('sha256').update(v).digest('hex');
+export function detectContentLanguage(value){const sample=String(value??'').normalize('NFKC'),cyrillic=(sample.match(/\p{Script=Cyrillic}/gu)??[]).length,latin=(sample.match(/\p{Script=Latin}/gu)??[]).length;if(cyrillic===0&&latin===0)return'und';if(cyrillic>0&&cyrillic>=latin*1.5)return'ru';if(latin>0&&latin>=cyrillic*1.5)return'en';return'und';}
+export function resolveContentLanguage(value,content=''){const raw=String(value??'').trim().toLowerCase();if(raw==='english')return'en';if(raw==='russian')return'ru';if(/^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/.test(raw))return raw;return detectContentLanguage(content);}
 const canonicalUrl=v=>{if(!v)return null;try{const u=new URL(String(v));if(!['http:','https:'].includes(u.protocol))return null;u.hash='';u.hostname=u.hostname.toLowerCase().replace(/^www\./,'');if((u.protocol==='https:'&&u.port==='443')||(u.protocol==='http:'&&u.port==='80'))u.port='';for(const k of [...u.searchParams.keys()])if(/^(utm_.+|fbclid|gclid|mc_cid|mc_eid|ref|ref_src)$/i.test(k))u.searchParams.delete(k);u.searchParams.sort();if(u.pathname.length>1)u.pathname=u.pathname.replace(/\/+$/,'');return u.toString();}catch{return null;}};
 const publisherDomain=(raw,url)=>{const explicit=text(raw,300);try{const host=explicit?new URL(explicit.includes('://')?explicit:'https://'+explicit).hostname:new URL(url).hostname;return host.toLowerCase().replace(/^www\./,'');}catch{return null;}};
 const slug=v=>text(v,500).toLocaleLowerCase().replace(/\s+/g,' ').trim();
@@ -14,7 +16,7 @@ export function normalizeObservation(input={}, {observedAt=new Date().toISOStrin
  if(!seenAt)throw TypeError('observedAt must be a valid timestamp');
  const identity=url??(sourceId?provider+':'+sourceId:null);
  if(!identity)throw TypeError('observation requires a canonical URL or stable sourceId');
- return {id:hash('observation:'+(url?'url:'+url:provider+':'+identity)),kind:'observation',provider,sourceId,publisherDomain:publisherDomain(input.publisherDomain??input.sourceDomain??input.domain,url),content:{title,body,language:text(input.language,16)||null,contentType:text(input.contentType,80)||'document'},temporal:{publishedAt,observedAt:seenAt},provenance:{url:text(input.url,2048)||null,canonicalUrl:url,attribution:text(input.attribution,500)||null,attributionUrl:canonicalUrl(input.attributionUrl)},quality:{...(Number.isFinite(input.qualityScore)?{score:Math.max(0,Math.min(1,input.qualityScore))}:{})}};
+ return {id:hash('observation:'+(url?'url:'+url:provider+':'+identity)),kind:'observation',provider,sourceId,publisherDomain:publisherDomain(input.publisherDomain??input.sourceDomain??input.domain,url),content:{title,body,language:resolveContentLanguage(input.language,[title,body].join(' ')),contentType:text(input.contentType,80)||'document'},temporal:{publishedAt,observedAt:seenAt},provenance:{url:text(input.url,2048)||null,canonicalUrl:url,attribution:text(input.attribution,500)||null,attributionUrl:canonicalUrl(input.attributionUrl)},quality:{...(Number.isFinite(input.qualityScore)?{score:Math.max(0,Math.min(1,input.qualityScore))}:{})}};
 }
 /** Entity identity is type-scoped; aliases do not change the canonical ID. */
 export function normalizeEntity(input={}){

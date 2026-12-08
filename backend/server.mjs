@@ -7,8 +7,10 @@ import pg from 'pg';
 import {createNexusProviderStack} from './provider-stack.mjs';
 import {createTelegramProvider} from './providers.mjs';
 import {createNexusProductionServer} from './server-app.mjs';
+import {postgresSslOptions} from './postgres-ssl.mjs';
 
 const {Pool}=pg;
+const isMainModule=Boolean(process.argv[1])&&resolve(fileURLToPath(import.meta.url))===resolve(process.argv[1]);
 const PUBLIC_DIR=resolve(dirname(fileURLToPath(import.meta.url)),'public');
 const STATIC_ASSETS=new Map([['/','index.html'],['/index.html','index.html'],['/app.js','app.js'],['/styles.css','styles.css'],['/manifest.webmanifest','manifest.webmanifest'],['/sw.js','sw.js']]);
 const STATIC_TYPES={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.webmanifest':'application/manifest+json','.json':'application/json'};
@@ -58,6 +60,7 @@ export function createNexusHttpServer({api,providerRuntime,internalToken,logger=
    const body=Buffer.concat(chunks);
    const headers=new Headers();
    for(const [key,value] of Object.entries(req.headers)){if(Array.isArray(value))for(const item of value)headers.append(key,item);else if(value!==undefined)headers.set(key,String(value));}
+   headers.set('x-nexus-client-ip',String(req.socket.remoteAddress??'unknown').slice(0,128));
    const request=new Request(url,{method:req.method,headers,...(body.length?{body}: {})});
    const response=await api.handle(request);
    const responseHeaders=Object.fromEntries(response.headers.entries());
@@ -94,7 +97,7 @@ export async function createNexusRuntime({env=process.env,logger=console,fetchIm
  if(!env.DATABASE_URL)throw new Error('DATABASE_URL is required');
  if(!env.NEXUS_INTERNAL_TOKEN)throw new Error('NEXUS_INTERNAL_TOKEN is required');
  if(!env.NEXUS_AUTH_SECRET&&env.NEXUS_AUTH_MODE!=='jwks')throw new Error('NEXUS_AUTH_SECRET is required for HS256 auth');
- const db=new Pool({connectionString:env.DATABASE_URL,ssl:env.PGSSLMODE==='disable'?false:{rejectUnauthorized:false},max:10,connectionTimeoutMillis:10000,idleTimeoutMillis:30000});
+ const db=new Pool({connectionString:env.DATABASE_URL,ssl:postgresSslOptions(env,env.DATABASE_URL),max:10,connectionTimeoutMillis:10000,idleTimeoutMillis:30000});
  try{
   const telegramProvider=createTelegramProviderFromEnv({env,fetchImpl});
   const stack=createNexusProviderStack({db,env,fetchImpl,freeProviders:telegramProvider?[telegramProvider]:[],logger});
@@ -104,7 +107,7 @@ export async function createNexusRuntime({env=process.env,logger=console,fetchIm
   return{db,server,stack};
  }catch(error){await db.end().catch(()=>{});throw error;}
 }
-if(import.meta.url===`file://${process.argv[1]}`){
+if(isMainModule){
  const {server,db}=await createNexusRuntime();
  const port=Number(process.env.PORT??3000);
  server.listen(port,'0.0.0.0',()=>console.log('NEXUS Search API v2 listening on '+port));

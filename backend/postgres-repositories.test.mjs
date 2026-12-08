@@ -76,3 +76,53 @@ test('persisted opportunity restores rank breakdown, commercial thesis, evidence
  assert.equal(result.evidenceAssessment.supportingSourceCount,3);
  assert.equal(result.explanations[0].code,'evidence_coverage');
 });
+
+test('intention updates write only permitted columns inside the owner predicate',async()=>{
+ let captured;
+ const row={id:'intent-a',user_id:'tenant-a',title:'Grid storage',description:'updated',keywords:'["renewables"]',category:'research',location:null,status:'active',priority:5,expires_at:null,created_at:new Date(),updated_at:new Date()};
+ const repo=createPostgresRepositories({async query(sql,params){captured={sql,params};return{rows:[row],rowCount:1};}});
+ const result=await repo.intentions.update('tenant-a','intent-a',{title:'Grid storage',description:'updated',keywords:['renewables'],priority:5,status:'active',userId:'tenant-b'});
+ assert.equal(result.userId,'tenant-a');assert.equal(result.title,'Grid storage');assert.deepEqual(result.keywords,['renewables']);
+ assert.match(captured.sql,/WHERE user_id=\$1 AND id=\$2 RETURNING \*/);
+ assert.deepEqual(captured.params,['tenant-a','intent-a','Grid storage','updated','["renewables"]',5,'active']);
+ assert.doesNotMatch(captured.sql,/user_id=\$[3-9]/);
+});
+
+test('feedback suppression uses a tenant-scoped latest decision query',async()=>{
+ let captured;
+ const rows=[{candidate_id:'obs-a'},{candidate_id:'obs-b'}];
+ const repo=createPostgresRepositories({async query(sql,params){captured={sql,params};return{rows,rowCount:rows.length};}});
+ assert.deepEqual(await repo.feedback.listSuppressed('tenant-a'),['obs-a','obs-b']);
+ assert.ok(captured.sql.includes('DISTINCT ON (m.observation_id)'));
+ assert.ok(captured.sql.includes('WHERE f.user_id='));
+ assert.doesNotMatch(captured.sql,/'opened'/);
+ assert.deepEqual(captured.params,['tenant-a',1000]);
+});
+
+test('candidate feedback lookup compares UUID identifiers as text inside the tenant scope',async()=>{
+ let captured;
+ const repo=createPostgresRepositories({async query(sql,params){captured={sql,params};return{rows:[],rowCount:0};}});
+ assert.equal(await repo.matches.getForUser('tenant-a','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),null);
+ assert.match(captured.sql,/WHERE user_id=\$1 AND \(id::text=\$2 OR observation_id::text=\$2\)/);
+ assert.deepEqual(captured.params,['tenant-a','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa']);
+});
+
+test('candidate match refresh retains its tenant-owned OpenAI bridge annotation',async()=>{
+ let captured;
+ const repo=createPostgresRepositories({async query(sql,params){captured={sql,params};return{rows:[{id:'match-a',explanation:[{code:'openai_bridge_evaluation'}]}],rowCount:1};}});
+ await repo.matches.upsert('tenant-a','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',.82,[{code:'active_intention',text:'Matches the active intention'}]);
+ assert.match(captured.sql,/jsonb_array_elements\(CASE WHEN jsonb_typeof\(nexus_candidate_matches\.explanation\)='array'/);
+ assert.match(captured.sql,/prior\.item->>'code'='openai_bridge_evaluation'/);
+ assert.match(captured.sql,/\)\|\|EXCLUDED\.explanation/);
+ assert.deepEqual(captured.params,['tenant-a','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',.82,'[{"code":"active_intention","text":"Matches the active intention"}]']);
+});
+
+test('active intention listing excludes expired records while other status listings remain available',async()=>{
+ const calls=[];
+ const repo=createPostgresRepositories({async query(sql,params){calls.push({sql,params});return{rows:[],rowCount:0};}});
+ await repo.intentions.list('tenant-a',{status:'active'});
+ await repo.intentions.list('tenant-a');
+ assert.match(calls[0].sql,/\$2::text IS DISTINCT FROM 'active' OR expires_at IS NULL OR expires_at>now\(\)/);
+ assert.deepEqual(calls[0].params,['tenant-a','active']);
+ assert.deepEqual(calls[1].params,['tenant-a',null]);
+});

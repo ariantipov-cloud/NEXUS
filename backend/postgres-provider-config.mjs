@@ -12,5 +12,12 @@ export function createPostgresProviderConfigStore(db){
 }
 export function createPostgresProviderMetricsStore(db){
  if(!db||typeof db.query!=='function')throw new TypeError('PostgreSQL client is required');
- return{async record(event){await db.query('INSERT INTO nexus_provider_metrics(provider_id,operation,status,latency_ms,error_code,created_at) VALUES($1,$2,$3,$4,$5,now())',[String(event.provider).slice(0,64),String(event.operation).slice(0,64),String(event.status).slice(0,24),Math.max(0,Math.min(600000,Number(event.latencyMs)||0)),event.error?String(event.error).slice(0,240):null]);}};
+ return{async record(event){
+  const usage=event.usage??{},boundedInteger=value=>Number.isSafeInteger(Number(value))?Math.max(0,Math.min(Number.MAX_SAFE_INTEGER,Number(value))):null;
+  const error=event.errorCode??event.error??null;
+  await db.query('INSERT INTO nexus_provider_metrics(provider_id,operation,status,latency_ms,error_code,input_tokens,output_tokens,estimated_cost_micro_usd,actual_cost_micro_usd,actual_cost_confirmed,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,now())',[
+   String(event.provider).slice(0,64),String(event.operation).slice(0,64),String(event.status).slice(0,24),Math.max(0,Math.min(600000,Number(event.latencyMs)||0)),error?String(error).slice(0,240):null,
+   boundedInteger(usage.prompt_tokens??usage.input_tokens),boundedInteger(usage.completion_tokens??usage.output_tokens),boundedInteger(event.estimatedCostMicroUsd),boundedInteger(event.actualCostMicroUsd),event.actualCostConfirmed===true
+  ]);
+ }};
 }

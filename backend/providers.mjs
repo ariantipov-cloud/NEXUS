@@ -27,7 +27,7 @@ export function normalizeCandidate(provider,row={}){
  const url=safeWebUrl(rawUrl)?.toString()??'';
  const title=clean(row.title??row.name??'');
  const body=clean(row.description??row.snippet??row.content??row.text??'');
- return {provider,source:provider,title,body,url,canonicalUrl:canonicalize(url),publishedAt:row.publishedAt??row.published_at??row.age??row.date??null,category:row.category??null,location:row.location??row.city??null,raw:row};
+ return {provider,source:provider,title,body,url,canonicalUrl:canonicalize(url),publishedAt:row.publishedAt??row.published_at??row.age??row.date??null,language:row.language??row.lang??null,category:row.category??null,location:row.location??row.city??null,raw:row};
 }
 async function requestJson(fetchImpl,url,init,provider,timeoutMs,externalSignal=null){
  const controller=new AbortController(); const timer=setTimeout(()=>controller.abort(),timeoutMs);

@@ -25,6 +25,16 @@ test('discovery service still requires an authenticated user',async()=>{
  await assert.rejects(()=>service.discover('',{}),/Authenticated userId/);
 });
 
+test('intention listing presents elapsed active intentions as expired',async()=>{
+ const expiresAt=new Date(Date.now()-60_000).toISOString();
+ let requestedUser=null;
+ const service=createDiscoveryService({profiles:{},intentions:{list:async userId=>(requestedUser=userId,[{id:'expired-1',userId,title:'Old search',status:'active',expiresAt},{id:'current-1',userId,title:'Current search',status:'active',expiresAt:null}])},observations:{},matches:{},feedback:{}});
+ const result=await service.listIntentions('tenant-a');
+ assert.equal(requestedUser,'tenant-a');
+ assert.equal(result.find(item=>item.id==='expired-1').status,'expired');
+ assert.equal(result.find(item=>item.id==='current-1').status,'active');
+});
+
 test('discovery service loads a tenant-scoped knowledge graph for bridge matching',async()=>{
  let requestedUser=null,receivedGraph=null;
  const service=createDiscoveryService({

@@ -89,7 +89,7 @@ test('language and source-validity diagnostics distinguish match, mismatch, mixe
  const report=evaluateSearchRun({queries:[{id:'language',language:'ru',results:[
   {url:'https://example.test/ru',provider:'brave',rank:1,title:'Пляжи Нячанга',snippet:'Места для отдыха'},
   {url:'https://example.test/en',provider:'brave',rank:2,title:'Best beaches in Nha Trang',snippet:'Travel guide'},
-  {url:'https://example.test/mixed',provider:'telegram',rank:3,title:'Нячанг Beach',snippet:'Море и прогулки'},
+  {url:'https://example.test/mixed',provider:'telegram',rank:3,title:'Trip план',snippet:''},
   {url:'https://user:pass@example.test/private',provider:'unsafe',rank:4,title:'Закрытая ссылка',snippet:'Недоступно'}
  ]}]});
  assert.equal(report.metrics.languageMatchRate,.5);
@@ -97,6 +97,36 @@ test('language and source-validity diagnostics distinguish match, mismatch, mixe
  assert.equal(report.metrics.languageReviewRate,1/3);
  assert.equal(report.metrics.sourceValidityRate,.75);
  assert.equal(report.counts.invalidSourceUrls,1);
+});
+test('language classification uses symmetric script dominance thresholds',()=>{
+ const cases=[
+  {id:'russian-with-android',expected:'ru',title:'Приложение Android для чтения новостей',observed:'ru',status:'match'},
+  {id:'english-with-cyrillic-fragment',expected:'en',title:'Best travel guide для visitors',observed:'en',status:'match'},
+  {id:'balanced-mixed',expected:'ru',title:'Trip план',observed:'mixed',status:'review'},
+  {id:'pure-russian',expected:'ru',title:'Путеводитель по городу',observed:'ru',status:'match'},
+  {id:'pure-english',expected:'en',title:'City travel guide',observed:'en',status:'match'}
+ ];
+ for(const item of cases){
+  const report=evaluateSearchRun({queries:[{id:item.id,language:item.expected,results:[{url:`https://${item.id}.test/story`,title:item.title}]}]});
+  assert.equal(report.queryDetails[0].languageEvidence[0].observed,item.observed,item.id);
+  assert.equal(report.queryDetails[0].languageEvidence[0].status,item.status,item.id);
+ }
+});
+test('language classification reports unknown when text has neither Cyrillic nor Latin letters',()=>{
+ const report=evaluateSearchRun({queries:[{id:'unknown-language',language:'ru',results:[{url:'https://unknown-language.test/story',title:'123 中文 !!!'}]}]});
+ assert.equal(report.queryDetails[0].languageEvidence[0].observed,'unknown');
+ assert.equal(report.queryDetails[0].languageEvidence[0].status,'review');
+});
+test('language classification includes the exact 1.5 dominance boundary for Russian and English',()=>{
+ const cases=[
+  {id:'russian-at-boundary',expected:'ru',title:'абв xy',observed:'ru',status:'match'},
+  {id:'english-at-boundary',expected:'en',title:'аб xyz',observed:'en',status:'match'}
+ ];
+ for(const item of cases){
+  const report=evaluateSearchRun({queries:[{id:item.id,language:item.expected,results:[{url:`https://${item.id}.test/story`,title:item.title}]}]});
+  assert.equal(report.queryDetails[0].languageEvidence[0].observed,item.observed,item.id);
+  assert.equal(report.queryDetails[0].languageEvidence[0].status,item.status,item.id);
+ }
 });
 test('freshness coverage counts undated results instead of silently excluding them',()=>{
  const now=Date.parse('2026-12-07T12:00:00Z');

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {extractOpportunitySignals} from './opportunity-gap-detector.mjs';
-import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,saveCoreObservation,ensureSchema,extractAndPersistKnowledge,buildProfileInterestRows,resolveProfileLocation,buildOpportunitySignalBatch,buildSearchApiUrl,createSearchApiClient} from './railway-worker.mjs';
+import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,buildBridgeEvidenceSnippet,saveCoreObservation,saveOpenAIBridgeEvaluation,ensureSchema,extractAndPersistKnowledge,buildProfileInterestRows,resolveProfileLocation,buildOpportunitySignalBatch,buildSearchApiUrl,createSearchApiClient} from './railway-worker.mjs';
 
 test('overlap requires evidence from the actual interest terms',()=>{
  assert.equal(overlap('photography','Photography workshop for beginners').coverage,1);
@@ -72,6 +72,7 @@ test('core observation ingest stores normalized evidence without guessing fixed 
  assert.deepEqual(metadata.domains,[]);
  assert.equal(metadata.semanticExtraction,'pending');
  assert.equal(metadata.publisherDomain,'example.test');
+ assert.equal(metadata.language,'en');
  assert.equal(captured.params[5],'2026-12-05T12:00:00.000Z');
 });
 
@@ -105,6 +106,25 @@ test('accepted bridge diagnostics retain pair, title, source and decision eviden
   {id:'0',interestA:'Велосипеды',interestB:'Горы Нячанг'}
  ]);
  assert.deepEqual(sample,{pair:'Велосипеды × Горы Нячанг',title:'Горный веломаршрут Нячанг',source:'example.test',score:.83,mode:'lexical_fallback',reason:'Both interests have semantic evidence'});
+});
+test('worker preserves the independent source quote in the user-facing discovery snippet',()=>{
+ const snippet=buildBridgeEvidenceSnippet({bridge:'Energy storage × commercial opportunity',bridgeReason:'The source describes a grid-balancing pilot.',bridgeEvidenceQuote:'battery storage pilot for grid balancing',bridgeScore:.91,snippet:'Original source summary.',title:'Battery storage pilot'});
+ assert.match(snippet,/Evidence: The source describes a grid-balancing pilot\./);
+ assert.match(snippet,/Source quote: "battery storage pilot for grid balancing"/);
+ assert.ok(snippet.endsWith('\nOriginal source summary.'));
+});
+
+test('OpenAI bridge evaluation persists only an exact source quote in the owning tenant match',async()=>{
+ const calls=[],client={async query(sql,params){calls.push({sql,params});return{rows:[{id:'match-a',user_id:params[0],observation_id:params[1],score:params[2],explanation:JSON.parse(params[3])}]};}};
+ const item={bridgeMode:'openai',bridgeScore:.91,bridgeReason:'The source directly connects storage with grid balancing.',bridgeEvidenceQuote:'battery storage pilot for grid balancing',url:'https://www.example.test/pilot?utm_source=worker',title:'Battery storage pilot',snippet:'The report describes a battery storage pilot for grid balancing.'};
+ const saved=await saveOpenAIBridgeEvaluation(client,{userId:'tenant-a',observationId:'observation-a',item});
+ assert.equal(saved.user_id,'tenant-a');assert.equal(saved.observation_id,'observation-a');
+ assert.equal(calls[0].params[2],.91);assert.match(calls[0].sql,/ON CONFLICT\(user_id,observation_id\)/);
+ assert.equal(calls[0].params[0],'tenant-a');
+ assert.deepEqual(saved.explanation,[{code:'openai_bridge_evaluation',text:'OpenAI independently assessed this source: The source directly connects storage with grid balancing. Source quote: "battery storage pilot for grid balancing"',quote:'battery storage pilot for grid balancing',sourceUrl:'https://example.test/pilot',evaluator:'openai',score:.91}]);
+ assert.equal(await saveOpenAIBridgeEvaluation(client,{userId:'tenant-b',observationId:'observation-a',item:{...item,bridgeEvidenceQuote:'A quote that never appeared in the source.'}}),null);
+ assert.equal(await saveOpenAIBridgeEvaluation(client,{userId:'tenant-b',observationId:'observation-a',item:{...item,bridgeMode:'lexical_fallback'}}),null);
+ assert.equal(calls.length,1,'invalid or non-OpenAI evidence must not reach persistence');
 });
 
 test('pair candidate selection promotes a cross-interest result over higher-ranked single-side noise',()=>{
@@ -173,13 +193,25 @@ test('worker releases reserved extraction budget when the provider fails',async(
  let released=false,called=false;
  await assert.rejects(()=>extractAndPersistKnowledge({
   userId:'user-2',items:[{url:'https://example.test/fail',title:'A valid source observation'}],
-  extractor:{extract:async()=>{called=true;throw new Error('provider unavailable');}},
+   extractor:{extract:async()=>{called=true;throw Object.assign(new Error('provider unavailable'),{requestStarted:false});}},
   repository:{persistGraph:async()=>{throw new Error('must not persist');}},
   budgetStore:{reserve:async()=>({id:'reservation-2'}),settle:async()=>({settled:true}),release:async()=>{released=true;return true;}},
   estimatedUnits:25
  }),/provider unavailable/);
  assert.equal(called,true);
  assert.equal(released,true);
+});
+test('worker reserves conservative provider cost and settles measured extraction usage',async()=>{
+ let reservationArgs=null,settlement=null;
+ await extractAndPersistKnowledge({
+  userId:'tenant-a',items:[{url:'https://example.test/a',provider:'web',title:'Acme and Beta announce a partnership',body:'Acme and Beta announced a documented partnership.'}],
+  extractor:{provider:'xai',estimateCostMicroUsd:({observations})=>observations.length*700,costForUsage:()=>180,extract:async()=>({entities:[],relationships:[]})},
+  repository:{persistGraph:async(_userId,graph)=>({observations:graph.observations.length,entities:0,relationships:0})},
+  budgetStore:{reserve:async(args)=>(reservationArgs=args,{id:'campaign-reservation'}),settle:async(_reservation,args)=>(settlement=args,{settled:true}),release:async()=>true},
+  estimatedUnits:10
+ });
+ assert.equal(reservationArgs.provider,'xai');assert.equal(reservationArgs.estimatedUnits,700);
+ assert.deepEqual(settlement,{actualUnits:180});
 });
 test('worker skips extraction without consuming a budget when the budget is exhausted',async()=>{
  let called=false;

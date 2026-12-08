@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createDiscoveryEngine,deduplicateCandidates,clusterRelatedCandidates} from './discovery-engine.mjs';
+import {createDiscoveryEngine,deduplicateCandidates,clusterRelatedCandidates,matchDiscoveryCandidate} from './discovery-engine.mjs';
 
 test('cross-interest matches surface an explicit synergy explanation',async()=>{
  const engine=createDiscoveryEngine();
@@ -8,6 +8,26 @@ test('cross-interest matches surface an explicit synergy explanation',async()=>{
  assert.equal(out.items.length,1);
  assert.ok(out.items[0].match.synergy>0);
  assert.ok(out.items[0].match.explanations.some(x=>x.code==='cross_interest'));
+});
+
+test('unrelated candidates are excluded when no user interest or active intention matches',async()=>{
+ const out=await createDiscoveryEngine().discover({
+  profile:{interests:[]},
+  intentions:[{title:'quantum ceramic research',keywords:['deep space'],status:'active'}],
+  candidates:[{id:'unrelated',provider:'fixture',title:'Hotels report growing demand for automated guest services',body:'Hotel teams need affordable multilingual support.',url:'https://fixture.test/hotel'}]
+ });
+ assert.equal(out.items.length,0);
+ assert.equal(out.diagnostics.discoveries,0);
+});
+
+test('intention keywords can support relevant policy changes without being diluted by a longer title',()=>{
+ const intention={title:'Learn about policy changes affecting European AI software startups',keywords:['European regulation','AI software','startup compliance'],status:'active',priority:4};
+ const relevant={id:'eu-ai-guidance',title:'European regulators publish guidance for high-risk AI systems',body:'Software providers must document model controls and assess new compliance duties.'};
+ const irrelevant={id:'ai-editor-update',title:'AI writing editor adds a new export format',body:'The software update changes document formatting options.'};
+ const accepted=matchDiscoveryCandidate(relevant,{activeIntentions:[intention]});
+ assert.equal(accepted.accepted,true);
+ assert.ok(accepted.intentionMatches[0].matchedTerms.includes('compliance'));
+ assert.equal(matchDiscoveryCandidate(irrelevant,{activeIntentions:[intention]}).accepted,false);
 });
 
 test('duplicate URLs collapse while retaining source evidence and duplicate count',()=>{
@@ -156,6 +176,10 @@ test('discovery feed limit is safely bounded for invalid and oversized values',a
  assert.equal(out.items.length,100);
 });
 
+test('discovery does not call an item novel without prior-seen evidence or fresh when its timestamp is in the future',async()=>{const now=Date.parse('2026-12-08T00:00:00Z');const out=await createDiscoveryEngine().discover({now,profile:{interests:['cycling']},candidates:[{id:'future',provider:'fixture',title:'Cycling workshop opens next month',body:'Community cycling workshop',url:'https://fixture.test/future',publishedAt:'2027-01-01T00:00:00Z'}]});const item=out.items[0];assert.equal(item.dimensions.novelty,.5);assert.equal(item.dimensions.freshness,.35);assert.equal(item.match.explanations.some(x=>x.code==='novel'),false);assert.equal(item.match.explanations.some(x=>x.code==='fresh'),false);});
+test('discovery may explain novelty when prior-history lookup confirms zero views',async()=>{const out=await createDiscoveryEngine().discover({now:Date.parse('2026-12-08T00:00:00Z'),profile:{interests:['cycling']},candidates:[{id:'new',provider:'fixture',title:'Cycling workshop opens',body:'Community cycling workshop',url:'https://fixture.test/new',seenCount:0}]});assert.equal(out.items[0].match.explanations.some(x=>x.code==='novel'),true);});
+test('blank or nonnumeric seen-count data cannot be interpreted as zero views',async()=>{const out=await createDiscoveryEngine({clusterThreshold:.99}).discover({profile:{interests:['cycling']},candidates:[{id:'blank',provider:'fixture',title:'Cycling equipment workshop',url:'https://fixture.test/blank',seenCount:''},{id:'nonnumeric',provider:'fixture',title:'Cycling club meetup',url:'https://fixture.test/nonnumeric',seenCount:false}]});assert.ok(out.items.every(item=>item.dimensions.novelty===.5));assert.ok(out.items.every(item=>!item.match.explanations.some(x=>x.code==='novel')));});
+
 test('discovery does not call partial lexical overlap a cross-interest discovery',async()=>{
  const engine=createDiscoveryEngine();
  const out=await engine.discover({profile:{interests:['photography cycling','event planning']},candidates:[
@@ -165,13 +189,16 @@ test('discovery does not call partial lexical overlap a cross-interest discovery
  assert.equal(out.items[0].match.synergy,0);
  assert.equal(out.items[0].match.explanations.some(x=>x.code==='cross_interest'),false);
 });
-test('domain-specific synonyms are not fabricated by the discovery layer',async()=>{
+test('unrelated science candidates are excluded without fabricated domain synonyms',async()=>{
  const engine=createDiscoveryEngine();
- const out=await engine.discover({profile:{interests:['рассветы','спорт']},candidates:[
-  {id:'hockey',provider:'web',title:'Квантовые материалы и спектроскопия',body:'Исследование полупроводниковых свойств',url:'https://example.test/hockey'}
- ]});
- assert.equal(out.items.length,1);
- assert.equal(out.items[0].match.synergy,0);
+ const profile={interests:['рассветы','спорт']};
+ const candidate={id:'science',provider:'web',title:'Квантовые материалы и спектроскопия',body:'Исследование полупроводниковых свойств',url:'https://example.test/science'};
+ const match=matchDiscoveryCandidate(candidate,profile);
+ assert.equal(match.accepted,false);
+ assert.equal(match.synergy,0);
+ const out=await engine.discover({profile,candidates:[candidate]});
+ assert.equal(out.items.length,0);
+ assert.equal(out.diagnostics.discoveries,0);
 });
 
 test('two interests in separate sentences remain separate relevance signals',async()=>{

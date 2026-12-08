@@ -12,18 +12,21 @@ export function createDiscoveryService({profiles,intentions,observations,matches
   async getContext(userId){requireUser(userId);const [profile,activeIntentions]=await Promise.all([profiles.get(userId),intentions.list(userId,{status:'active'})]);return profileContext(profile??{userId},activeIntentions);},
   async saveProfile(userId,input){requireUser(userId);const existing=await profiles.get(userId)??{};const profile=createProfile({...existing,...input,userId,timezone:input.timezone??existing.timezone,preferredSources:input.preferredSources??existing.preferredSources,location:Object.prototype.hasOwnProperty.call(input,'location')?input.location:existing.location,privacy:{...(existing.privacy??{}),...(input.privacy??{})}});return profiles.upsert(userId,profile);},
   async addIntention(userId,input){requireUser(userId);const intention=createIntention({...input,userId});return intentions.insert(userId,intention);},
-  async updateIntentionStatus(userId,intentionId,status){requireUser(userId);if(!['active','paused','completed','archived'].includes(status))throw new TypeError('Invalid intention status');const existing=await intentions.get(userId,intentionId);if(!existing)throw new Error('Intention not found');return intentions.update(userId,intentionId,{status});},
+  async listIntentions(userId){requireUser(userId);const now=Date.now(),items=await intentions.list(userId);return items.map(item=>item.status==='active'&&item.expiresAt&&Date.parse(item.expiresAt)<=now?{...item,status:'expired'}:item);},
+  async updateIntention(userId,intentionId,input){requireUser(userId);const existing=await intentions.get(userId,intentionId);if(!existing)throw new Error('Intention not found');const updated=createIntention({...existing,...input,userId,id:existing.id});return intentions.update(userId,intentionId,{title:updated.title,description:updated.description,keywords:updated.keywords,category:updated.category,location:updated.location,status:updated.status,priority:updated.priority,expiresAt:updated.expiresAt});},
+  async updateIntentionStatus(userId,intentionId,status){if(!['active','paused','completed','archived'].includes(status))throw new TypeError('Invalid intention status');return this.updateIntention(userId,intentionId,{status});},
   async listOpportunities(userId,{limit=20,status=null}={}){requireUser(userId);if(!opportunities?.listForUser)return [];const allowed=['detected','emerging','validated','actionable','developing','expired','invalidated'];if(status!==null&&!allowed.includes(status))throw new TypeError('Invalid opportunity status');return opportunities.listForUser(userId,{limit,status});},
   async getOpportunity(userId,opportunityId){requireUser(userId);if(!opportunities?.getForUser)throw new Error('Opportunity history is unavailable');const item=await opportunities.getForUser(userId,String(opportunityId??''));if(!item)throw new Error('Opportunity not found for this user');return item;},
   async discover(userId,{limit=20,opportunityLimit=10}={}){
    requireUser(userId);const profile=await profiles.get(userId),learningAllowed=profile?.privacy?.allowProfileLearning!==false;
-   const [activeIntentions,recent,knowledgeGraph,feedbackEvents,opportunityFeedback,previousOpportunities]=await Promise.all([
+   const [activeIntentions,allRecent,knowledgeGraph,feedbackEvents,opportunityFeedback,previousOpportunities,suppressedIds]=await Promise.all([
     intentions.list(userId,{status:'active'}),observations.listRecent({limit:500}),
     knowledge?.listGraph?knowledge.listGraph(userId,{entityLimit:500,relationshipLimit:1000}):Promise.resolve({entities:[],relationships:[]}),
     !learningAllowed||!feedback.listForUser?Promise.resolve([]):feedback.listForUser(userId,{limit:500}),
     !learningAllowed||!opportunities?.listFeedback?Promise.resolve([]):opportunities.listFeedback(userId,{limit:500}),
-    opportunities?.listForUser?opportunities.listForUser(userId,{limit:100}):Promise.resolve([])
+    opportunities?.listForUser?opportunities.listForUser(userId,{limit:100}):Promise.resolve([]),feedback.listSuppressed?feedback.listSuppressed(userId,{limit:1000}):Promise.resolve([])
    ]);
+   const suppressedSet=new Set(suppressedIds.map(String)),recent=allRecent.filter(candidate=>!suppressedSet.has(String(candidate.id)));
    const feedbackWeights={useful:.12,save:.18,not_relevant:-.2,already_seen:-.08,dismiss:-.1,hide_source:-.15},feedbackByCandidate={};
    for(const event of feedbackEvents)feedbackByCandidate[event.candidateId]=(feedbackByCandidate[event.candidateId]??0)+(feedbackWeights[event.type]??0)*(event.confidence==='strong'?1.5:1);
    const rankingModel=learningAllowed&&feedbackEvents.length?learnRankingWeights(feedbackEvents):null;
@@ -31,7 +34,7 @@ export function createDiscoveryService({profiles,intentions,observations,matches
    const discoveryProfile={...(profile??{}),location:profile?.privacy?.useLocation===true?profile.location:null};
    const result=await engine.discover({candidates:recent,profile:discoveryProfile,intentions:activeIntentions,knowledgeGraph,feedbackByCandidate,rankingModel,previousLifecycleStates,priorOpportunities:previousOpportunities,limit});
    const byId=new Map(recent.map(candidate=>[String(candidate.id),candidate])),persisted=[];
-   for(const item of result.items){const candidateId=item.id??item.evidence.find(x=>x.id)?.id;const row=await matches.upsert(userId,candidateId,item.score,item.match.explanations);persisted.push({...item,candidate:byId.get(String(candidateId))??null,matchRecordId:row.id});}
+   for(const item of result.items){const candidateId=item.id??item.evidence.find(x=>x.id)?.id;const row=await matches.upsert(userId,candidateId,item.score,item.match.explanations);persisted.push({...item,match:{...item.match,explanations:Array.isArray(row.explanation)?row.explanation:item.match.explanations},candidate:byId.get(String(candidateId))??null,matchRecordId:row.id});}
    // Opportunity discovery scans the full recent pool that matches at least one user interest or active intention,
    // not only the top-N representative clusters returned by the feed. This preserves weak cross-domain signals.
    const opportunitySignalMap=new Map();
@@ -53,7 +56,7 @@ export function createDiscoveryService({profiles,intentions,observations,matches
    const savedOpportunities=[];
    for(const opportunity of opportunityResult.items){const saved=opportunities?.upsert?await opportunities.upsert(userId,opportunity):null;savedOpportunities.push({...opportunity,id:saved?.id??opportunity.id,recordId:saved?.id??null,firstSeen:saved?.firstSeen??null,lastSeen:saved?.lastSeen??null});}
    const expiredOpportunities=opportunities?.expireStale?await opportunities.expireStale(userId,{staleDays:45}):0;
-   return {items:persisted,opportunities:savedOpportunities,scanned:recent.length,matched:persisted.length,diagnostics:{...result.diagnostics,feedbackEventsUsed:feedbackEvents.length,personalizedRanking:!!rankingModel,opportunityEngine:opportunityResult.diagnostics,opportunityCandidatePool:opportunitySignals.length,opportunityFeedbackEventsUsed:opportunityFeedback.length,opportunityLearning:learningAllowed&&opportunityFeedback.length>0,expiredOpportunities}};
+   return {items:persisted,opportunities:savedOpportunities,scanned:recent.length,matched:persisted.length,diagnostics:{...result.diagnostics,feedbackEventsUsed:feedbackEvents.length,suppressedCount:allRecent.length-recent.length,personalizedRanking:!!rankingModel,opportunityEngine:opportunityResult.diagnostics,opportunityCandidatePool:opportunitySignals.length,opportunityFeedbackEventsUsed:opportunityFeedback.length,opportunityLearning:learningAllowed&&opportunityFeedback.length>0,expiredOpportunities}};
   },
   async recordFeedback(userId,input){requireUser(userId);const event=normalizeFeedback({...input,userId});const owned=await matches.getForUser(userId,event.candidateId);if(!owned)throw new Error('Candidate not found for this user');return feedback.insert(userId,{...event,candidateId:owned.id});},
   async recordOpportunityFeedback(userId,input){

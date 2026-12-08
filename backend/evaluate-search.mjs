@@ -5,7 +5,7 @@ const percentile=(values,p)=>{if(!values.length)return null;const sorted=[...val
 const languageEvidence=(expected,row)=>{
  const text=`${row.title??''} ${row.snippet??row.body??''}`;
  const cyrillic=(text.match(/\p{Script=Cyrillic}/gu)??[]).length,latin=(text.match(/\p{Script=Latin}/gu)??[]).length;
- const observed=!cyrillic&&!latin?'unknown':cyrillic&&latin?(cyrillic>=latin*1.5?'ru':latin>=cyrillic*1.5?'en':'mixed'):cyrillic?'ru':'en';
+ const observed=!cyrillic&&!latin?'unknown':cyrillic>=latin*1.5?'ru':latin>=cyrillic*1.5?'en':'mixed';
  const status=!['ru','en'].includes(expected)||['unknown','mixed'].includes(observed)?'review':observed===expected?'match':'mismatch';
  return {expected:expected??null,observed,status,cyrillicChars:cyrillic,latinChars:latin};
 };

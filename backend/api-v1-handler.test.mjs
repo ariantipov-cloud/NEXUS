@@ -56,3 +56,65 @@ test('GET opportunity detail returns 404 rather than disclosing cross-tenant rec
  assert.equal(response.status,404);
  assert.deepEqual(await response.json(),{error:'opportunity_not_found'});
 });
+
+test('owner session login is rate-limited before authentication and returns a session',async()=>{
+ let authenticated=0,limited=[];
+ const h=createApiV1Handler({
+  authenticate:async()=>{authenticated++;return null;},
+  discovery:{},sources:{listPublicStatus:async()=>[]},
+  loginRateLimit:async(userId,method,path)=>(limited.push([userId,method,path]),true),
+  issueSession:async(secret)=>secret==='s'.repeat(40)?{accessToken:'signed',tokenType:'Bearer',expiresAt:9999}:null
+ });
+ let response=await h(req('/api/v1/auth/session','POST',{secret:'s'.repeat(40)}));
+ assert.equal(response.status,200);assert.deepEqual(await response.json(),{accessToken:'signed',tokenType:'Bearer',expiresAt:9999});
+ assert.equal(authenticated,0);assert.deepEqual(limited[0],['anonymous','POST','/api/v1/auth/session']);
+ response=await h(req('/api/v1/auth/session','POST',{secret:'x'.repeat(40)}));assert.equal(response.status,401);
+ response=await h(req('/api/v1/auth/session','POST',{secret:'short'}));assert.equal(response.status,400);
+ const blocked=createApiV1Handler({authenticate:async()=>({id:'ignored'}),discovery:{},sources:{listPublicStatus:async()=>[]},loginRateLimit:async()=>false,issueSession:async()=>({})});
+ assert.equal((await blocked(req('/api/v1/auth/session','POST',{secret:'s'.repeat(40)}))).status,429);
+ const disabled=createApiV1Handler({authenticate:async()=>({id:'ignored'}),discovery:{},sources:{listPublicStatus:async()=>[]}});
+ assert.equal((await disabled(req('/api/v1/auth/session','POST',{secret:'s'.repeat(40)}))).status,503);
+});
+
+test('intention API lists and edits only the authenticated user intention',async()=>{
+ const calls=[];
+ const discovery={
+  listIntentions:async(userId)=>(calls.push(['list',userId]),[{id:'intent_1',userId,title:'Battery research',status:'active'}]),
+  updateIntention:async(userId,id,patch)=>(calls.push(['update',userId,id,patch]),{id,userId,...patch})
+ };
+ const h=createApiV1Handler({authenticate:async()=>({id:'tenant-a'}),discovery,sources:{listPublicStatus:async()=>[]}});
+ const listed=await h(req('/api/v1/me/intentions'));
+ assert.equal(listed.status,200);assert.equal((await listed.json()).items[0].userId,'tenant-a');
+ let response=await h(req('/api/v1/me/intentions/intent_1','PATCH',{title:'Grid batteries',keywords:['storage'],priority:5}));
+ assert.equal(response.status,200);assert.deepEqual(calls[1],['update','tenant-a','intent_1',{title:'Grid batteries',keywords:['storage'],priority:5}]);
+ assert.equal((await h(req('/api/v1/me/intentions/intent_1','PATCH',{userId:'tenant-b',status:'active'}))).status,400);
+ assert.equal((await h(req('/api/v1/me/intentions/intent_1','PATCH',{}))).status,400);
+});
+
+test('discovery feedback accepts the full product outcome set',async()=>{
+ const received=[],discovery={recordFeedback:async(userId,input)=>(received.push([userId,input.type]),{id:'f-'+input.type})};
+ const h=createApiV1Handler({authenticate:async()=>({id:'tenant-feedback'}),discovery,sources:{listPublicStatus:async()=>[]}});
+ for(const type of ['useful','not_relevant','already_seen','outdated','dismiss','save','opened']){
+  const response=await h(req('/api/v1/discover/observation_1/feedback','POST',{type}));
+  assert.equal(response.status,201,type);
+ }
+ assert.ok(received.every(([userId])=>userId==='tenant-feedback'));
+ assert.deepEqual(received.map(([,type])=>type),['useful','not_relevant','already_seen','outdated','dismiss','save','opened']);
+});
+
+test('malformed percent-encoded resource IDs return 400 instead of an internal error',async()=>{
+ const h=createApiV1Handler({authenticate:async()=>({id:'tenant-a'}),discovery:{},sources:{listPublicStatus:async()=>[]}});
+ for(const [path,method,body] of [
+  ['/api/v1/me/intentions/%E0%A4%A','PATCH',{title:'test'}],
+  ['/api/v1/discover/%E0%A4%A/feedback','POST',{type:'useful'}],
+  ['/api/v1/opportunities/%E0%A4%A/feedback','POST',{type:'useful'}]
+ ])assert.equal((await h(req(path,method,body))).status,400,path);
+});
+
+test('owner login rate limiter receives the server-derived client key',async()=>{
+ let limiterKey=null;
+ const h=createApiV1Handler({authenticate:async()=>null,discovery:{},sources:{listPublicStatus:async()=>[]},loginRateLimit:async key=>(limiterKey=key,true),issueSession:async()=>({accessToken:'signed'})});
+ const response=await h(new Request('https://nexus.test/api/v1/auth/session',{method:'POST',headers:{'content-type':'application/json','x-nexus-client-ip':'127.0.0.1'},body:JSON.stringify({secret:'s'.repeat(32)})}));
+ assert.equal(response.status,200);
+ assert.equal(limiterKey,'127.0.0.1');
+});

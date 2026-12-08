@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 
 const b64url = value => Buffer.from(value).toString('base64url');
 const decodePart = value => {
@@ -37,4 +37,26 @@ export function createHs256Authenticator({ secret, issuer, audience, clock = () 
 export function signHs256ForTest(payload, secret, header = { alg: 'HS256', typ: 'JWT' }) {
   const input = `${b64url(JSON.stringify(header))}.${b64url(JSON.stringify(payload))}`;
   return `${input}.${createHmac('sha256', secret).update(input).digest('base64url')}`;
+}
+
+/** Short-lived single-owner login for the PWA; the login secret is never persisted. */
+export function createOwnerSessionIssuer({
+  loginSecret, signingSecret, issuer, audience, subject = 'nexus-owner',
+  clock = () => Math.floor(Date.now() / 1000), expiresInSeconds = 3600
+} = {}) {
+  if (typeof loginSecret !== 'string' || Buffer.byteLength(loginSecret) < 32) throw new TypeError('NEXUS_LOGIN_SECRET must contain at least 32 bytes');
+  if (typeof signingSecret !== 'string' || Buffer.byteLength(signingSecret) < 32) throw new TypeError('NEXUS_AUTH_SECRET must contain at least 32 bytes');
+  if (!issuer || !audience || typeof subject !== 'string' || !subject || subject.length > 128) throw new TypeError('JWT issuer, audience and subject are required');
+  const lifetime = Math.max(300, Math.min(86400, Number(expiresInSeconds) || 3600));
+  const expected = createHash('sha256').update(loginSecret).digest();
+  return async suppliedSecret => {
+    if (typeof suppliedSecret !== 'string') return null;
+    const supplied = createHash('sha256').update(suppliedSecret).digest();
+    if (!timingSafeEqual(expected, supplied)) return null;
+    const now = clock();
+    const header = b64url(JSON.stringify({alg:'HS256',typ:'JWT'}));
+    const payload = b64url(JSON.stringify({sub:subject,iss:issuer,aud:audience,iat:now,exp:now+lifetime}));
+    const input = header + '.' + payload;
+    return {accessToken:input+'.'+createHmac('sha256',signingSecret).update(input).digest('base64url'),tokenType:'Bearer',expiresAt:now+lifetime};
+  };
 }

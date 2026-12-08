@@ -31,7 +31,7 @@
         <div class="panel-heading"><div><p class="eyebrow">ПОДКЛЮЧЕНИЕ</p><h2 id="connection-title">Рабочее пространство</h2></div><span class="pill muted" id="auth-pill">Требуется вход</span></div>
         <form id="connection-form" class="connection-form">
           <label>Адрес API (тот же домен)<input id="api-base" type="url" autocomplete="url" spellcheck="false" readonly></label>
-          <label>Токен доступа<input id="api-token" type="password" autocomplete="off" placeholder="Вставь JWT пользователя"></label>
+          <label>Login secret<input id="api-credential" type="password" autocomplete="off" placeholder="Login secret or JWT"></label>
           <button class="button primary" type="submit">Подключиться</button>
         </form>
         <p class="hint">Токен хранится только в текущей сессии браузера. Используй адрес Node API, а не старого Search API.</p>
@@ -52,6 +52,7 @@
               <button class="button secondary full" type="submit">Сохранить контекст</button>
             </form>
           </section>
+          <section class="panel intention-panel"><div class="panel-heading"><div><p class="eyebrow">INTENTIONS</p><h2>What matters now</h2></div></div><form id="intention-form" class="stack-form"><input id="intention-id" type="hidden"><label>Title<input id="intention-title" maxlength="180" required></label><label>Description<textarea id="intention-description" rows="2" maxlength="1200"></textarea></label><label>Keywords<textarea id="intention-keywords" rows="2" placeholder="Comma or newline separated"></textarea></label><label>Category<input id="intention-category" maxlength="60" value="general"></label><label>Priority (1-5)<input id="intention-priority" type="number" min="1" max="5" value="3"></label><label>Expires<input id="intention-expires" type="date"></label><div class="actions"><button id="intention-save" class="button secondary" type="submit">Add intention</button><button id="intention-cancel" class="button ghost" type="button" hidden>Cancel</button></div></form><div id="intentions-list" class="intention-list"></div></section>
           <section class="panel quick-search">
             <p class="eyebrow">ИССЛЕДОВАНИЕ</p>
             <h2>Задать направление</h2>

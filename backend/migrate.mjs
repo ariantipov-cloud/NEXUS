@@ -1,12 +1,14 @@
 import {createHash} from 'node:crypto';
 import {readdir,readFile} from 'node:fs/promises';
-import {dirname,join} from 'node:path';
+import {dirname,join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import pg from 'pg';
+import {postgresSslOptions} from './postgres-ssl.mjs';
 
 const {Pool}=pg;
 const LOCK_NAME='nexus-schema-migrations';
 const MIGRATION_PATTERN=/^[0-9]{3}_[a-z0-9_]+[.]sql$/;
+const isMainModule=Boolean(process.argv[1])&&resolve(fileURLToPath(import.meta.url))===resolve(process.argv[1]);
 
 export async function loadMigrations(directory=join(dirname(fileURLToPath(import.meta.url)),'migrations')){
  const names=(await readdir(directory)).filter(name=>MIGRATION_PATTERN.test(name)).sort((a,b)=>a.localeCompare(b,'en'));
@@ -85,7 +87,7 @@ async function main(){
  if(!databaseUrl)throw new Error('DATABASE_URL is required.');
  const apply=process.argv.includes('--apply');
  if(apply&&process.env.NEXUS_APPLY_MIGRATIONS!=='true')throw new Error('Refusing to apply migrations: set NEXUS_APPLY_MIGRATIONS=true explicitly.');
- const pool=new Pool({connectionString:databaseUrl,ssl:process.env.PGSSLMODE==='disable'?false:{rejectUnauthorized:false},max:1,connectionTimeoutMillis:10000});
+ const pool=new Pool({connectionString:databaseUrl,ssl:postgresSslOptions(process.env,databaseUrl),max:1,connectionTimeoutMillis:10000});
  const client=await pool.connect();
  try{
   const migrations=await loadMigrations();
@@ -101,4 +103,4 @@ async function main(){
  }finally{client.release();await pool.end();}
 }
 
-if(import.meta.url===`file://${process.argv[1]}`)main().catch(error=>{console.error('NEXUS migration runner:',error.message);process.exitCode=1;});
+if(isMainModule)main().catch(error=>{console.error('NEXUS migration runner:',error.message);process.exitCode=1;});

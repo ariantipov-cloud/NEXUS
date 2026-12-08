@@ -31,6 +31,39 @@ test('internal bounded search can skip tenant knowledge persistence',async()=>{
  assert.equal(persisted,0);
 });
 
+test('hybrid intent planning stays on Grok instead of using OpenAI as its substitute',async()=>{
+ const reservations=[],settlements=[],releases=[],events=[];
+ const free={understandQuery:async()=>{throw Error('free adapter should not be used');},rerankCandidates:async()=>({ranked:[]})};
+ const openai={provider:'openai',estimateCostMicroUsd:()=>120,async understandQuery(){throw Object.assign(Error('preflight failed'),{code:'input_too_large',requestStarted:false});}};
+ const intent={goal:'battery diagnostics',category:'technology',sourceScope:'all',location:null,dateFilter:'none',topicAnchors:['battery'],mustHave:[],mustNotHave:[],discoveryAngles:[],confidence:.6};
+ const xai={provider:'xai',estimateCostMicroUsd:()=>100,costForUsage:()=>47,understandQuery:async()=>({data:intent,usage:{prompt_tokens:20,completion_tokens:8,total_tokens:28},cost:{actualMicroUsd:47,confirmed:true}}),rerankCandidates:async()=>({ranked:[]})};
+ const controlPlane=control({mode:'hybrid',ai:[{id:'openai',costClass:'paid',adapter:openai},{id:'xai',costClass:'paid',adapter:xai}]});
+ const budgetStore={reserve:async request=>{reservations.push(request);return{id:'r'+reservations.length};},settle:async(reservation,amount)=>settlements.push({reservation,amount}),release:async reservation=>releases.push(reservation)};
+ const metricsStore={record:async event=>events.push(event)};
+ const runtime=createProviderRuntime({controlPlane,budgetStore,metricsStore});
+ const result=await runtime.discover({query:'battery diagnostics'});await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(result.diagnostics.aiModel,'xai');assert.equal(reservations.length,1);assert.equal(releases.length,0);assert.equal(settlements.length,1);assert.equal(settlements[0].amount.actualUnits,47);
+ assert.equal(events.length,1);assert.equal(events[0].provider,'xai');assert.equal(events[0].actualCostMicroUsd,47);assert.equal(events[0].actualCostConfirmed,true);
+});
+
+test('custom AI pricing cannot reduce the adapter cost reservation or settlement',async()=>{
+ const intent={goal:'battery diagnostics',category:'technology',sourceScope:'all',location:null,dateFilter:'none',topicAnchors:['battery'],mustHave:[],mustNotHave:[],discoveryAngles:[],confidence:.7},requests=[],settlements=[];
+ const xai={provider:'xai',estimateCostMicroUsd:()=>500,costForUsage:()=>120,async understandQuery(){return{data:intent,usage:{prompt_tokens:20,completion_tokens:8}};},async rerankCandidates(){return{ranked:[]};}};
+ const runtime=createProviderRuntime({controlPlane:control({mode:'hybrid',ai:[{id:'xai',costClass:'paid',adapter:xai}]}),budgetStore:{reserve:async args=>(requests.push(args),{id:'r'}),settle:async(_reservation,args)=>settlements.push(args),release:async()=>{}},aiCostEstimator:()=>1});
+ await runtime.discover({query:'battery diagnostics'});
+ assert.equal(requests[0].provider,'xai');assert.equal(requests[0].estimatedUnits,500);
+ assert.deepEqual(settlements,[{actualUnits:120}]);
+});
+
+test('hybrid runtime routes intent planning and reranking to separately ordered providers',async()=>{
+ const calls=[],intent={goal:'battery diagnostics',category:'technology',sourceScope:'all',location:null,dateFilter:'none',topicAnchors:['battery','diagnostics'],mustHave:[],mustNotHave:[],discoveryAngles:[],confidence:.7};
+ const makeAdapter=provider=>({provider,estimateCostMicroUsd:()=>50,costForUsage:()=>25,async understandQuery(){calls.push(provider+':understandQuery');if(provider!=='xai')throw Error('wrong intent provider');return{data:intent,usage:{prompt_tokens:10,completion_tokens:4,total_tokens:14},cost:{actualMicroUsd:25,confirmed:true}};},async rerankCandidates({candidates}){calls.push(provider+':rerankCandidates');if(provider!=='openai')throw Error('wrong ranking provider');return{ranked:candidates.map(candidate=>({id:candidate.id,relevance:.91,reason:'direct evidence'})),usage:{prompt_tokens:20,completion_tokens:5,total_tokens:25},cost:{actualMicroUsd:25,confirmed:true}};}});
+ const openai=makeAdapter('openai'),xai=makeAdapter('xai'),controlPlane={list:async()=>({mode:'hybrid'}),getEnabledAdapters:async(_capability,operation)=>operation==='understandQuery'?[{id:'xai',costClass:'paid',adapter:xai},{id:'openai',costClass:'paid',adapter:openai}]:[{id:'openai',costClass:'paid',adapter:openai},{id:'xai',costClass:'paid',adapter:xai}]};
+ const budgetStore={reserve:async()=>({id:'r'}),settle:async()=>{},release:async()=>{}};
+ const runtime=createProviderRuntime({controlPlane,budgetStore,freeProviders:[{name:'fixture',costClass:'free',search:async()=>[{title:'Battery diagnostics for edge devices',body:'Battery diagnostics tools detect early component wear.',url:'https://example.test/battery'}]}]});
+ const result=await runtime.discover({query:'battery diagnostics'});assert.deepEqual(calls,['xai:understandQuery','openai:rerankCandidates']);assert.equal(result.results.length,1);assert.equal(result.diagnostics.aiModel,'openai');
+});
+
 
 test('OSM context flows through the real control plane and runtime into personal discovery',async()=>{
  const {createProviderControlPlane}=await import('./provider-control-plane.mjs');
@@ -58,4 +91,53 @@ test('OSM context flows through the real control plane and runtime into personal
  assert.equal(result.diagnostics.geoContextMatched,1);
  assert.equal(result.results[0]?.provider,'osm');
  assert.match(result.results[0]?.title??'',/Nha Trang Green Park/);
+});
+
+test('default hybrid roles route candidate generation to Grok and source evaluation to OpenAI',async()=>{
+ const {createProviderControlPlane}=await import('./provider-control-plane.mjs');
+ const calls=[],quote='Battery diagnostics detect early component wear.',source={title:'Battery diagnostic tools reveal early component wear',body:quote+' The report includes measured battery performance.',url:'https://example.test/research/battery',provider:'research-journal',publishedAt:'2026-12-07'};
+ const intent={goal:'track battery diagnostics',category:'technology',sourceScope:'all',location:null,dateFilter:'none',topicAnchors:['battery','diagnostics'],mustHave:[],mustNotHave:[],discoveryAngles:[],confidence:.8};
+ const usage={prompt_tokens:20,completion_tokens:8,total_tokens:28};
+ const adapter=provider=>({
+  provider,model:provider==='xai'?'grok-test':'gpt-test',estimateCostMicroUsd:()=>100,costForUsage:()=>40,
+  async understandQuery(){calls.push(provider+':understandQuery');if(provider!=='xai')throw Error('OpenAI must not prepare this intent');return{data:intent,usage,cost:{actualMicroUsd:40,confirmed:true}};},
+  async rerankCandidates({candidates}){calls.push(provider+':rerankCandidates');if(provider!=='openai')throw Error('Grok must not judge its own candidates');this.seenCandidates=candidates;return{ranked:candidates.map(candidate=>({id:candidate.id,relevance:.93,reason:'The source reports a battery diagnostic signal relevant to the monitoring goal.',matchedNeeds:['battery diagnostics'],risks:[],evidenceQuotes:[{text:quote,supports:'battery diagnostics'}],nextAction:'Compare the report with current battery monitoring data.'})),usage,cost:{actualMicroUsd:40,confirmed:true}};}
+ });
+ const xai=adapter('xai'),openai=adapter('openai');
+ const env={OPENAI_API_KEY:'test-openai-key',OPENAI_MODEL:'gpt-test',NEXUS_AI_OPENAI_INPUT_MICRO_USD_PER_1K_TOKENS:'100',NEXUS_AI_OPENAI_OUTPUT_MICRO_USD_PER_1K_TOKENS:'200',XAI_API_KEY:'test-xai-key',XAI_MODEL:'grok-test',NEXUS_AI_XAI_INPUT_MICRO_USD_PER_1K_TOKENS:'100',NEXUS_AI_XAI_OUTPUT_MICRO_USD_PER_1K_TOKENS:'200'};
+ const config={mode:'hybrid',providers:{gdelt:{enabled:false},github:{enabled:false},hackernews:{enabled:false},osm:{enabled:false},xai:{enabled:true,lastTestStatus:'ok'},openai:{enabled:true,lastTestStatus:'ok'}}};
+ const controlPlane=createProviderControlPlane({env,configStore:{get:async()=>structuredClone(config),set:async()=>{}},adapters:{xai,openai}});
+ let reservation=0;
+ const budgetStore={reserve:async()=>({id:'r'+(++reservation)}),settle:async()=>{},release:async()=>{}};
+ const runtime=createProviderRuntime({controlPlane,budgetStore,freeProviders:[{name:'fixture-source',costClass:'free',search:async()=>[source]}]});
+ const result=await runtime.discover({query:'battery diagnostics',modeOverride:'hybrid'});
+ assert.deepEqual(calls,['xai:understandQuery','openai:rerankCandidates']);
+ assert.equal(openai.seenCandidates[0].url,source.url);
+ assert.equal(openai.seenCandidates[0].title,source.title);
+ assert.equal(openai.seenCandidates[0].body,source.body);
+ assert.equal(result.results.length,1);
+ assert.equal(result.results[0].url,source.url);
+ assert.deepEqual(result.results[0].evidenceQuotes,[{text:quote,supports:'battery diagnostics'}]);
+ assert.match(result.results[0].aiReason,/battery diagnostic signal/);
+ assert.match(result.results[0].nextAction,/Compare the report/);
+ assert.equal(result.diagnostics.aiModel,'openai');
+});
+
+test('OpenAI evaluator failure uses deterministic ranking and never falls back to Grok judging',async()=>{
+ const {createProviderControlPlane}=await import('./provider-control-plane.mjs');
+ const calls=[],errors=[];
+ const intent={goal:'track battery diagnostics',category:'technology',sourceScope:'all',location:null,dateFilter:'none',topicAnchors:['battery','diagnostics'],mustHave:[],mustNotHave:[],discoveryAngles:[],confidence:.8};
+ const openai={provider:'openai',model:'gpt-test',estimateCostMicroUsd:()=>80,costForUsage:()=>40,async understandQuery(){calls.push('openai:understandQuery');throw Error('OpenAI must not prepare');},async rerankCandidates(){calls.push('openai:rerankCandidates');throw Object.assign(Error('openai_timeout'),{code:'timeout',requestStarted:true});}};
+ const xai={provider:'xai',model:'grok-test',estimateCostMicroUsd:()=>60,costForUsage:()=>30,async understandQuery(){calls.push('xai:understandQuery');return{data:intent,usage:{prompt_tokens:10,completion_tokens:4},cost:{actualMicroUsd:30,confirmed:true}};},async rerankCandidates(){calls.push('xai:rerankCandidates');throw Error('Grok must not evaluate its own candidates');}};
+ const env={OPENAI_API_KEY:'openai-test',OPENAI_MODEL:'gpt-test',NEXUS_AI_OPENAI_INPUT_MICRO_USD_PER_1K_TOKENS:'100',NEXUS_AI_OPENAI_OUTPUT_MICRO_USD_PER_1K_TOKENS:'200',XAI_API_KEY:'xai-test',XAI_MODEL:'grok-test',NEXUS_AI_XAI_INPUT_MICRO_USD_PER_1K_TOKENS:'100',NEXUS_AI_XAI_OUTPUT_MICRO_USD_PER_1K_TOKENS:'200'};
+ const config={mode:'hybrid',providers:{gdelt:{enabled:false},github:{enabled:false},hackernews:{enabled:false},osm:{enabled:false},xai:{enabled:true,lastTestStatus:'ok'},openai:{enabled:true,lastTestStatus:'ok'}}};
+ const controlPlane=createProviderControlPlane({env,configStore:{get:async()=>structuredClone(config),set:async()=>{}},adapters:{openai,xai}});
+ const budgetStore={reserve:async()=>({id:'reservation'}),settle:async()=>{},release:async()=>{}};
+ const runtime=createProviderRuntime({controlPlane,budgetStore,onProviderError:event=>errors.push(event),freeProviders:[{name:'fixture-source',costClass:'free',search:async()=>[{title:'Battery diagnostic pilot',body:'A source reports battery diagnostics for grid storage.',url:'https://example.test/diagnostics'}]}]});
+ const result=await runtime.discover({query:'battery diagnostics',modeOverride:'hybrid'});
+ assert.deepEqual(calls,['xai:understandQuery','openai:rerankCandidates']);
+ assert.equal(result.results.length,1);
+ assert.equal(result.diagnostics.aiModel,'free-baseline');
+ assert.equal(result.diagnostics.rankingMode,'deterministic_fallback');
+ assert.ok(errors.some(event=>event.provider==='openai'&&event.method==='rerankCandidates'));
 });

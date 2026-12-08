@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buildQueryPlan,scoreCandidate} from './query-planner.mjs';
+import {buildQueryPlan,scoreCandidate,evaluateCandidateConstraints} from './query-planner.mjs';
 
 test('Russian adjective and case forms retain location and topic anchors',()=>{
  const plan=buildQueryPlan('велосипеды горы нячанг');
@@ -16,4 +16,24 @@ test('mixed-language queries select the dominant script for provider localizatio
  assert.equal(buildQueryPlan('велосипедный клуб').language,'ru');
  assert.equal(buildQueryPlan('cycling club').language,'en');
  assert.equal(buildQueryPlan('12345').language,'und');
+});
+
+test('semantic search queries may explore an indirect angle without repeating every original anchor',()=>{
+ const plan=buildQueryPlan('increase income as an electrical engineer',{maxVariants:5,semanticVariants:['power grid storage consulting demand']});
+ assert.ok(plan.variants.some(row=>row.source==='semantic'&&row.query==='power grid storage consulting demand'));
+});
+
+test('hard location, date, and source-scope constraints reject unverified candidates',()=>{
+ const now=Date.parse('2026-12-08T00:00:00Z');
+ const plan=buildQueryPlan('battery storage opportunities',{intent:{location:'Seoul',locations:['seoul'],dateFilter:'7d',sourceScope:'web'}});
+ const missing= evaluateCandidateConstraints(plan,{provider:'telegram',url:'https://t.me/channel/1',title:'Battery storage consulting'} ,now);
+ assert.equal(missing.accepted,false);assert.ok(missing.reasons.includes('source_scope_mismatch'));assert.ok(missing.reasons.includes('required_location_missing:seoul'));assert.ok(missing.reasons.includes('date_unverified'));
+ const stale=evaluateCandidateConstraints(plan,{provider:'web',url:'https://example.test/story',title:'Battery storage Seoul consulting',location:'Seoul',publishedAt:'2026-11-01T00:00:00Z'},now);
+ assert.equal(stale.accepted,false);assert.ok(stale.reasons.includes('date_window_mismatch'));
+});
+
+test('official-only intent rejects unknown publisher domains',()=>{
+ const plan=buildQueryPlan('battery regulation',{intent:{sourceScope:'official'}});
+ assert.equal(evaluateCandidateConstraints(plan,{provider:'hackernews',url:'https://example.test/story',title:'Battery regulation update'}).accepted,false);
+ assert.equal(evaluateCandidateConstraints(plan,{provider:'web',url:'https://energy.gov/story',title:'Battery regulation update'}).accepted,true);
 });
