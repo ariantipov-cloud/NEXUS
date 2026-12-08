@@ -20,6 +20,31 @@ test('discovery service uses unified engine and persists the selected evidence m
  assert.ok(out.diagnostics.engineVersion);
 });
 
+test('discovery service excludes stale and undated Hacker News rows from feed and opportunity scan',async()=>{
+ const now=Date.now(),seen={feed:[],opportunities:[]};
+ const observations=[
+  {id:'hn-fresh',provider:'hackernews',sourceType:'hackernews',title:'Coding agent released this week',body:'A coding agent tool',publishedAt:new Date(now-2*86400000).toISOString()},
+  {id:'hn-stale',provider:'hackernews',sourceType:'hackernews',title:'Old coding agent project',body:'A coding agent tool',publishedAt:new Date(now-31*86400000).toISOString()},
+  {id:'hn-undated',provider:'hackernews',sourceType:'hackernews',title:'Undated coding agent project',body:'A coding agent tool',publishedAt:null},
+  {id:'other-source',provider:'github',sourceType:'github',title:'Coding agent project',body:'A coding agent tool',publishedAt:new Date(now-31*86400000).toISOString()}
+ ];
+ const service=createDiscoveryService({
+  profiles:{get:async()=>({interests:['coding agent']}),upsert:async()=>({})},
+  intentions:{list:async()=>[],get:async()=>null,insert:async()=>({}),update:async()=>({})},
+  observations:{listRecent:async()=>observations},
+  matches:{upsert:async()=>({id:'match'}),getForUser:async()=>null},
+  feedback:{insert:async()=>({}),listSuppressed:async()=>[]},
+  engine:{discover:async input=>(seen.feed=input.candidates.map(x=>x.id),{items:[],diagnostics:{}})},
+  opportunityEngine:{discover:async input=>(seen.opportunities=input.signals.map(x=>x.id),{items:[],diagnostics:{}})}
+ });
+ const out=await service.discover('fresh-user');
+ assert.deepEqual(seen.feed,['hn-fresh','other-source']);
+ assert.deepEqual(seen.opportunities,['hn-fresh','other-source']);
+ assert.equal(out.scanned,2);
+ assert.equal(out.diagnostics.staleHackerNewsCount,2);
+ assert.equal(out.diagnostics.suppressedCount,0);
+});
+
 test('discovery service still requires an authenticated user',async()=>{
  const service=createDiscoveryService({profiles:{},intentions:{},observations:{},matches:{},feedback:{}});
  await assert.rejects(()=>service.discover('',{}),/Authenticated userId/);

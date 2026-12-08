@@ -77,7 +77,8 @@ export function createHackerNewsProvider({fetchImpl=fetch,timeoutMs=9000}={}){
   url.searchParams.set('query',String(query).slice(0,180));
   url.searchParams.set('tags','story');
   url.searchParams.set('hitsPerPage',String(Math.min(10,Math.max(1,limit))));
-  if(days)url.searchParams.set('numericFilters',`created_at_i>${Math.floor(Date.now()/1000)-days*86400}`);
+  const freshnessDays=Number.isSafeInteger(days)&&days>0?Math.min(365,days):30;
+  url.searchParams.set('numericFilters',`created_at_i>${Math.floor(Date.now()/1000)-freshnessDays*86400}`);
   const data=await requestJson(fetchImpl,url.toString(),{headers:{Accept:'application/json'}},'hackernews',timeoutMs,signal);
   return (data.hits??[]).map(r=>normalizeCandidate('hackernews',{title:r.title??r.story_title,url:r.url??(r.objectID?`https://news.ycombinator.com/item?id=${r.objectID}`:''),description:r.story_text??r.comment_text??'',publishedAt:r.created_at})).filter(r=>r.url);
  }};

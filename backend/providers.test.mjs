@@ -109,6 +109,20 @@ test('Tavily demo adapter is limited to one query per search request',async()=>{
 
 test('GitHub public issue adapter maps issue evidence without credentials',async()=>{let seen;const p=createGitHubProvider({fetchImpl:async(url,init)=>{seen={url:String(url),init};return{ok:true,json:async()=>({items:[{title:'Looking for cycling route data',html_url:'https://github.com/org/repo/issues/1',body:'Need route contributors',created_at:'2026-12-05T00:00:00Z'}]})};}});const rows=await p.search('cycling routes');assert.equal(new URL(seen.url).hostname,'api.github.com');assert.equal(rows[0].provider,'github');assert.equal(rows[0].url,'https://github.com/org/repo/issues/1');assert.equal(p.maxQueriesPerRun,1);});
 test('Hacker News adapter maps story links and discussion evidence',async()=>{let seen;const p=createHackerNewsProvider({fetchImpl:async(url)=>{seen=String(url);return{ok:true,json:async()=>({hits:[{title:'New open source mapping project',url:'https://example.org/map',story_text:'Looking for contributors',created_at:'2026-12-05T00:00:00Z'}]})};}});const rows=await p.search('open source maps');assert.equal(new URL(seen).hostname,'hn.algolia.com');assert.equal(rows[0].provider,'hackernews');assert.equal(rows[0].url,'https://example.org/map');});
+test('Hacker News defaults to a 30-day window and honors explicit freshness windows',async()=>{
+ const urls=[];
+ const p=createHackerNewsProvider({fetchImpl:async url=>{urls.push(String(url));return{ok:true,json:async()=>({hits:[]})};}});
+ const defaultBefore=Math.floor(Date.now()/1000);
+ await p.search('open source developer tools');
+ const defaultAfter=Math.floor(Date.now()/1000);
+ const weekBefore=Math.floor(Date.now()/1000);
+ await p.search('open source developer tools',{days:7});
+ const weekAfter=Math.floor(Date.now()/1000);
+ const threshold=url=>Number(new URL(url).searchParams.get('numericFilters').match(/created_at_i>(\d+)/)?.[1]);
+ const defaultThreshold=threshold(urls[0]),weekThreshold=threshold(urls[1]);
+ assert.ok(defaultThreshold>=defaultBefore-30*86400&&defaultThreshold<=defaultAfter-30*86400);
+ assert.ok(weekThreshold>=weekBefore-7*86400&&weekThreshold<=weekAfter-7*86400);
+});
 
 test('OSM adapter geocodes only explicit locations and returns bounded mapped features',async()=>{
  const calls=[];

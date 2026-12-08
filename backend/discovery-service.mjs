@@ -6,6 +6,13 @@ import {normalizeFeedback} from './feedback.mjs';
 function requireUser(userId){if(typeof userId!=='string'||!userId.trim())throw new TypeError('Authenticated userId is required');return userId;}
 const OPPORTUNITY_FEEDBACK=new Set(['useful','not_relevant','already_seen','save','dismiss','validated','actionable','invalidated']);
 const OPPORTUNITY_FEEDBACK_REASONS=new Set(['demand','buyer','evidence','feasibility','timing','novelty','market','commercial','risk','competition']);
+function isStaleHackerNewsObservation(candidate,now=Date.now()){
+ const provider=String(candidate?.sourceType??candidate?.source_type??candidate?.provider??candidate?.source??'').toLocaleLowerCase();
+ if(provider!=='hackernews')return false;
+ const value=candidate?.publishedAt??candidate?.published_at??candidate?.temporal?.publishedAt;
+ const publishedAt=value instanceof Date?value.getTime():typeof value==='number'?(value<1e12?value*1000:value):Date.parse(value??'');
+ return !Number.isFinite(publishedAt)||publishedAt<now-30*86400000;
+}
 export function createDiscoveryService({profiles,intentions,observations,matches,feedback,knowledge=null,opportunities=null,engine=createDiscoveryEngine(),opportunityEngine=createOpportunityEngine()}){
  if(!profiles||!intentions||!observations||!matches||!feedback)throw new TypeError('All repositories are required');
  return {
@@ -47,7 +54,7 @@ export function createDiscoveryService({profiles,intentions,observations,matches
     !learningAllowed||!opportunities?.listFeedback?Promise.resolve([]):opportunities.listFeedback(userId,{limit:500}),
     opportunities?.listForUser?opportunities.listForUser(userId,{limit:100}):Promise.resolve([]),feedback.listSuppressed?feedback.listSuppressed(userId,{limit:1000}):Promise.resolve([])
    ]);
-   const suppressedSet=new Set(suppressedIds.map(String)),recent=allRecent.filter(candidate=>!suppressedSet.has(String(candidate.id)));
+   const suppressedSet=new Set(suppressedIds.map(String)),feedbackFiltered=allRecent.filter(candidate=>!suppressedSet.has(String(candidate.id))),recent=feedbackFiltered.filter(candidate=>!isStaleHackerNewsObservation(candidate)),staleHackerNewsCount=feedbackFiltered.length-recent.length;
    const feedbackWeights={useful:.12,save:.18,not_relevant:-.2,already_seen:-.08,dismiss:-.1,hide_source:-.15},feedbackByCandidate={};
    for(const event of feedbackEvents)feedbackByCandidate[event.candidateId]=(feedbackByCandidate[event.candidateId]??0)+(feedbackWeights[event.type]??0)*(event.confidence==='strong'?1.5:1);
    const rankingModel=learningAllowed&&feedbackEvents.length?learnRankingWeights(feedbackEvents):null;
@@ -77,7 +84,7 @@ export function createDiscoveryService({profiles,intentions,observations,matches
    const savedOpportunities=[];
    for(const opportunity of opportunityResult.items){const saved=opportunities?.upsert?await opportunities.upsert(userId,opportunity):null;savedOpportunities.push({...opportunity,id:saved?.id??opportunity.id,recordId:saved?.id??null,firstSeen:saved?.firstSeen??null,lastSeen:saved?.lastSeen??null});}
    const expiredOpportunities=opportunities?.expireStale?await opportunities.expireStale(userId,{staleDays:45}):0;
-   return {items:persisted,opportunities:savedOpportunities,scanned:recent.length,matched:persisted.length,diagnostics:{...result.diagnostics,feedbackEventsUsed:feedbackEvents.length,suppressedCount:allRecent.length-recent.length,personalizedRanking:!!rankingModel,opportunityEngine:opportunityResult.diagnostics,opportunityCandidatePool:opportunitySignals.length,opportunityFeedbackEventsUsed:opportunityFeedback.length,opportunityLearning:learningAllowed&&opportunityFeedback.length>0,expiredOpportunities}};
+   return {items:persisted,opportunities:savedOpportunities,scanned:recent.length,matched:persisted.length,diagnostics:{...result.diagnostics,feedbackEventsUsed:feedbackEvents.length,suppressedCount:allRecent.length-feedbackFiltered.length,staleHackerNewsCount,personalizedRanking:!!rankingModel,opportunityEngine:opportunityResult.diagnostics,opportunityCandidatePool:opportunitySignals.length,opportunityFeedbackEventsUsed:opportunityFeedback.length,opportunityLearning:learningAllowed&&opportunityFeedback.length>0,expiredOpportunities}};
   },
   async recordFeedback(userId,input){requireUser(userId);const event=normalizeFeedback({...input,userId});const owned=await matches.getForUser(userId,event.candidateId);if(!owned)throw new Error('Candidate not found for this user');return feedback.insert(userId,{...event,candidateId:owned.id});},
   async recordOpportunityFeedback(userId,input){
