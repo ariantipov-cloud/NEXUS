@@ -69,7 +69,7 @@ try{
  const migrationPlan=await planMigrations(client,migrations);
  assertBackupConfirmed(migrationPlan,true);
  const migrationResult=await applyMigrations(client,migrations);
- assert.equal(migrationResult.applied.length,13,'all migrations must apply to the disposable test database');
+ assert.equal(migrationResult.applied.length,migrations.length,'all migrations must apply to the disposable test database');
  const migratedPlan=await planMigrations(client,migrations);
  assert.ok(migratedPlan.every(item=>item.status==='applied'),'all migration checksums must be recorded');
  await workerModule.ensureSchema(client);
