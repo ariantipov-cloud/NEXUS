@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "labeling": "manual-review-required; labels describe whether the candidate is useful for this specific intention",
+  "cases": [
+    {
+      "id": "entrepreneur-hospitality",
+      "profile": {"interests": [], "activeIntentions": [{"title": "Find commercial opportunities in boutique hotels", "keywords": ["boutique hotels", "revenue growth", "commercial opportunities"], "status": "active", "priority": 4}]},
+      "candidates": [
+        {"id": "hotel-channel-growth", "label": "relevant", "title": "Boutique hotels test direct booking channels to grow revenue", "body": "Operators compare new commercial channels and direct booking conversion."},
+        {"id": "hotel-design-awards", "label": "irrelevant", "title": "Boutique hotel design awards announce this year's finalists", "body": "The ceremony recognizes interior architecture and guest experience."}
+      ]
+    },
+    {
+      "id": "income-grid-consulting",
+      "profile": {"interests": [], "activeIntentions": [{"title": "Increase income as an electrical engineer", "keywords": ["electrical engineering", "grid storage consulting", "side income"], "status": "active", "priority": 5}]},
+      "candidates": [
+        {"id": "grid-consulting-demand", "label": "relevant", "title": "Grid storage projects hire electrical engineering consultants", "body": "Independent engineers can earn side income by reviewing interconnection studies."},
+        {"id": "ev-factory-shifts", "label": "irrelevant", "title": "Electric vehicle factory adds overnight assembly shifts", "body": "The plant is hiring operators for its production line."}
+      ]
+    },
+    {
+      "id": "technology-battery-diagnostics",
+      "profile": {"interests": [], "activeIntentions": [{"title": "Track battery diagnostics for edge AI devices", "keywords": ["battery health diagnostics", "edge AI devices"], "status": "active", "priority": 4}]},
+      "candidates": [
+        {"id": "impedance-diagnostics", "label": "relevant", "title": "Impedance spectroscopy predicts battery degradation before failure", "body": "The method could help low-power edge devices detect battery health changes."},
+        {"id": "phone-launch", "label": "irrelevant", "title": "New smartphone launch focuses on camera and display", "body": "The device adds a brighter panel and faster image processing."}
+      ]
+    },
+    {
+      "id": "professional-clinical-design",
+      "profile": {"interests": [], "activeIntentions": [{"title": "Find clinical product design roles", "keywords": ["clinical product design", "medical devices", "human factors"], "status": "active", "priority": 4}]},
+      "candidates": [
+        {"id": "clinical-product-role", "label": "relevant", "title": "Clinical product designer joins a medical device team", "body": "The role focuses on usability and human factors in care workflows."},
+        {"id": "travel-ux-course", "label": "irrelevant", "title": "Travel app company opens a UX design bootcamp", "body": "The course teaches mobile interface prototyping."}
+      ]
+    },
+    {
+      "id": "change-eu-ai-policy",
+      "profile": {"interests": [], "activeIntentions": [{"title": "Learn about policy changes affecting European AI software startups", "keywords": ["European regulation", "AI software", "startup compliance"], "status": "active", "priority": 4}]},
+      "candidates": [
+        {"id": "eu-ai-guidance", "label": "relevant", "title": "European regulators publish guidance for high-risk AI systems", "body": "Software providers must document model controls and assess new compliance duties."},
+        {"id": "ai-editor-update", "label": "irrelevant", "title": "AI writing editor adds a new export format", "body": "The software update changes document formatting options."}
+      ]
+    }
+  ]
+}

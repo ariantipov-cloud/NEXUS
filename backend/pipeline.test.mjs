@@ -8,6 +8,23 @@ test('pipeline runs intent, retrieval, deterministic filters, then AI rerank',as
  const out=await runNexusSearch({query:'cycling club Nha Trang',intelligence,providers});
  assert.equal(out.results.length,1); assert.equal(out.results[0].url,'https://x.test/1'); assert.equal(calls[0],1); assert.equal(out.discoveryAngles[0],'beginner rides');
 });
+
+test('pipeline forwards detected language to providers and preserves partial results on provider failure',async()=>{
+ const observed=[];
+ const intelligence={model:'test',understandQuery:async()=>({data:{category:'general',sourceScope:'all',dateFilter:'none',location:null,discoveryAngles:[]}}),rerankCandidates:async({candidates})=>({ranked:candidates.map(c=>({id:c.id,relevance:.9,reason:'grounded'}))})};
+ const providers=[
+  {name:'brave',search:async(query,options)=>{observed.push({name:'brave',language:options.language});return[{title:'Велосипедный клуб Нячанг',body:'Групповые поездки',url:'https://example.test/ru'}];}},
+  {name:'broken',search:async()=>{throw new Error('provider unavailable');}}
+ ];
+ const out=await runNexusSearch({query:'велосипедный клуб Нячанг',intelligence,providers});
+ assert.deepEqual(observed,[{name:'brave',language:'ru'}]);
+ assert.equal(out.results.length,1);
+ assert.equal(out.results[0].url,'https://example.test/ru');
+ assert.ok(out.diagnostics.providerRuns.some(run=>run.provider==='broken'&&run.error?.message==='provider unavailable'));
+});
+
+test('pipeline stores source language instead of the query-understanding language',async()=>{const intelligence={model:'test',understandQuery:async()=>({data:{language:'ru',category:'general',sourceScope:'all',dateFilter:'none',discoveryAngles:[]}}),rerankCandidates:async({candidates})=>({ranked:candidates.map(c=>({id:c.id,relevance:.9,reason:'grounded'}))})};const providers=[{name:'fixture',search:async()=>[{title:'Cycling workshop opens',body:'Group rides for beginners',url:'https://example.test/english'}]}];const out=await runNexusSearch({query:'cycling workshop',intelligence,providers});assert.equal(out.intent.language,'ru');assert.equal(out.observations[0].content.language,'en');});
+
 test('pipeline expands using a profile angle without dropping original anchors',async()=>{
  const seen=[]; const intelligence={model:'test',understandQuery:async()=>({data:{category:'general',sourceScope:'all',dateFilter:'none',location:null,discoveryAngles:[{topic:'beginner rides'}]}}),rerankCandidates:async({candidates})=>({ranked:candidates.map(c=>({id:c.id,relevance:.9}))})};
  const providers=[{name:'web',search:async q=>{seen.push(q);return[];}}]; await runNexusSearch({query:'cycling club',intelligence,providers}); assert.ok(seen.includes('cycling club beginner rides'));
@@ -21,4 +38,89 @@ test('deterministic candidates survive AI provider failure',async()=>{
  const intelligence={model:'broken-judge',understandQuery:async()=>({data:{category:'general',sourceScope:'all',dateFilter:'none',location:null,discoveryAngles:[]}}),rerankCandidates:async()=>{throw new Error('AI unavailable');}};
  const providers=[{name:'web',search:async()=>[{title:'Cycling club',body:'Group cycling rides',url:'https://x.test/club'}]}];
  const out=await runNexusSearch({query:'cycling club',intelligence,providers}); assert.equal(out.results.length,1); assert.equal(out.diagnostics.rankingMode,'deterministic_fallback'); assert.equal(out.diagnostics.rerankError,'AI unavailable');
+});
+
+
+test('hard must-have and must-not-have constraints are enforced before AI ranking',async()=>{
+ let judged=0;
+ const intelligence={model:'test',understandQuery:async()=>({data:{category:'general',sourceScope:'all',dateFilter:'none',location:null,discoveryAngles:[],mustHave:['beginner'],mustNotHave:['paid']}}),rerankCandidates:async({candidates})=>{judged=candidates.length;return {ranked:candidates.map(c=>({id:c.id,relevance:.95,reason:'eligible'}))};}};
+ const providers=[{name:'web',search:async()=>[
+  {title:'Cycling club for beginners',body:'Free group rides',url:'https://x.test/good'},
+  {title:'Cycling club for beginners',body:'Paid membership',url:'https://x.test/paid'},
+  {title:'Cycling club',body:'Free group rides',url:'https://x.test/no-beginner'}
+ ]}];
+ const out=await runNexusSearch({query:'cycling club',intelligence,providers});
+ assert.deepEqual(out.results.map(x=>x.url),['https://x.test/good']);
+ assert.equal(judged,1);
+ assert.equal(out.diagnostics.rejectedByIntent,2);
+});
+
+test('OSM geographic context is matched against saved interests instead of keyword anchors',async()=>{
+ const intelligence={model:'free',understandQuery:async()=>({data:{category:'general',sourceScope:'all',location:'Nha Trang',locations:['nha_trang'],dateFilter:'none',discoveryAngles:[]}}),rerankCandidates:async({candidates})=>({ranked:candidates.map(c=>({id:c.id,relevance:.9,reason:'matched profile context'}))})};
+ const providers=[{name:'osm',search:async(q,opts)=>[{provider:'osm',title:'Hon Chong Beach Park',body:'natural: beach; leisure: park; beach coast swimming sea outdoor recreation nature walking picnic',url:'https://www.openstreetmap.org/node/42',location:'Nha Trang'}]},{name:'web',search:async()=>[]}];
+ const out=await runNexusSearch({query:'найди интересные места',profile:{interests:['nature','swimming'],location:{city:'Nha Trang'}},intelligence,providers});
+ assert.equal(out.results.length,1);assert.equal(out.results[0].geoContext,true);assert.equal(out.diagnostics.geoContextMatched,1);
+});
+test('OSM context is not promoted without a matching personal interest',async()=>{
+ const intelligence={model:'free',understandQuery:async()=>({data:{category:'general',sourceScope:'all',location:'Nha Trang',locations:['nha_trang'],dateFilter:'none',discoveryAngles:[]}}),rerankCandidates:async()=>({ranked:[]})};
+ const providers=[{name:'osm',search:async()=>[{provider:'osm',title:'Hon Chong Beach Park',body:'natural: beach; leisure: park; nature walking',url:'https://www.openstreetmap.org/node/42',location:'Nha Trang'}]}];
+ const out=await runNexusSearch({query:'интересные места',profile:{interests:['cryptocurrency trading']},intelligence,providers});
+ assert.equal(out.results.length,0);assert.equal(out.diagnostics.geoContextMatched,0);
+});
+
+test('saved active intentions from authenticated profile context participate in matching',async()=>{
+ const intelligence={model:'free',understandQuery:async()=>({data:{category:'general',sourceScope:'all',location:null,dateFilter:'none',discoveryAngles:[]}}),rerankCandidates:async({candidates})=>({ranked:candidates.map(c=>({id:c.id,relevance:.9,reason:'matched saved intention'}))})};
+ const providers=[{name:'web',search:async()=>[{title:'Local bicycle repair workshop',body:'Mechanics offering weekend maintenance classes',url:'https://example.test/repair-class'}]}];
+ const profile={interests:[],activeIntentions:[{title:'Find a bicycle repair course',description:'Learn to maintain my bike',keywords:['bicycle','repair','course'],category:'learning',status:'active',priority:4}]};
+ const out=await runNexusSearch({query:'bicycle repair course',profile,intelligence,providers});
+ assert.equal(out.results.length,1);
+ assert.equal(out.results[0].personalMatch.matchedIntentions.length,1);
+ assert.match(out.results[0].personalMatch.explanations.join(' '),/Find a bicycle repair course/);
+});
+
+test('partial AI reranking cannot silently discard deterministic candidates',async()=>{
+ const intelligence={model:'partial-judge',understandQuery:async()=>({data:{category:'general',sourceScope:'all',dateFilter:'none',location:null,discoveryAngles:[]}}),rerankCandidates:async({candidates})=>({ranked:[{id:candidates[0].id,relevance:.9,reason:'top match'}]})};
+ const providers=[{name:'web',search:async()=>[
+  {title:'Cycling club weekly rides',body:'Community cycling meetup',url:'https://x.test/one'},
+  {title:'Cycling club beginner course',body:'Learn group riding',url:'https://x.test/two'}
+ ]}];
+ const out=await runNexusSearch({query:'cycling club',intelligence,providers,limit:5});
+ assert.deepEqual(out.results.map(x=>x.url),['https://x.test/one','https://x.test/two']);
+ assert.equal(out.results[1].rankingFallback,'deterministic_unranked');
+});
+
+test('indirect semantic candidates require strong relevance, exact source evidence, and a next action',async()=>{
+ const semanticQuery='shared agricultural equipment leasing cooperative demand';let judged=[];
+ const intelligence={model:'evidence-judge',understandQuery:async()=>({data:{category:'general',sourceScope:'all',dateFilter:'none',location:null,discoveryAngles:[{topic:'farm equipment revenue',queries:[semanticQuery]}]}}),rerankCandidates:async({candidates})=>{
+  judged=candidates;return{ranked:candidates.map(candidate=>({id:candidate.id,relevance:.86,reason:'Shared leasing may reduce capital costs for small farms',matchedNeeds:['increase farm income'],risks:['local demand not quantified'],evidenceQuotes:[{text:'Shared equipment leasing gives small farms access to machinery without purchasing it.',supports:'lower upfront cost'}],nextAction:'Review whether a local cooperative offers this model.'}))};
+ }};
+ const providers=[{name:'web',search:async query=>query===semanticQuery?[{title:'Rural cooperative pilots shared equipment leasing',body:'Shared equipment leasing gives small farms access to machinery without purchasing it. Members schedule equipment and share maintenance costs.',url:'https://example.test/shared-equipment'}]:[]}];
+ const out=await runNexusSearch({query:'increase farm income',profile:{activeIntentions:[{title:'Increase farm income',keywords:['farm','income'],status:'active'}]},intelligence,providers});
+ assert.ok(judged.some(candidate=>candidate.semanticRetrieved));assert.equal(out.diagnostics.semanticRetrieved,1);assert.equal(out.diagnostics.semanticAccepted,1);assert.equal(out.results.length,1);assert.equal(out.results[0].url,'https://example.test/shared-equipment');assert.equal(out.results[0].evidenceQuotes[0].text,'Shared equipment leasing gives small farms access to machinery without purchasing it.');assert.equal(out.results[0].nextAction,'Review whether a local cooperative offers this model.');
+});
+
+test('semantic candidates with fabricated evidence, weak relevance, or hard-constraint failures never enter the feed',async()=>{
+ const semanticQuery='grid flexibility consulting demand';let judged=0;
+ const intelligence={model:'untrusted-judge',understandQuery:async()=>({data:{category:'general',sourceScope:'web',dateFilter:'7d',location:'Seoul',locations:['seoul'],mustNotHave:['subscription'],discoveryAngles:[{queries:[semanticQuery]}]}}),rerankCandidates:async({candidates})=>{judged=candidates.length;return{ranked:candidates.map(candidate=>({id:candidate.id,relevance:.99,reason:'strong match',evidenceQuotes:[{text:'Invented evidence about confirmed paid contracts.',supports:'demand'}],nextAction:'Contact the vendor today.'}))};}};
+ const providers=[{name:'web',search:async query=>query===semanticQuery?[{title:'Grid flexibility consulting',body:'Subscription service for consulting teams; the report is current for Seoul.',url:'https://example.test/grid',location:'Seoul',publishedAt:new Date().toISOString()}]:[]}];
+ const out=await runNexusSearch({query:'grow income as an electrical engineer',intelligence,providers});assert.equal(judged,0);assert.equal(out.results.length,0);assert.equal(out.diagnostics.semanticEligible,0);
+});
+
+test('semantic candidates with low AI relevance or no verbatim quote are rejected',async()=>{
+ const semanticQuery='battery diagnostics insurance risk';
+ const intelligence={model:'untrusted-judge',understandQuery:async()=>({data:{category:'general',sourceScope:'all',dateFilter:'none',location:null,discoveryAngles:[{queries:[semanticQuery]}]}}),rerankCandidates:async({candidates})=>({ranked:candidates.map(candidate=>({id:candidate.id,relevance:.77,reason:'possible relation',evidenceQuotes:[{text:'battery diagnostics are improving risk assessment',supports:'risk'}],nextAction:'Review the report.'}))})};
+ const providers=[{name:'web',search:async query=>query===semanticQuery?[{title:'Insurers update industrial risk models',body:'Insurers use new models to update premiums for factories.',url:'https://example.test/insurance'}]:[]}];
+ const out=await runNexusSearch({query:'track battery health tools',intelligence,providers});assert.equal(out.diagnostics.semanticEligible,1);assert.equal(out.diagnostics.semanticAccepted,0);assert.equal(out.results.length,0);
+});
+
+test('matching candidates without a safe HTTP source link are rejected before ranking',async()=>{
+ const intelligence={model:'test',understandQuery:async()=>({data:{category:'general',sourceScope:'all',dateFilter:'none',location:null,discoveryAngles:[]}}),rerankCandidates:async({candidates})=>({ranked:candidates.map(candidate=>({id:candidate.id,relevance:.99,reason:'match'}))})};
+ const providers=[{name:'web',search:async()=>[{title:'Cycling club weekly rides',body:'Community cycling meetup',url:'javascript:alert(1)'},{title:'Cycling club monthly rides',body:'Community cycling meetup',url:'https://user:pass@example.test/club'}]}];
+ const out=await runNexusSearch({query:'cycling club',intelligence,providers});assert.equal(out.results.length,0);assert.equal(out.diagnostics.rejectedInvalidUrl,2);
+});
+
+test('an explicit low AI relevance judgment rejects a direct candidate instead of restoring it as fallback',async()=>{
+ const intelligence={model:'relevance-judge',understandQuery:async()=>({data:{category:'general',sourceScope:'all',dateFilter:'none',location:null,discoveryAngles:[]}}),rerankCandidates:async({candidates})=>({ranked:[{id:candidates[0].id,relevance:.2,reason:'source does not meet this intent'}]})};
+ const providers=[{name:'web',search:async()=>[{title:'Cycling club weekly rides',body:'Community cycling meetup',url:'https://example.test/club'}]}];
+ const out=await runNexusSearch({query:'cycling club',intelligence,providers});assert.equal(out.results.length,0);assert.equal(out.diagnostics.rankingMode,'ai_rejected');
 });

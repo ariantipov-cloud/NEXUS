@@ -6,9 +6,29 @@
   "description": "Free-first discovery core with PostgreSQL repositories and bounded worker",
   "scripts": {
     "test": "node --test *.test.mjs",
-    "test:worker": "node --test railway-worker.test.mjs discovery-batch-handler.test.mjs discovery-batch-repository.test.mjs",
-    "check": "node --check *.mjs",
-    "benchmark": "node core-benchmark.mjs"
+    "test:worker": "node --test railway-worker.test.mjs bridge-discovery.test.mjs",
+    "check": "for f in *.mjs; do node --check \"$f\" || exit 1; done; node --check public/app.js; node --check public/sw.js",
+    "benchmark": "node core-benchmark.mjs",
+    "start:worker": "node --check railway-worker.mjs && node railway-worker.mjs",
+    "check:worker": "node --check railway-worker.mjs",
+    "check:android": "gradle -p . :android:app:testDebugUnitTest :android:app:assembleDebug",
+    "start:api": "node server.mjs",
+    "integration:smoke": "node integration-smoke.mjs",
+    "benchmark:temporal": "node temporal-benchmark.mjs",
+    "benchmark:opportunities": "node opportunity-benchmark.mjs",
+    "evaluate:search": "node evaluate-search.mjs",
+    "test:opportunity": "node --test opportunity-engine.test.mjs opportunity-intelligence.test.mjs signal-constellations.test.mjs signal-constellations.integration.test.mjs discovery-service.test.mjs",
+    "export:opportunities:dataset": "node opportunity-dataset-exporter.mjs",
+    "evaluate:opportunities:dataset": "node opportunity-dataset-evaluator.mjs",
+    "migrate:check": "node migrate.mjs",
+    "migrate:apply": "NEXUS_APPLY_MIGRATIONS=true node migrate.mjs --apply",
+    "capture:search": "node capture-live-search.mjs"
   },
-  "engines": { "node": ">=20" }
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "pg": "^8.16.3",
+    "@aws-sdk/client-s3": "^3.922.0"
+  }
 }

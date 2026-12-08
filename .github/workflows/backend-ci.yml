@@ -1,0 +1,62 @@
+name: NEXUS backend CI
+
+on:
+  push:
+    branches:
+      - nexus/rebuild-search-core-2026-12-05
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: nexus_ci
+          POSTGRES_USER: nexus
+          POSTGRES_PASSWORD: nexus_ci_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U nexus -d nexus_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgres://nexus:nexus_ci_password@localhost:5432/nexus_ci
+      PGSSLMODE: disable
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+      - name: Install backend dependencies
+        working-directory: backend
+        run: npm install --no-audit --no-fund
+      - name: Run unit and regression tests
+        working-directory: backend
+        run: npm test
+      - name: Check JavaScript syntax
+        working-directory: backend
+        run: npm run check
+      - name: Build recovered Search API
+        working-directory: backend
+        run: bun build production-search-api.ts --target=bun --outfile=/tmp/nexus-search-api.js
+      - name: Run deterministic benchmarks
+        working-directory: backend
+        run: |
+          npm run benchmark
+          npm run benchmark:temporal
+          npm run benchmark:opportunities
+      - name: Run PostgreSQL and API integration smoke
+        working-directory: backend
+        run: npm run integration:smoke

@@ -1,0 +1,217 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createDiscoveryService} from './discovery-service.mjs';
+
+test('discovery service uses unified engine and persists the selected evidence match',async()=>{
+ const writes=[];
+ const service=createDiscoveryService({
+  profiles:{get:async()=>({userId:'u1',interests:['cycling'],exclusions:[]}),upsert:async(_,p)=>p},
+  intentions:{list:async()=>[],get:async()=>null,insert:async(_,x)=>x,update:async()=>({})},
+  observations:{listRecent:async()=>[{id:'obs-1',provider:'web',content:{title:'Cycling club for beginners',body:'Weekly group rides'},provenance:{url:'https://example.test/cycling'},temporal:{publishedAt:new Date().toISOString()}}]},
+  matches:{upsert:async(userId,candidateId,score,explanations)=>{writes.push({userId,candidateId,score,explanations});return{id:'match-1'};},getForUser:async()=>null},
+  feedback:{insert:async(_,x)=>x}
+ });
+ const out=await service.discover('u1',{limit:5});
+ assert.equal(out.scanned,1);
+ assert.equal(out.matched,1);
+ assert.equal(out.items[0].candidate.id,'obs-1');
+ assert.equal(out.items[0].matchRecordId,'match-1');
+ assert.equal(writes[0].candidateId,'obs-1');
+ assert.ok(out.diagnostics.engineVersion);
+});
+
+test('discovery service still requires an authenticated user',async()=>{
+ const service=createDiscoveryService({profiles:{},intentions:{},observations:{},matches:{},feedback:{}});
+ await assert.rejects(()=>service.discover('',{}),/Authenticated userId/);
+});
+
+test('intention listing presents elapsed active intentions as expired',async()=>{
+ const expiresAt=new Date(Date.now()-60_000).toISOString();
+ let requestedUser=null;
+ const service=createDiscoveryService({profiles:{},intentions:{list:async userId=>(requestedUser=userId,[{id:'expired-1',userId,title:'Old search',status:'active',expiresAt},{id:'current-1',userId,title:'Current search',status:'active',expiresAt:null}])},observations:{},matches:{},feedback:{}});
+ const result=await service.listIntentions('tenant-a');
+ assert.equal(requestedUser,'tenant-a');
+ assert.equal(result.find(item=>item.id==='expired-1').status,'expired');
+ assert.equal(result.find(item=>item.id==='current-1').status,'active');
+});
+
+test('discovery service loads a tenant-scoped knowledge graph for bridge matching',async()=>{
+ let requestedUser=null,receivedGraph=null;
+ const service=createDiscoveryService({
+  profiles:{get:async()=>({interests:[]}),upsert:async()=>({})},
+  intentions:{list:async()=>[],get:async()=>null,insert:async()=>({}),update:async()=>({})},
+  observations:{listRecent:async()=>[]},
+  matches:{upsert:async()=>({id:'match'}),getForUser:async()=>null},
+  feedback:{insert:async()=>({})},
+  knowledge:{listGraph:async(userId)=>{requestedUser=userId;return{entities:[{id:'e1'}],relationships:[]};}},
+  engine:{discover:async(input)=>{receivedGraph=input.knowledgeGraph;return{items:[],diagnostics:{}};}}
+ });
+ await service.discover('tenant-graph');
+ assert.equal(requestedUser,'tenant-graph');
+ assert.deepEqual(receivedGraph.entities,[{id:'e1'}]);
+});
+
+test('discovery service learns ranking from feedback only when profile learning is enabled',async()=>{
+ let modelSeen=null,feedbackUser=null;
+ const service=createDiscoveryService({
+  profiles:{get:async()=>({interests:['research'],privacy:{allowProfileLearning:true}}),upsert:async()=>({})},
+  intentions:{list:async()=>[],get:async()=>null,insert:async()=>({}),update:async()=>({})},
+  observations:{listRecent:async()=>[{id:'obs-feedback',provider:'trusted',title:'Research development',body:'Research development'}]},
+  matches:{upsert:async()=>({id:'match-feedback'}),getForUser:async()=>null},
+  feedback:{insert:async()=>({}),listForUser:async(userId)=>{feedbackUser=userId;return[{candidateId:'obs-feedback',type:'useful',confidence:'strong',source:'trusted',explanation:[{code:'active_intention'}]}];}},
+  engine:{discover:async(input)=>{modelSeen=input.rankingModel;return{items:[],diagnostics:{}};}}
+ });
+ const out=await service.discover('learning-user');
+ assert.equal(feedbackUser,'learning-user');
+ assert.ok(modelSeen.featureWeights.active_intention>.5);
+ assert.equal(out.diagnostics.feedbackEventsUsed,1);
+ assert.equal(out.diagnostics.personalizedRanking,true);
+});
+
+test('profile learning opt-out prevents feedback retrieval and model training',async()=>{
+ let feedbackReads=0,modelSeen='not-called';
+ const service=createDiscoveryService({
+  profiles:{get:async()=>({interests:[],privacy:{allowProfileLearning:false}}),upsert:async()=>({})},
+  intentions:{list:async()=>[],get:async()=>null,insert:async()=>({}),update:async()=>({})},
+  observations:{listRecent:async()=>[]},
+  matches:{upsert:async()=>({id:'m'}),getForUser:async()=>null},
+  feedback:{insert:async()=>({}),listForUser:async()=>{feedbackReads++;return[];}},
+  engine:{discover:async(input)=>{modelSeen=input.rankingModel??null;return{items:[],diagnostics:{}};}}
+ });
+ const out=await service.discover('privacy-user');
+ assert.equal(feedbackReads,0);
+ assert.equal(modelSeen,null);
+ assert.equal(out.diagnostics.personalizedRanking,false);
+});
+
+test('opportunity engine results are persisted and opportunity feedback is tenant-scoped',async()=>{
+ let saved=null,feedbackReadUser=null,recorded=null;
+ const service=createDiscoveryService({
+  profiles:{get:async()=>({interests:['tourism'],privacy:{allowProfileLearning:true}}),upsert:async()=>({})},
+  intentions:{list:async()=>[],get:async()=>null,insert:async()=>({}),update:async()=>({})},
+  observations:{listRecent:async()=>[]},
+  matches:{upsert:async()=>({id:'m'}),getForUser:async()=>null},
+  feedback:{insert:async()=>({})},
+  opportunities:{
+   listFeedback:async(userId)=>{feedbackReadUser=userId;return[{type:'useful',features:['market_gap']}];},
+   upsert:async(userId,item)=>(saved={userId,item,id:'db-opportunity-1'}),
+   getForUser:async(userId,id)=>userId==='tenant-a'&&id==='db-opportunity-1'?{id,kind:'market_gap',subtype:'demand_gap',domains:['tourism']}:null,
+   recordFeedback:async(userId,id,event)=>(recorded={userId,id,event})
+  },
+  engine:{discover:async()=>({items:[],diagnostics:{engineVersion:'test'}})},
+  opportunityEngine:{discover:async(input)=>({items:[{id:'opp_abc',fingerprint:'fingerprint',kind:'market_gap',subtype:'demand_gap',domains:['tourism'],score:.7}],diagnostics:{opportunities:1,feedbackEventsUsed:input.feedbackEvents.length}})}
+ });
+ const out=await service.discover('tenant-a');
+ assert.equal(feedbackReadUser,'tenant-a');
+ assert.equal(saved.userId,'tenant-a');
+ assert.equal(out.opportunities[0].recordId,'db-opportunity-1');
+ assert.equal(out.opportunities[0].id,'db-opportunity-1');
+ const event=await service.recordOpportunityFeedback('tenant-a',{opportunityId:'db-opportunity-1',type:'validated',reasons:['evidence','buyer']});
+ assert.equal(event.userId,'tenant-a');
+ assert.deepEqual(recorded.event.features,['market_gap','demand_gap','tourism','reason:evidence','reason:buyer']);
+ await assert.rejects(()=>service.recordOpportunityFeedback('tenant-a',{opportunityId:'db-opportunity-1',type:'useful',reasons:['invalid']}),/Unsupported opportunity feedback reason/);
+ await assert.rejects(()=>service.recordOpportunityFeedback('tenant-b',{opportunityId:'db-opportunity-1',type:'useful'}),/Opportunity not found/);
+});
+test('opportunity learning opt-out prevents opportunity feedback reads',async()=>{
+ let reads=0;
+ const service=createDiscoveryService({
+  profiles:{get:async()=>({privacy:{allowProfileLearning:false}})},
+  intentions:{list:async()=>[]},observations:{listRecent:async()=>[]},matches:{upsert:async()=>({})},feedback:{insert:async()=>({})},
+  opportunities:{listFeedback:async()=>{reads++;return[];}},
+  engine:{discover:async()=>({items:[],diagnostics:{}})},
+  opportunityEngine:{discover:async(input)=>({items:[],diagnostics:{feedbackEventsUsed:input.feedbackEvents.length}})}
+ });
+ const out=await service.discover('privacy-off');
+ assert.equal(reads,0);
+ assert.equal(out.diagnostics.opportunityFeedbackEventsUsed,0);
+});
+
+test('opportunity engine receives underlying evidence observations, not only cluster representatives',async()=>{
+ let received=[];
+ const service=createDiscoveryService({
+  profiles:{get:async()=>({interests:['research']}),upsert:async()=>({})},
+  intentions:{list:async()=>[],get:async()=>null,insert:async()=>({}),update:async()=>({})},
+  observations:{listRecent:async()=>[{id:'obs-a',provider:'wire-a',title:'Research one'},{id:'obs-b',provider:'wire-b',title:'Research two'}]},
+  matches:{upsert:async()=>({id:'m'}),getForUser:async()=>null},
+  feedback:{insert:async()=>({})},
+  engine:{discover:async()=>({items:[{id:'obs-a',title:'Research cluster',summary:'Combined evidence',source:'wire-a',evidence:[{id:'obs-a',title:'Research one',source:'wire-a'},{id:'obs-b',title:'Research two',source:'wire-b'}],match:{explanations:[]}}],diagnostics:{}})},
+  opportunityEngine:{discover:async(input)=>(received=input.signals,{items:[],diagnostics:{}})}
+ });
+ await service.discover('evidence-user');
+ assert.deepEqual(received.map(x=>x.id),['obs-a','obs-b']);
+ assert.equal(received[1].provider,'wire-b');
+});
+
+test('partial profile updates preserve hidden location, timezone, sources and privacy settings',async()=>{
+ let saved;
+ const existing={userId:'profile-user',language:'en',timezone:'Asia/Ho_Chi_Minh',interests:['cycling'],exclusions:['gambling'],preferredSources:['telegram'],location:{city:'Nha Trang',country:'Vietnam',radiusKm:15},privacy:{useLocation:false,allowProfileLearning:false,allowNotifications:true}};
+ const service=createDiscoveryService({
+  profiles:{get:async()=>existing,upsert:async(_user,profile)=>(saved=profile)},
+  intentions:{list:async()=>[],get:async()=>null,insert:async()=>({}),update:async()=>({})},
+  observations:{listRecent:async()=>[]},matches:{upsert:async()=>({})},feedback:{insert:async()=>({})}
+ });
+ await service.saveProfile('profile-user',{interests:['photography'],privacy:{useLocation:false}});
+ assert.equal(saved.timezone,'Asia/Ho_Chi_Minh');
+ assert.deepEqual(saved.preferredSources,['telegram']);
+ assert.equal(saved.location.city,existing.location.city);
+ assert.equal(saved.location.country,existing.location.country);
+ assert.equal(saved.location.radiusKm,existing.location.radiusKm);
+ assert.equal(saved.privacy.allowProfileLearning,false);
+ assert.equal(saved.privacy.allowNotifications,true);
+ assert.deepEqual(saved.interests,['photography']);
+});
+
+test('discovery service carries prior lifecycle snapshots and prior opportunities into the opportunity engine',async()=>{
+ let previous=null,prior=null;
+ const service=createDiscoveryService({
+  profiles:{get:async()=>({interests:['tourism']}),upsert:async()=>({})},
+  intentions:{list:async()=>[]},
+  observations:{listRecent:async()=>[]},
+  matches:{upsert:async()=>({id:'match'})},
+  feedback:{insert:async()=>({})},
+  opportunities:{listForUser:async()=>[{fingerprint:'stable-opportunity',dimensions:{lifecycle:{state:'dormant'}}}],listFeedback:async()=>[],upsert:async()=>null},
+  engine:{discover:async()=>({items:[],diagnostics:{}})},
+  opportunityEngine:{discover:async input=>(previous=input.previousLifecycleStates,prior=input.priorOpportunities,{items:[],diagnostics:{}})}
+ });
+ await service.discover('lifecycle-user');
+ assert.equal(previous['stable-opportunity'],'dormant');
+ assert.equal(prior[0].fingerprint,'stable-opportunity');
+});
+
+test('discovery service retrieves one opportunity within the authenticated tenant',async()=>{
+ let scope=null;
+ const item={id:'opp_123456',rankScore:.81,thesis:{oneLine:'Test thesis'}};
+ const service=createDiscoveryService({profiles:{},intentions:{},observations:{},matches:{},feedback:{},opportunities:{getForUser:async(userId,id)=>{scope={userId,id};return item;}}});
+ const result=await service.getOpportunity('tenant-a','opp_123456');
+ assert.equal(scope.userId,'tenant-a');
+ assert.equal(scope.id,'opp_123456');
+ assert.equal(result.rankScore,.81);
+ await assert.rejects(()=>service.getOpportunity('','opp_123456'),/Authenticated userId/);
+ const isolated=createDiscoveryService({profiles:{},intentions:{},observations:{},matches:{},feedback:{},opportunities:{getForUser:async(userId,id)=>userId==='tenant-a'?item:null}});
+ await assert.rejects(()=>isolated.getOpportunity('tenant-b','opp_123456'),/Opportunity not found for this user/);
+});
+
+test('opportunity discovery scans the full profile-relevant pool and honors location privacy',async()=>{
+ let opportunityInput=null,discoveryProfile=null;
+ const rows=[
+  {id:'research-a',title:'Research teams need faster material testing',body:'Research demand grows',location:'Nha Trang',provider:'source-a'},
+  {id:'research-b',title:'Research institute launches a new material database',body:'Research tools become available',location:'Nha Trang',provider:'source-b'},
+  {id:'research-c',title:'Research funding expands for advanced materials',body:'Research investment rises',location:'Nha Trang',provider:'source-c'}
+ ];
+ const service=createDiscoveryService({
+  profiles:{get:async()=>({interests:['research'],location:{city:'Nha Trang'},privacy:{useLocation:false,allowProfileLearning:false}}),upsert:async()=>({})},
+  intentions:{list:async()=>[]},
+  observations:{listRecent:async()=>rows},
+  matches:{upsert:async()=>({id:'match'})},
+  feedback:{insert:async()=>({})},
+  engine:{discover:async input=>(discoveryProfile=input.profile,{items:[],diagnostics:{}})},
+  opportunityEngine:{discover:async input=>(opportunityInput=input,{items:[],diagnostics:{}})}
+ });
+ const result=await service.discover('pool-user',{limit:1,opportunityLimit:10});
+ assert.equal(result.matched,0,'The feed may return no top-ranked clusters');
+ assert.equal(opportunityInput.signals.length,3,'Opportunity engine must inspect all profile-relevant recent observations');
+ assert.ok(opportunityInput.signals.every(x=>x.profileRelevance>0));
+ assert.equal(discoveryProfile.location,null,'Location must not be used when the profile privacy switch is off');
+ assert.equal(opportunityInput.profile.location,null);
+ assert.equal(result.diagnostics.opportunityCandidatePool,3);
+});

@@ -1,44 +1,117 @@
 # NEXUS engineering status — 2026-12-05
 
-## Repository
+## Repository and active branch
 - Private repository: `ariantipov-cloud/NEXUS`.
-- GitHub connector installation active for `ariantipov-cloud`.
-- Verified permissions: admin, maintain, pull, push.
-- Initial repository commit: `eb9f9fc056bc180ec0c9b56ef522eab8f38830b1`.
+- Active integration branch: `nexus/rebuild-search-core-2026-12-05`.
+- Railway GitHub App is installed for the account; the worker service follows this branch.
+- The complete backend module set from `engineering/verified-baseline` has been imported into this branch, including persistence, authentication, API handlers, provider control plane, knowledge extraction, and migrations.
+- Branch additions include the Railway worker, Groq-assisted source judging, deterministic cross-interest query expansion, rotating pair coverage, generic-interest filtering, a Node API bootstrap, backward-compatible internal search, and MTProto provider wiring.
 
-## Committed source
-- Backend package manifest.
-- Deterministic query planner and relevance constraints.
-- Brave, Tavily, and Telegram provider adapters.
-- AI-assisted retrieval pipeline and deterministic fallback.
-- Free-first pipeline and provider cost policy.
-- Free deterministic intelligence baseline.
-- OpenAI-compatible optional AI runtime with strict output validation and budget-gated paid adapter contract.
-- Provider and pipeline regression tests.
-- Synthetic benchmark and engineering documentation.
+## Automated verification
+Latest completed GitHub Actions run:
+- `npm test`: 180 passed, 0 failed in the latest completed full CI run (commit 9639db60).
+- `npm run check`: passed for all backend .mjs files.
+- `npm run benchmark`: passed.
+- `npm run integration:smoke`: passed against an ephemeral PostgreSQL 16 service.
 
-This is a **partial import** of the consolidated engineering workspace. Remaining backend persistence/auth/API/worker modules, migrations, Android scaffold, and their tests still need to be imported and reconciled.
+The PostgreSQL smoke test applies all nine migrations to a clean database with the legacy demo tables represented, boots the new API, checks health and auth boundaries, and performs a mocked GDELT-backed internal search through the legacy worker response contract. It does not modify production data or call paid providers.
 
-## Local verification
-From the complete local engineering workspace:
-- `node --test`: 122 tests passed, 0 failed.
-- `npm run check`: passed.
-- `npm run benchmark`: 4 synthetic fixtures, precision 1.0 / recall 1.0 on that fixture set only.
+The benchmark is synthetic regression coverage only. It is not evidence of live-web relevance, real-world precision, recall, or business value.
 
-The benchmark is synthetic regression coverage, not live-web relevance evidence. Remote repository files have not yet been run as a clean checkout.
+## Railway worker
+- `nexus-worker` is connected to this branch and deployed successfully.
+- Cron schedule: every 30 minutes.
+- Uses PostgreSQL, the existing Search API internal endpoint, and a server-side Groq key reference.
+- Each cycle skips generic labels such as “Новости”, scans five meaningful interests, rotates through six pairs, and uses deterministic two-query expansion.
+- One Groq batch judge call is reserved for candidates found across the whole cycle; completion tokens are capped at 160 to reduce TPM reservations.
+- Combined searches against the legacy API returned zero results. The Worker now reuses results from the two individual interest searches to build candidate pools. The first diagnostic cycle produced 15 candidates across six pairs; the next, with a two-candidate-per-pair cap, produced 10 candidates. Groq still returned HTTP 429, so no AI-verified discoveries were accepted. The worker safely fell back to strict lexical validation and saved 11 ordinary results with no errors. The request was reduced to 160 completion tokens, capped at six evidence candidates per batch, and shorter source snippets; full rate-limit reset metadata is being captured for the next cycle.
+- Groq success is not yet verified after the tighter six-candidate/160-token budget; the next candidate-bearing cycle must confirm it. Do not claim AI-verified bridge quality until that happens.
+- Pair selection rotates across cycles instead of repeatedly scanning only the first six combinations. The latest Worker iteration adds a dedicated bounded search for each selected interest pair, while retaining individual-interest result pools as fallback. With the current limits this means up to five individual-interest searches plus six pair searches per cycle; `synergyQueries` and per-pair diagnostics expose actual retrieval rather than counting a planned bridge as a search.
 
-## Production baseline and restrictions
-- Railway Search API source was not recovered in lossless form.
-- A previous Railway source build failed with a Bun parser error. Do not overwrite production from lossy extraction.
-- Railway has `TAVILY_API_KEY`, but production source wiring to Tavily is unverified.
-- Worker endpoint and migrations are not deployed.
-- Android Gradle build is unverified.
-- Production database backups/PITR are not configured. Do not apply migrations without a recovery plan.
-- No Railway upgrade or paid provider spend without explicit authorization.
+## Production Search API: do not replace yet
+- The existing production Search API remains on its legacy embedded Bun implementation.
+- Live logs have shown irrelevant results and location noise; its current scoring is primarily token overlap.
+- The new Node API v2 bootstrap is in the branch and has passed an isolated PostgreSQL integration smoke test. It is not deployed as the production Search API.
+- The new API can use the existing MTProto connector through `NEXUS_MTPROTO_URL` and `NEXUS_CONNECT_KEY`, plus the free GDELT adapter.
+- The source recovered from Railway configuration is not a trustworthy lossless source of truth. Do not overwrite production from that extraction.
+- The new API still needs a reviewed environment configuration and live provider relevance evaluation before rollout.
+
+## Database and rollout safety
+- Nine additive SQL migrations are imported and validated against an ephemeral PostgreSQL database, but have **not** been applied to production.
+- Production database backups/PITR are not configured. Do not apply migrations until a recovery plan and an isolated staging database are available.
+- No paid provider is enabled by default. Provider cost classifications and commercial-use terms must be verified before activation.
+- Android Gradle build remains unverified.
 
 ## Next gates
-1. Complete repository import and run all tests from a clean checkout.
-2. Recover trustworthy production Search API source.
-3. Build a manually labelled Russian/English live query corpus.
+1. Confirm a candidate-bearing Worker cycle succeeds with Groq under the 600-token completion cap; inspect the exact 429 reset details if it still fails.
+2. Improve and benchmark bridge quality against a manually labelled Russian/English corpus, including local Nha Trang cases.
+3. Prepare an isolated staging environment with a recoverable database and verify the new API against live GDELT and MTProto results.
 4. Compare providers on Precision@5, Recall@K, freshness, location correctness, overlap, errors, p95 latency, and cost per relevant result.
-5. Only then prepare a reviewed staging integration and production rollout with rollback.
+5. Only then prepare a reviewed production rollout with rollback.
+
+
+## Unified discovery engine — implementation in progress
+- Added `backend/discovery-engine.mjs`: a deterministic evidence-first composition engine above retrieval.
+- It normalizes flat provider candidates and canonical observation records, applies hard user exclusions, matches active intentions and multiple interests, detects cross-interest synergy, deduplicates canonical URLs/content while retaining alternate-source provenance, clusters related observations, computes a transparent score vector, explains each score with evidence, and sorts a bounded feed.
+- Extension contracts allow future entity extractors/enrichers and scoring dimensions without rewriting the core. Adapter failures are isolated and reported.
+- `discovery-service.mjs` now delegates personalized feed generation to the engine and persists the selected candidate match.
+- Added focused engine and service integration tests. A previously existing Unicode tokenization defect in the free intelligence baseline was corrected: the regular expression had escaped Unicode property classes twice, causing Russian/English profile-overlap tokenization to fail.
+- CI is being used as the authoritative runtime check. Do not treat the engine as production-ready until the complete branch test suite passes and labelled live relevance evaluation is completed.
+- This is development-branch code only. No Railway production API or database migrations were changed.
+
+- Follow-on graph integration: extracted entities now retain the observation IDs that substantiate them; migration 008 adds tenant-scoped entity-evidence links; the PostgreSQL knowledge repository exposes bounded graph snapshots; discovery can connect otherwise unrelated observations through validated relationship edges and explain the edge plus its supporting evidence. Integration smoke now applies all eight migrations, persists an evidence-backed graph, verifies the legacy discovery-feed bridge and checks the tenant-scoped graph read. Migration 008 is not applied to production.
+
+- Railway deployment observation: the connected `nexus-worker` service auto-deployed the branch's clustering-optimization commit `9da979c` successfully. This is the Worker service only; the production Search API was not replaced, and no production SQL migration was applied. The latest full CI run for this exact optimization commit is still in progress.
+
+
+## Opportunity detection engine — development branch
+- Added a dedicated pipeline after personalized discovery: opportunity candidate generation, demand/supply gap detection, cross-domain bridge discovery, demand-to-capability matching, structured hypothesis generation, validation, scoring, lifecycle, learning and actionability.
+- Gap types include demand, capability, access, cost and integration barriers. Candidates can be generated from structured metadata or conservative Russian/English text patterns; domain inference also uses explicit tags and the existing knowledge graph.
+- Validation checks independent-provider diversity, evidence coverage, freshness and temporal trend strength, positive and contradictory evidence, supply feasibility, and competitive/alternative-solution pressure. Each hypothesis contains assumptions, counter-hypotheses, evidence provenance and next validation actions.
+- Scoring exposes demand, gap, feasibility, timing, cross-domain fit, monetization potential and evidence quality separately from confidence and risk. Scores are heuristic and are not calibrated probabilities, proof of demand, or profitability estimates.
+- Opportunities have stable semantic fingerprints, tenant-scoped PostgreSQL persistence, lifecycle states (detected, emerging, validated, actionable, developing, expired, invalidated), stale-record expiry, a history endpoint (GET /api/v1/opportunities) and explicit feedback (POST /api/v1/opportunities/{id}/feedback).
+- Per-user opportunity preferences learn from explicit feedback only when privacy.allowProfileLearning is enabled. Learning is bounded to the latest 500 events and is not global model training.
+- CI includes opportunity unit fixtures, a synthetic precision/recall regression benchmark and PostgreSQL persistence smoke. The latest completed full CI run at commit 9639db60 passed 180 tests, syntax checks, all three deterministic benchmarks and PostgreSQL integration smoke.
+- Migration 009 is additive and has not been applied to production. The production Search API and Worker deployment have not been replaced by this development branch.
+
+
+## Stage A — unified intelligence core (implementation update)
+- Added `backend/evidence-normalization.mjs` as a shared discovery-side contract: canonical HTTP(S) URLs, tracking-query cleanup, publisher-domain identity, normalized timestamps, bounded text, stable fallback IDs, and explicit provenance/evidence envelopes. Empty/non-object inputs are reportable rather than silently converted into evidence.
+- Routed the discovery engine through this contract before enrichment and again after enrichers so provider output and enrichment patches share one normalized shape.
+- Temporal corroboration now identifies publishers by explicit publisher/source domain or URL host before falling back to provider labels. Multiple aggregators pointing to one publisher no longer automatically count as independent publishers.
+- The canonical information model now records `publisherDomain` on normalized observations, allowing identity to survive persistence and later discovery runs.
+- Added regression tests for URL canonicalization, unsafe schemes, provenance preservation, invalid/empty rows, same-publisher syndication, and discovery evidence output.
+- Added `.github/workflows/backend-ci.yml` to run the full Node test suite, syntax checks, deterministic benchmarks, and PostgreSQL/API integration smoke on pushes to the integration branch and pull requests.
+- These changes are on the development integration branch. The new tests have been committed but have not yet been executed in this environment; a successful CI run is required before claiming Stage A verified.
+- No production Search API replacement, production migration, paid provider activation, or Android rollout was performed.
+
+
+## Cross-interest retrieval and publisher-level validation — 2026-12-05
+- Worker now performs a dedicated combined-interest retrieval for each selected pair instead of only recycling the two individual result pools. Candidate pools merge direct pair results with both interest-specific pools, deduplicate canonical HTTP(S) URLs, and retain whether a result came from a pair query.
+- Pair-query count is bounded by `NEXUS_WORKER_MAX_PAIRS`; query text preserves the interests' language and does not append English-only terms.
+- Worker URL normalization now rejects non-HTTP(S) schemes, removes tracking parameters/fragments, normalizes host/default ports and sorts remaining query parameters.
+- Opportunity validation now derives corroboration identity from publisher domain or evidence URL host before falling back to provider labels. This prevents multiple aggregators of one publisher from being counted as independent confirmation.
+- Added regression tests for pair-query generation, unsafe URL schemes, canonical URL normalization, and publisher-domain deduplication.
+- The duplicate legacy `NEXUS core CI` workflow was changed to manual dispatch only. `NEXUS backend CI` remains the automatic branch/PR gate and includes unit tests, syntax checks, synthetic benchmarks, and ephemeral PostgreSQL/API integration smoke.
+- Production Worker deploys the branch automatically; the latest deployment is being monitored separately from GitHub test results. Production Search API and PostgreSQL schema remain untouched.
+
+
+
+## Intelligence integration iteration — retrieval fairness and fallback quality
+- Pairwise bridge candidate judging now allocates the six-item evidence budget round-robin across selected interest pairs. A large result pool for the first pair can no longer starve later pairs.
+- Deterministic fallback now requires direct lexical evidence from both interests but accepts partial coverage (at least half the meaningful terms per side), avoiding the previous all-terms requirement while still rejecting single-interest-only matches.
+- Worker run telemetry now records individual and pairwise result counts separately, including attempted pair queries that fail. This distinguishes query execution, retrieval yield, candidate selection and accepted bridges.
+- Added regression coverage for pair fairness, partial two-sided lexical evidence and source-origin tracking.
+- This iteration remains free-first; no paid provider was newly activated, no production API replacement was made, and no production database migration was applied.
+
+
+## Domain-neutral core refactor — 2026-12-06
+
+- Removed hand-authored interest synonym aliases and topic-pair query templates. Morphology remains a conservative lexical normalization step; semantic equivalence must be supported by extracted evidence or a validated graph relationship.
+- Cross-interest synergy now requires full coverage of each participating interest in the deterministic lexical path, or a verified graph relationship connecting entities that match distinct interests. Partial matches can still contribute to ordinary relevance.
+- Evidence clustering no longer adds location or timestamp proximity as standalone relation strength. Shared geography/time can contextualize evidence but cannot manufacture a relationship.
+- Removed the fixed industry taxonomy from opportunity signal extraction. Domain labels are open-vocabulary source metadata; they are not inferred from a small keyword dictionary.
+- Cross-domain and demand/supply candidates now require evidence links. Shared location or different category labels alone cannot create an opportunity.
+- Added a generic evidence-link helper using explicit shared entities, graph relationships, or multiple specific shared terms with common noise words excluded.
+- Knowledge extraction now accepts open-vocabulary entity types and relation predicates. The Worker has an opt-in, bounded extraction path that validates exact source quotes and checks all tenant graph and budget tables before persisting. It remains disabled unless `NEXUS_KNOWLEDGE_EXTRACTION_ENABLED=true`, a server-side key, daily/monthly micro-USD limits, per-batch estimates and input/output token rates are configured. Budget reservations are per user; exhaustion skips extraction.
+- Production migrations were not applied, production Search API was not replaced, and no live knowledge extraction was enabled. CI must pass before this iteration is considered verified; labelled live-data precision remains unmeasured.

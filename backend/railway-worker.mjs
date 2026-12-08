@@ -1,0 +1,476 @@
+import pg from 'pg';
+import {resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {createBridgeDiscovery} from './bridge-discovery.mjs';
+import {normalizedTokens} from './text-normalization.mjs';
+import {normalizeInterest} from './profile-model.mjs';
+import {interestCoverage,interestBridgeEvidence} from './interest-semantics.mjs';
+import {normalizeObservation,resolveContentLanguage} from './information-model.mjs';
+import {extractVerifiedKnowledge,createOpenAICompatibleKnowledgeExtractor} from './knowledge-extraction.mjs';
+import {createPostgresKnowledgeRepository} from './postgres-knowledge-repository.mjs';
+import {createPostgresRepositories} from './postgres-repositories.mjs';
+import {createPostgresProviderBudgetStore} from './postgres-provider-budget.mjs';
+import {checkPostgresBackupTools,runDailyPostgresBackup} from './postgres-backup.mjs';
+import {createOpportunityEngine} from './opportunity-engine.mjs';
+import {postgresSslOptions} from './postgres-ssl.mjs';
+
+const {Pool}=pg;
+const isMainModule=Boolean(process.argv[1])&&resolve(fileURLToPath(import.meta.url))===resolve(process.argv[1]);
+const DATABASE_URL=process.env.DATABASE_URL;
+if(isMainModule&&!DATABASE_URL){console.error('NEXUS_WORKER missing DATABASE_URL');process.exit(1);}
+const API_URL=(process.env.NEXUS_SEARCH_API_URL??'').replace(/\/$/,'');
+const INTERNAL_TOKEN=process.env.NEXUS_INTERNAL_TOKEN;
+const ENABLED=process.env.NEXUS_WORKER_ENABLED==='true';
+const KNOWLEDGE_DAILY_BUDGET_UNITS=Number(process.env.NEXUS_KNOWLEDGE_DAILY_BUDGET_MICRO_USD??0);
+const KNOWLEDGE_MONTHLY_BUDGET_UNITS=Number(process.env.NEXUS_KNOWLEDGE_MONTHLY_BUDGET_MICRO_USD??0);
+const KNOWLEDGE_ESTIMATED_BATCH_UNITS=Number(process.env.NEXUS_KNOWLEDGE_ESTIMATED_BATCH_MICRO_USD??0);
+const KNOWLEDGE_INPUT_RATE=Number(process.env.NEXUS_KNOWLEDGE_INPUT_MICRO_USD_PER_1K_TOKENS??0);
+const KNOWLEDGE_OUTPUT_RATE=Number(process.env.NEXUS_KNOWLEDGE_OUTPUT_MICRO_USD_PER_1K_TOKENS??0);
+const AI_DAILY_BUDGET_UNITS=Number(process.env.NEXUS_AI_DAILY_BUDGET_MICRO_USD??250000);
+const AI_MONTHLY_BUDGET_UNITS=Number(process.env.NEXUS_AI_MONTHLY_BUDGET_MICRO_USD??5000000);
+const AI_ESTIMATED_CALL_UNITS=Number(process.env.NEXUS_AI_ESTIMATED_CALL_MICRO_USD??10000);
+const AI_INPUT_RATE=Number(process.env.NEXUS_AI_XAI_INPUT_MICRO_USD_PER_1K_TOKENS??0);
+const AI_OUTPUT_RATE=Number(process.env.NEXUS_AI_XAI_OUTPUT_MICRO_USD_PER_1K_TOKENS??0);
+const AI_BUDGET_CONFIGURED=[AI_DAILY_BUDGET_UNITS,AI_MONTHLY_BUDGET_UNITS,AI_INPUT_RATE,AI_OUTPUT_RATE].every(x=>Number.isSafeInteger(x)&&x>0);
+const INTELLIGENCE_API_KEY=process.env.XAI_API_KEY||process.env.GROQ_API_KEY||'';
+const INTELLIGENCE_PROVIDER=process.env.XAI_API_KEY?'grok':'groq';
+const INTELLIGENCE_BASE_URL=process.env.XAI_API_KEY?'https://api.x.ai/v1':'https://api.groq.com/openai/v1';
+const INTELLIGENCE_MODEL=process.env.XAI_API_KEY?(process.env.XAI_MODEL??'grok-4.7'):(process.env.GROQ_MODEL??'openai/gpt-oss-20b');
+const OPENAI_JUDGE_API_KEY=process.env.OPENAI_API_KEY??'';
+const OPENAI_JUDGE_MODEL=process.env.OPENAI_MODEL??'';
+const OPENAI_JUDGE_INPUT_RATE=Number(process.env.NEXUS_AI_OPENAI_INPUT_MICRO_USD_PER_1K_TOKENS??0);
+const OPENAI_JUDGE_OUTPUT_RATE=Number(process.env.NEXUS_AI_OPENAI_OUTPUT_MICRO_USD_PER_1K_TOKENS??0);
+const OPENAI_JUDGE_ESTIMATED_CALL_UNITS=Number(process.env.NEXUS_AI_OPENAI_ESTIMATED_CALL_MICRO_USD??0);
+const KNOWLEDGE_API_KEY=process.env.NEXUS_KNOWLEDGE_API_KEY||INTELLIGENCE_API_KEY;
+const KNOWLEDGE_BUDGET_CONFIGURED=[KNOWLEDGE_DAILY_BUDGET_UNITS,KNOWLEDGE_MONTHLY_BUDGET_UNITS,KNOWLEDGE_INPUT_RATE,KNOWLEDGE_OUTPUT_RATE].every(x=>Number.isSafeInteger(x)&&x>0);
+const KNOWLEDGE_PROVIDER=(process.env.NEXUS_KNOWLEDGE_PROVIDER??(process.env.NEXUS_KNOWLEDGE_API_KEY?'unknown':INTELLIGENCE_PROVIDER)).trim().toLowerCase();
+const KNOWLEDGE_PROVIDER_SUPPORTED=['openai','grok','xai'].includes(KNOWLEDGE_PROVIDER);
+const KNOWLEDGE_EXTRACTION_ENABLED=process.env.NEXUS_KNOWLEDGE_EXTRACTION_ENABLED==='true'&&Boolean(KNOWLEDGE_API_KEY)&&KNOWLEDGE_BUDGET_CONFIGURED&&KNOWLEDGE_PROVIDER_SUPPORTED;
+const knowledgeExtractor=KNOWLEDGE_EXTRACTION_ENABLED?createOpenAICompatibleKnowledgeExtractor({baseUrl:process.env.NEXUS_KNOWLEDGE_API_BASE_URL??INTELLIGENCE_BASE_URL,apiKey:KNOWLEDGE_API_KEY,model:process.env.NEXUS_KNOWLEDGE_MODEL??INTELLIGENCE_MODEL,provider:KNOWLEDGE_PROVIDER,tokenLimitField:KNOWLEDGE_PROVIDER==='openai'?'max_completion_tokens':'max_tokens',inputMicroUsdPer1kTokens:KNOWLEDGE_INPUT_RATE,outputMicroUsdPer1kTokens:KNOWLEDGE_OUTPUT_RATE,costClass:'paid'}):null;
+const MAX_USERS=Number(process.env.NEXUS_WORKER_MAX_USERS??100);
+const MAX_INTERESTS=8;
+const MAX_PAIRS=Number(process.env.NEXUS_WORKER_MAX_PAIRS??6);
+const pool=new Pool({connectionString:DATABASE_URL,ssl:postgresSslOptions(process.env,DATABASE_URL),max:2,connectionTimeoutMillis:10000,idleTimeoutMillis:10000});
+const aiBudgetStore=AI_BUDGET_CONFIGURED?createPostgresProviderBudgetStore(pool,{dailyLimitUnits:AI_DAILY_BUDGET_UNITS,monthlyLimitUnits:AI_MONTHLY_BUDGET_UNITS}):null;
+const OPENAI_BRIDGE_JUDGE_CONFIGURED=Boolean(OPENAI_JUDGE_API_KEY&&OPENAI_JUDGE_MODEL&&aiBudgetStore&&Number.isSafeInteger(OPENAI_JUDGE_INPUT_RATE)&&OPENAI_JUDGE_INPUT_RATE>0&&Number.isSafeInteger(OPENAI_JUDGE_OUTPUT_RATE)&&OPENAI_JUDGE_OUTPUT_RATE>0);
+const bridgeDiscovery=createBridgeDiscovery({apiKey:INTELLIGENCE_API_KEY,baseUrl:INTELLIGENCE_BASE_URL,model:INTELLIGENCE_MODEL,provider:INTELLIGENCE_PROVIDER,judgeProviderConfig:{provider:'openai',apiKey:OPENAI_JUDGE_API_KEY,baseUrl:process.env.OPENAI_BASE_URL??'https://api.openai.com/v1',model:OPENAI_JUDGE_MODEL,estimatedCallUnits:OPENAI_JUDGE_ESTIMATED_CALL_UNITS,inputMicroUsdPer1kTokens:OPENAI_JUDGE_INPUT_RATE,outputMicroUsdPer1kTokens:OPENAI_JUDGE_OUTPUT_RATE},maxCallsPerRun:Number(process.env.NEXUS_AI_MAX_CALLS_PER_RUN??4),timeoutMs:Number(process.env.NEXUS_AI_TIMEOUT_MS??45000),budgetStore:aiBudgetStore,estimatedCallUnits:AI_ESTIMATED_CALL_UNITS,inputMicroUsdPer1kTokens:AI_INPUT_RATE,outputMicroUsdPer1kTokens:AI_OUTPUT_RATE});
+const knowledgeBudgetStore=KNOWLEDGE_EXTRACTION_ENABLED?createPostgresProviderBudgetStore(pool,{dailyLimitUnits:KNOWLEDGE_DAILY_BUDGET_UNITS,monthlyLimitUnits:KNOWLEDGE_MONTHLY_BUDGET_UNITS}):null;
+
+const tokens=value=>normalizedTokens(value);
+const unique=values=>[...new Set(values)];
+const GENERIC_INTEREST_TERMS=new Set(['новости','новость','news','updates','update','информация','инфо','general'].flatMap(tokens));
+export function resolveProfileLocation(profile={}){
+ if(profile?.privacy?.useLocation!==true)return null;
+ const location=profile.location;
+ if(typeof location==='string')return location.trim().slice(0,160)||null;
+ if(!location||typeof location!=='object'||Array.isArray(location))return null;
+ // Use only coarse city/region/country fields; never send street addresses or coordinates to search providers.
+ const parts=[location.city,location.region,location.country].map(value=>String(value??'').trim()).filter(Boolean);
+ return parts.join(', ').slice(0,160)||null;
+}
+export function buildProfileInterestRows(profile={},intentions=[]){
+ const rows=[],seen=new Set();
+ const add=(value,kind='profile')=>{
+  const topic=String(value??'').normalize('NFKC').replace(/\\s+/g,' ').trim().slice(0,240),key=topic.toLocaleLowerCase();
+  if(!topic||!isMeaningfulInterest(topic)||seen.has(key))return;
+  seen.add(key);rows.push({id:kind+':'+rows.length,topic});
+ };
+ for(const interest of Array.isArray(profile.interests)?profile.interests:[])add(normalizeInterest(interest));
+ for(const intention of intentions){
+  if(intention.status&&intention.status!=='active')continue;
+  const keywords=Array.isArray(intention.keywords)?intention.keywords.filter(x=>typeof x==='string').slice(0,6):[];
+  add([intention.title,...keywords].filter(Boolean).join(' '),'intention');
+ }
+ return rows.slice(0,MAX_INTERESTS);
+}
+
+export function isMeaningfulInterest(topic){return unique(tokens(topic)).some(term=>!GENERIC_INTEREST_TERMS.has(term));}
+export function buildSynergyQuery(left,right){
+ const a=String(left??'').normalize('NFKC').trim().replace(/\s+/g,' '),b=String(right??'').normalize('NFKC').trim().replace(/\s+/g,' ');
+ if(!a||!b||a.toLocaleLowerCase()===b.toLocaleLowerCase())return '';
+ return (a+' '+b).slice(0,180);
+}
+export function buildBridgeExpansionQuery(left,right){
+ return buildSynergyQuery(left,right);
+}
+export function selectPairCandidates(leftRows=[],rightRows=[],perSide=2,synergyRows=[],leftInterest='',rightInterest=''){
+ const isCross=row=>{
+  if(!leftInterest||!rightInterest)return false;
+  const text=[row.title,row.snippet,row.body].filter(Boolean).join(' ');
+  return interestBridgeEvidence(leftInterest,rightInterest,[row.title,row.snippet,row.body].filter(Boolean)).matched;
+ };
+ const select=rows=>{const seen=new Set();return [...rows].sort((a,b)=>(Number(isCross(b))-Number(isCross(a)))||Number(b.relevance??0)-Number(a.relevance??0)).filter(row=>{const url=canonicalUrl(row.url??row.canonicalUrl);if(!url||seen.has(url))return false;seen.add(url);return true;}).slice(0,Math.max(1,perSide));};
+ const merged=new Map();
+ for(const row of [...select(synergyRows),...select(leftRows),...select(rightRows)]){const url=canonicalUrl(row.url??row.canonicalUrl);if(url&&!merged.has(url))merged.set(url,{...row,url,queryOrigin:synergyRows.includes(row)?'cross_interest':'single_interest'});}
+ return [...merged.values()].sort((a,b)=>(Number(isCross(b))-Number(isCross(a)))||Number(b.relevance??0)-Number(a.relevance??0)).slice(0,Math.max(1,perSide)*2);
+}
+function overlap(topic,text){return interestCoverage(topic,text);}
+export function hasCrossInterestEvidence(left,right,rows=[]){
+ return rows.some(row=>{
+  if(!canonicalUrl(row.url??row.canonicalUrl))return false;
+  const text=[row.title,row.snippet,row.body].filter(Boolean).join(' ');
+  return interestBridgeEvidence(left,right,[row.title,row.snippet,row.body].filter(Boolean)).matched;
+ });
+}
+export function summarizeBridgeCandidate(item,groups=[]){
+ const url=canonicalUrl(item.url??item.canonicalUrl);
+ const source=url?new URL(url).hostname.replace(/^www[.]/,''):'unknown';
+ const group=groups.find(x=>String(x.id)===String(item.pairId));
+ return {pair:group?group.interestA+' × '+group.interestB:String(item.pairId??''),title:String(item.title??'Без названия').slice(0,140),source,score:Number(Number(item.bridgeScore??0).toFixed(2)),mode:String(item.bridgeMode??'unknown'),reason:String(item.bridgeReason??'').slice(0,180)};
+}
+export function buildBridgeEvidenceSnippet(item){
+ const reason='Bridge: '+String(item.bridge??'Interest intersection')+' | Evidence: '+String(item.bridgeReason??'')+(item.bridgeEvidenceQuote?' | Source quote: "'+String(item.bridgeEvidenceQuote).slice(0,300)+'"':'')+' | score='+Number(item.bridgeScore).toFixed(2);
+ return reason+'\n'+String(item.snippet??item.body??'');
+}
+export async function extractAndPersistKnowledge({userId,items=[],extractor,repository,budgetStore=null,estimatedUnits=0,estimateActualUnits=()=>estimatedUnits,observedAt=new Date().toISOString()}={}){
+ if(!extractor||!repository||!budgetStore)return{status:'disabled',observations:0,entities:0,relationships:0};
+ const byId=new Map();
+ for(const item of items){
+  const url=item?.canonicalUrl??item?.url,provider=String(item?.provider??item?.sourceType??'web');
+  try{
+   const observation=normalizeObservation({provider,sourceId:item?.sourceId??url,url,canonicalUrl:url,title:item?.title??item?.content?.title??'',body:item?.body??item?.snippet??item?.summary??item?.content?.body??'',publishedAt:item?.publishedAt??item?.published_at??null,language:item?.language??null,qualityScore:item?.qualityScore??null},{observedAt});
+   byId.set(observation.id,observation);
+  }catch{/* Skip malformed candidates without failing the rest of the batch. */}
+ }
+ const observations=[...byId.values()];
+ if(!observations.length)return{status:'empty',observations:0,entities:0,relationships:0};
+  const estimate=typeof extractor.estimateCostMicroUsd==='function'?extractor.estimateCostMicroUsd({observations}):estimatedUnits;
+  if(!Number.isSafeInteger(estimate)||estimate<=0)return{status:'disabled',observations:0,entities:0,relationships:0};
+  const reservation=await budgetStore.reserve({userId:String(userId),operation:'knowledge_extraction',estimatedUnits:estimate,...(extractor.provider?{provider:extractor.provider}:{})});
+ if(!reservation)return{status:'budget_exhausted',observations:0,entities:0,relationships:0};
+ let graph;
+  try{graph=await extractVerifiedKnowledge({extractor,observations});}
+  catch(error){
+   if(error?.requestStarted===false)await budgetStore.release(reservation).catch(()=>{});
+   else{const actual=extractor.costForUsage?.(error?.usage)??estimateActualUnits(error?.usage);await budgetStore.settle(reservation,{actualUnits:Number.isSafeInteger(actual)&&actual>0?actual:estimate}).catch(()=>{});}
+   throw error;
+  }
+  const observed=extractor.costForUsage?.(graph.usage)??graph.cost?.actualMicroUsd??estimateActualUnits(graph.usage);
+  await budgetStore.settle(reservation,{actualUnits:Number.isSafeInteger(observed)&&observed>0?observed:estimate});
+ const persisted=await repository.persistGraph(String(userId),{observations,entities:graph.entities,relationships:graph.relationships});
+ return{status:'persisted',...persisted,usage:graph.usage??null};
+}
+export async function saveCoreObservation(client,{url,title='',snippet='',provider='web',publishedAt=null,language=null}={}){
+ const canonical=canonicalUrl(url);if(!canonical)return null;
+ const host=new URL(canonical).hostname.toLowerCase().replace(/^www\./,'');
+ const text=[title,snippet].filter(Boolean).join(' ');
+ const domains=[];
+ const tags=normalizedTokens(text).slice(0,40);
+ let published=null;
+ if(publishedAt!==null&&publishedAt!==undefined&&publishedAt!==''){
+  const raw=String(publishedAt).trim();
+  const parsed=/^\d{14}$/.test(raw)?Date.UTC(Number(raw.slice(0,4)),Number(raw.slice(4,6))-1,Number(raw.slice(6,8)),Number(raw.slice(8,10)),Number(raw.slice(10,12)),Number(raw.slice(12,14))):Date.parse(raw);
+  if(Number.isFinite(parsed))published=new Date(parsed).toISOString();
+ }
+ const metadata={ingestion:'nexus_worker',publisherDomain:host,domains,tags,language:resolveContentLanguage(language,text),semanticExtraction:'pending'};
+ const sql='INSERT INTO nexus_observations(canonical_url,source_id,source_type,title,summary,published_at,observed_at,metadata) VALUES($1,$2,$3,$4,$5,$6,NOW(),$7::jsonb) ON CONFLICT(canonical_url) DO UPDATE SET source_id=EXCLUDED.source_id,source_type=EXCLUDED.source_type,title=CASE WHEN length(EXCLUDED.title)>0 THEN EXCLUDED.title ELSE nexus_observations.title END,summary=CASE WHEN length(EXCLUDED.summary)>length(nexus_observations.summary) THEN EXCLUDED.summary ELSE nexus_observations.summary END,published_at=COALESCE(nexus_observations.published_at,EXCLUDED.published_at),observed_at=NOW(),metadata=nexus_observations.metadata||EXCLUDED.metadata RETURNING id';
+ const result=await client.query(sql,[canonical,String(provider)+':'+host,String(provider).slice(0,120),String(title??'').slice(0,500),String(snippet??'').slice(0,3000),published,JSON.stringify(metadata)]);
+ return result.rows[0]?.id??null;
+}
+export async function saveOpenAIBridgeEvaluation(client,{userId,observationId,item}={}){
+ const quote=String(item?.bridgeEvidenceQuote??'').trim(),reason=String(item?.bridgeReason??'').trim().slice(0,400),sourceUrl=canonicalUrl(item?.url??item?.canonicalUrl);
+ const sourceText=[item?.title,item?.snippet,item?.body,item?.summary,item?.description].map(value=>String(value??'').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim()).filter(Boolean).filter((value,index,values)=>values.indexOf(value)===index).join('\n').slice(0,1600);
+ const score=Number(item?.bridgeScore);
+ if(!client?.query||typeof userId!=='string'||!userId.trim()||!observationId||item?.bridgeMode!=='openai'||quote.length<12||!sourceText.includes(quote)||!sourceUrl||reason.length<10||!Number.isFinite(score)||score<.72)return null;
+ const explanation=[{code:'openai_bridge_evaluation',text:'OpenAI independently assessed this source: '+reason+' Source quote: "'+quote+'"',quote,sourceUrl,evaluator:'openai',score:Number(Math.min(1,score).toFixed(4))}];
+ const result=await client.query(`INSERT INTO nexus_candidate_matches(user_id,observation_id,score,explanation) VALUES($1,$2,$3,$4::jsonb) ON CONFLICT(user_id,observation_id) DO UPDATE SET explanation=(SELECT COALESCE(jsonb_agg(prior.item),'[]'::jsonb) FROM jsonb_array_elements(CASE WHEN jsonb_typeof(nexus_candidate_matches.explanation)='array' THEN nexus_candidate_matches.explanation ELSE '[]'::jsonb END) AS prior(item) WHERE prior.item->>'code' IS DISTINCT FROM 'openai_bridge_evaluation')||EXCLUDED.explanation,matched_at=now() RETURNING id,user_id,observation_id,score,explanation`,[userId,observationId,Number(Math.min(1,score).toFixed(5)),JSON.stringify(explanation)]);
+ return result.rows[0]??null;
+}
+export function buildOpportunitySignalBatch(rows=[],{limit=150}={}){
+ const byUrl=new Map();
+ for(const row of Array.isArray(rows)?rows:[]){
+  const url=canonicalUrl(row?.url??row?.canonicalUrl??row?.link??row?.href);if(!url)continue;
+  const provider=String(row.provider??row.source??row.sourceType??'web').slice(0,120);
+  const title=String(row.title??row.headline??row.content?.title??'').slice(0,1000);
+  const snippet=String(row.snippet??row.description??row.summary??row.body??row.content?.body??'').slice(0,20000);
+  let publisherDomain=String(row.publisherDomain??row.sourceDomain??row.domain??'').toLowerCase();
+  if(!publisherDomain){try{publisherDomain=new URL(url).hostname.toLowerCase().replace(/^www\\./,'');}catch{}}
+  // Opportunity extraction reads summary/body. Preserve the provider snippet in both fields.
+  const normalized={...row,id:url,url,canonicalUrl:url,provider,source:String(row.source??provider).slice(0,120),title,snippet,summary:String(row.summary??snippet).slice(0,20000),body:String(row.body??snippet).slice(0,20000),publisherDomain,publishedAt:row.publishedAt??row.published_at??null};
+  const prior=byUrl.get(url);
+  if(!prior){byUrl.set(url,normalized);continue;}
+  const preferred=Number(normalized.relevance??0)>Number(prior.relevance??0)?normalized:prior;
+  byUrl.set(url,{...prior,...preferred,title:preferred.title||prior.title,snippet:preferred.snippet||prior.snippet,summary:[prior.summary,normalized.summary].filter(Boolean).sort((a,b)=>b.length-a.length)[0]??'',body:[prior.body,normalized.body].filter(Boolean).sort((a,b)=>b.length-a.length)[0]??'',publisherDomain:preferred.publisherDomain||prior.publisherDomain,domains:unique([...(prior.domains??[]),...(normalized.domains??[])]),entities:unique([...(prior.entities??[]),...(normalized.entities??[])]),demandSignals:unique([...(prior.demandSignals??[]),...(normalized.demandSignals??[])]),supplySignals:unique([...(prior.supplySignals??[]),...(normalized.supplySignals??[])]),needs:unique([...(prior.needs??[]),...(normalized.needs??[])]),problems:unique([...(prior.problems??[]),...(normalized.problems??[])]),capabilities:unique([...(prior.capabilities??[]),...(normalized.capabilities??[])]),solutions:unique([...(prior.solutions??[]),...(normalized.solutions??[])]),tags:unique([...(prior.tags??[]),...(normalized.tags??[])]),topics:unique([...(prior.topics??[]),...(normalized.topics??[])])});
+ }
+ return [...byUrl.values()].slice(0,Math.max(1,Math.min(500,limit)));
+}
+function canonicalUrl(raw){
+ try{const u=new URL(raw);if(!['http:','https:'].includes(u.protocol))return null;u.hash='';u.hostname=u.hostname.toLowerCase().replace(/^www\./,'');if((u.protocol==='https:'&&u.port==='443')||(u.protocol==='http:'&&u.port==='80'))u.port='';for(const k of [...u.searchParams.keys()])if(/^(utm_|fbclid|gclid|ref$)/i.test(k))u.searchParams.delete(k);u.searchParams.sort();return u.toString().replace(/\/$/,'');}catch{return null;}
+}
+export function buildSearchApiUrl(apiUrl,query){
+ let base=String(apiUrl??'');
+ while(base.endsWith('/'))base=base.slice(0,-1);
+ if(!base)throw new Error('NEXUS_SEARCH_API_URL is required');
+ const url=new URL('/api/search',base);
+ url.searchParams.set('q',String(query));
+ url.searchParams.set('lightweight','1');
+ return url.toString();
+}
+
+export function createSearchApiClient({apiUrl,token,fetchImpl=fetch,timeoutMs=45000}={}){
+ let circuitOpen=false,circuitReason=null;
+ return {
+  get circuitOpen(){return circuitOpen;},
+  get circuitReason(){return circuitReason;},
+  async search(query){
+   if(circuitOpen)return [];
+   const url=buildSearchApiUrl(apiUrl,query);
+   let response;
+   try{
+    response=await fetchImpl(url,{headers:{'x-nexus-internal-token':token,'accept':'application/json'},signal:AbortSignal.timeout(timeoutMs)});
+   }catch(error){
+    circuitOpen=true;
+    circuitReason=String(error?.name??'network_error').slice(0,80);
+    console.warn('NEXUS search API circuit opened reason='+circuitReason);
+    throw error;
+   }
+   if(!response.ok){
+    const detail=(await response.text()).replace(/\\s+/g,' ').slice(0,220);
+    if(response.status===401||response.status===403||response.status===429||response.status>=500){
+     circuitOpen=true;
+     circuitReason='http_'+response.status;
+     console.warn('NEXUS search API circuit opened reason='+circuitReason);
+    }
+    throw new Error('search_api_http_'+response.status+(detail?' '+detail:''));
+   }
+   const data=await response.json();
+   const results=Array.isArray(data.results)?data.results:[];
+   return results.map(row=>({...row,url:row.url??row.canonicalUrl??row.link??row.href??row.sourceUrl??''}));
+  }
+ };
+}
+let searchShapeLogged=false;
+const searchClient=createSearchApiClient({apiUrl:API_URL,token:INTERNAL_TOKEN});
+async function search(query){
+ const results=await searchClient.search(query);
+ if(results.length&&!searchShapeLogged){
+  searchShapeLogged=true;
+  const sample=results[0];let host='missing';try{host=new URL(sample.url??sample.canonicalUrl??sample.link??sample.href).hostname;}catch{}
+  console.log('NEXUS search result schema fields='+Object.keys(sample).slice(0,16).join(',')+' urlHost='+host);
+ }
+ return results;
+}
+async function saveDiscovery(client,{userId,interestId=null,url,title,snippet,provider,publishedAt,feedback=null}){
+ await client.query(
+  'INSERT INTO nexus_demo_discoveries(user_id,interest_id,url,title,snippet,provider,published_at,feedback) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(user_id,url) DO UPDATE SET interest_id=EXCLUDED.interest_id,title=EXCLUDED.title,snippet=EXCLUDED.snippet,provider=EXCLUDED.provider,published_at=EXCLUDED.published_at,discovered_at=NOW()',
+  [userId,interestId,url,title.slice(0,500),snippet.slice(0,3000),provider,publishedAt??null,feedback]
+ );
+}
+export async function run(){
+ const client=await pool.connect();
+ let runId=null;
+ try{
+  const lock=await client.query("SELECT pg_try_advisory_lock(hashtext('nexus-background-worker')) AS locked");
+  if(!lock.rows[0]?.locked){console.log('NEXUS_WORKER skipped: another run holds the lock');return;}
+  const started=await client.query("INSERT INTO nexus_worker_runs(status,started_at) VALUES('running',NOW()) RETURNING id");
+  runId=started.rows[0].id;
+  if(!ENABLED){await client.query("UPDATE nexus_worker_runs SET status='disabled',finished_at=NOW(),details=$2 WHERE id=$1",[runId,JSON.stringify({reason:'NEXUS_WORKER_ENABLED is not true'})]);console.log('NEXUS_WORKER disabled by configuration');return;}
+  if(!DATABASE_URL||!API_URL||!INTERNAL_TOKEN)throw new Error('missing_required_configuration');
+  let coreObservationAvailable=false,knowledgeSchemaAvailable=false,knowledgeGraphAvailable=false;
+  try{const schema=await client.query("SELECT to_regclass('nexus_observations') AS table_name");coreObservationAvailable=Boolean(schema.rows[0]?.table_name);}catch{}
+  // Graph consumption is independent from paid extraction. Existing graph knowledge
+  // must participate in opportunity generation even when the extraction budget is off.
+  try{const schema=await client.query("SELECT to_regclass('nexus_knowledge_observations') AS observations,to_regclass('nexus_knowledge_entities') AS entities,to_regclass('nexus_knowledge_relationships') AS relationships,to_regclass('nexus_knowledge_entity_evidence') AS entity_evidence,to_regclass('nexus_knowledge_observation_sources') AS observation_sources,to_regclass('nexus_knowledge_relationship_evidence') AS relationship_evidence");const row=schema.rows[0]??{};knowledgeGraphAvailable=Boolean(row.observations&&row.entities&&row.relationships&&row.entity_evidence&&row.observation_sources&&row.relationship_evidence);}catch{}
+  if(KNOWLEDGE_EXTRACTION_ENABLED&&knowledgeGraphAvailable){try{const schema=await client.query("SELECT to_regclass('nexus_provider_budget_usage') AS budget_usage,to_regclass('nexus_provider_budget_reservations') AS budget_reservations");const row=schema.rows[0]??{};knowledgeSchemaAvailable=Boolean(row.budget_usage&&row.budget_reservations);}catch{}}
+  const schema=await client.query("SELECT to_regclass('nexus_demo_users') AS demo_users,to_regclass('nexus_demo_interests') AS demo_interests,to_regclass('nexus_user_profiles') AS profiles,to_regclass('nexus_intentions') AS intentions,to_regclass('nexus_opportunities') AS opportunities,to_regclass('nexus_opportunity_evidence') AS opportunity_evidence");
+  const schemaRow=schema.rows[0]??{},hasDemoUsers=Boolean(schemaRow.demo_users),hasDemoInterests=Boolean(schemaRow.demo_interests),hasProfiles=Boolean(schemaRow.profiles),hasIntentions=Boolean(schemaRow.intentions);
+  const userMap=new Map();
+  if(hasDemoUsers){
+   const demoUsers=await client.query('SELECT id FROM nexus_demo_users ORDER BY created_at DESC LIMIT $1',[MAX_USERS]);
+   for(const row of demoUsers.rows)userMap.set(String(row.id),{id:String(row.id),legacyId:row.id,profile:null,intentions:[]});
+  }
+  if(hasProfiles){
+   const profileRows=await client.query('SELECT user_id,interests,location,privacy FROM nexus_user_profiles ORDER BY updated_at DESC LIMIT $1',[MAX_USERS]);
+   for(const row of profileRows.rows){
+    const id=String(row.user_id),prior=userMap.get(id)??{id,legacyId:null,profile:null,intentions:[]};
+    prior.profile={interests:Array.isArray(row.interests)?row.interests:[],location:row.location??null,privacy:row.privacy??{}};
+    if(hasIntentions){
+     const intentionRows=await client.query("SELECT title,keywords,status FROM nexus_intentions WHERE user_id=$1 AND status='active' AND (expires_at IS NULL OR expires_at>now()) ORDER BY priority DESC,updated_at DESC LIMIT $2",[id,MAX_INTERESTS]);
+     prior.intentions=intentionRows.rows;
+    }
+    userMap.set(id,prior);
+   }
+  }
+  const users=[...userMap.values()].sort((a,b)=>Number(Boolean(b.profile))-Number(Boolean(a.profile))).slice(0,MAX_USERS);
+  let userCount=0,interestCount=0,skippedInterests=0,knowledgeExtractionBatches=0,knowledgeBudgetExhausted=0,knowledgeObservations=0,knowledgeEntities=0,knowledgeRelationships=0,knowledgeExtractionErrors=[],individualQueries=0,individualResults=0,synergyQueries=0,synergyResults=0,bridgePlans=0,bridgeCandidatesPrepared=0,bridgeJudged=0,bridgeAccepted=0,bridgeAcceptedAI=0,bridgeAcceptedFallback=0,coreObservationWrites=0,coreObservationErrors=[],bridgeEvaluationWrites=0,bridgeEvaluationRejected=0,bridgeEvaluationErrors=[],saved=0,errors=[],pairDiagnostics=[],bridgeAcceptedSamples=[];
+  let opportunityRuns=0,opportunitySignalsScanned=0,opportunityCandidates=0,opportunityItems=0,opportunityPersisted=0,opportunityValidated=0,opportunityActionable=0,opportunitySamples=[],opportunityErrors=[];
+  for(const user of users){
+   const legacyInterests=hasDemoInterests&&user.legacyId?await client.query('SELECT id,topic,TRUE AS legacy FROM nexus_demo_interests WHERE user_id=$1 ORDER BY id LIMIT $2',[user.legacyId,MAX_INTERESTS]):{rows:[]};
+   const profileInterests=buildProfileInterestRows(user.profile??{},user.intentions??[]);
+   const mergedInterests=[...legacyInterests.rows,...profileInterests],seenTopics=new Set();
+   const interests=mergedInterests.filter(row=>{const key=String(row.topic).toLocaleLowerCase();if(seenTopics.has(key))return false;seenTopics.add(key);return true;}).slice(0,MAX_INTERESTS);
+   if(!interests.length)continue;
+   userCount++;
+   const activeInterests=interests.filter(interest=>isMeaningfulInterest(interest.topic));
+   skippedInterests+=interests.length-activeInterests.length;
+   const interestResults=new Map(),knowledgeBatch=[],opportunityBatch=[];
+   for(const interest of activeInterests){
+    if(searchClient.circuitOpen)break;
+    interestCount++;
+    try{
+     const results=await search(interest.topic);individualQueries++;individualResults+=results.length;interestResults.set(interest.id,results);opportunityBatch.push(...results);
+     for(const item of results){
+      const url=canonicalUrl(item.url);if(!url)continue;
+      const text=[item.title,item.snippet,item.body].filter(Boolean).join(' ');
+      const match=overlap(interest.topic,text);
+      if(match.coverage<0.5)continue;
+      if(coreObservationAvailable){try{await saveCoreObservation(client,item);coreObservationWrites++;}catch(error){coreObservationErrors.push(String(error).slice(0,180));coreObservationAvailable=false;}}
+      knowledgeBatch.push(item);
+      if(interest.legacy&&user.legacyId)await saveDiscovery(client,{userId:user.legacyId,interestId:interest.id,url,title:String(item.title??''),snippet:String(item.snippet??item.body??''),provider:String(item.provider??'web'),publishedAt:item.publishedAt});
+      saved++;
+     }
+    }catch(error){errors.push({userId:user.id,interest:interest.topic,error:String(error).slice(0,180)});}
+   }
+   const pairs=[];
+   for(let a=0;a<activeInterests.length;a++)for(let b=a+1;b<activeInterests.length;b++)pairs.push([activeInterests[a],activeInterests[b]]);
+   const pairOffset=pairs.length?((Math.max(0,Number(runId)-1)*MAX_PAIRS)%pairs.length):0;
+   const rotatedPairs=pairs.length?[...pairs.slice(pairOffset),...pairs.slice(0,pairOffset)]:[];
+   const selectedPairs=searchClient.circuitOpen?[]:rotatedPairs.slice(0,MAX_PAIRS);
+   const plans=selectedPairs.length?await bridgeDiscovery.generatePlans(selectedPairs.map(([left,right],index)=>({id:String(index),interestA:left.topic,interestB:right.topic,location:resolveProfileLocation(user.profile)})),{userId:String(user.id)}):[];
+   bridgePlans+=plans.length;
+   const groups=[];
+   for(let index=0;index<selectedPairs.length;index++){
+    if(searchClient.circuitOpen)break;
+    const [left,right]=selectedPairs[index],plan=plans[index];
+    const leftRows=interestResults.get(left.id)??[],rightRows=interestResults.get(right.id)??[];
+    const synergyQuery=plan?.queries?.[0]??buildSynergyQuery(left.topic,right.topic);
+    const expandedQuery=plan?.queries?.[1]??'';
+    let synergyRows=[],expandedResults=0,expandedQueryAttempted=false;
+    if(synergyQuery){
+     synergyQueries++;
+     try{synergyRows=await search(synergyQuery);synergyResults+=synergyRows.length;opportunityBatch.push(...synergyRows);}
+     catch(error){errors.push({userId:user.id,synergy:[left.topic,right.topic],query:synergyQuery,error:String(error).slice(0,180)});}
+    }
+    let candidates=selectPairCandidates(leftRows,rightRows,2,synergyRows,left.topic,right.topic);
+    // Expand only if the actual candidate budget contains no result spanning both interests.
+    if(!searchClient.circuitOpen&&!hasCrossInterestEvidence(left.topic,right.topic,candidates)&&expandedQuery&&expandedQuery!==synergyQuery){
+     expandedQueryAttempted=true;
+     synergyQueries++;
+     try{
+      const expandedRows=await search(expandedQuery);expandedResults=expandedRows.length;synergyResults+=expandedResults;opportunityBatch.push(...expandedRows);
+      const merged=new Map();
+      for(const row of [...synergyRows,...expandedRows]){
+       const url=canonicalUrl(row.url??row.canonicalUrl);if(!url)continue;
+       const prior=merged.get(url);
+       if(!prior||Number(row.relevance??0)>Number(prior.relevance??0))merged.set(url,{...row,url});
+      }
+      synergyRows=[...merged.values()];
+      candidates=selectPairCandidates(leftRows,rightRows,2,synergyRows,left.topic,right.topic);
+     }catch(error){errors.push({userId:user.id,synergy:[left.topic,right.topic],query:expandedQuery,error:String(error).slice(0,180)});}
+    }
+    bridgeCandidatesPrepared+=candidates.length;
+    pairDiagnostics.push({pair:[left.topic,right.topic],mode:'dedicated_cross_interest_query',query:synergyQuery,expandedQuery:expandedQueryAttempted?expandedQuery:null,candidateSources:{left:leftRows.length,right:rightRows.length,synergy:synergyRows.length,expanded:expandedResults},uniqueCandidates:candidates.length,prepared:candidates.length});
+    groups.push({id:String(index),interestA:left.topic,interestB:right.topic,bridge:plan?.bridge??'Interest intersection',location:resolveProfileLocation(user.profile),candidates});
+   }
+   const evaluatedBefore=bridgeDiscovery.getStats().judgeCandidatesEvaluated;
+   const verified=!searchClient.circuitOpen&&groups.length?await bridgeDiscovery.judgeBatch(groups,{userId:String(user.id)}):[];
+   bridgeJudged+=bridgeDiscovery.getStats().judgeCandidatesEvaluated-evaluatedBefore;
+   for(const item of verified){
+    const url=canonicalUrl(item.url);if(!url)continue;
+    if(bridgeAcceptedSamples.length<8)bridgeAcceptedSamples.push(summarizeBridgeCandidate(item,groups));
+    if(coreObservationAvailable){let observationId=null;try{observationId=await saveCoreObservation(client,item);coreObservationWrites++;}catch(error){coreObservationErrors.push(String(error).slice(0,180));coreObservationAvailable=false;}if(observationId&&item.bridgeMode==='openai'){try{const evaluation=await saveOpenAIBridgeEvaluation(client,{userId:String(user.id),observationId,item});if(evaluation)bridgeEvaluationWrites++;else bridgeEvaluationRejected++;}catch(error){const detail=String(error).slice(0,180);bridgeEvaluationErrors.push(detail);errors.push({userId:String(user.id),stage:'persist_openai_bridge_evaluation',error:detail});}}}
+    knowledgeBatch.push(item);opportunityBatch.push(item);
+    if(user.legacyId)await saveDiscovery(client,{userId:user.legacyId,url,title:String(item.title??''),snippet:buildBridgeEvidenceSnippet(item),provider:'synergy:'+String(item.provider??'web'),publishedAt:item.publishedAt});
+    bridgeAccepted++;
+    if(['groq','grok','openai'].includes(item.bridgeMode))bridgeAcceptedAI++;else bridgeAcceptedFallback++;
+    saved++;
+   }
+      const opportunitySignals=buildOpportunitySignalBatch(opportunityBatch);
+   if(opportunitySignals.length){
+    try{
+     let knowledgeGraph={entities:[],relationships:[],available:false};
+     if(knowledgeGraphAvailable){
+      try{knowledgeGraph=await createPostgresKnowledgeRepository(pool).listGraph(String(user.id),{entityLimit:500,relationshipLimit:1000});}
+      catch(error){opportunityErrors.push({userId:String(user.id),stage:'load_knowledge_graph',error:String(error).slice(0,240)});}
+     }
+     let opportunityRepository=null,priorOpportunities=[],feedbackEvents=[],previousLifecycleStates={};
+     if(schemaRow.opportunities&&schemaRow.opportunity_evidence){
+      try{
+       opportunityRepository=createPostgresRepositories(client).opportunities;
+       [priorOpportunities,feedbackEvents]=await Promise.all([
+        opportunityRepository.listForUser(String(user.id),{limit:100}),
+        opportunityRepository.listFeedback(String(user.id),{limit:500})
+       ]);
+       previousLifecycleStates=Object.fromEntries(priorOpportunities.filter(item=>item?.fingerprint).map(item=>[item.fingerprint,item.dimensions?.lifecycle?.state??null]));
+      }catch(error){opportunityErrors.push({userId:String(user.id),stage:'load_opportunity_history',error:String(error).slice(0,240)});}
+     }
+     const result=await createOpportunityEngine({defaultLimit:10,minScore:.2}).discover({signals:opportunitySignals,profile:user.profile??{},knowledgeGraph,feedbackEvents,priorOpportunities,previousLifecycleStates,now:Date.now(),limit:10});
+     opportunityRuns++;opportunitySignalsScanned+=opportunitySignals.length;opportunityCandidates+=result.diagnostics.candidateCount;opportunityItems+=result.items.length;opportunityValidated+=result.diagnostics.validated;opportunityActionable+=result.diagnostics.actionable;
+     if(schemaRow.opportunities&&schemaRow.opportunity_evidence){
+      opportunityRepository=opportunityRepository??createPostgresRepositories(client).opportunities;
+      for(const item of result.items){
+       try{
+        await opportunityRepository.upsert(String(user.id),{fingerprint:String(item.fingerprint??item.id),title:String(item.title??item.thesis?.oneLine??'Untitled opportunity').slice(0,500),status:String(item.status??'detected'),score:Number(item.score??item.rankScore??0),confidence:Number(item.confidence??0),risk:Number(item.risk??1),kind:String(item.kind??'emerging_opportunity'),subtype:String(item.subtype??'general'),dimensions:item.dimensions??{},hypothesis:item.hypothesis??{},evidence:Array.isArray(item.evidence)?item.evidence:[],domains:Array.isArray(item.domains)?item.domains:[],nextActions:Array.isArray(item.nextActions)?item.nextActions:[]});
+        opportunityPersisted++;
+       }catch(error){opportunityErrors.push({userId:String(user.id),fingerprint:String(item.fingerprint??item.id),error:String(error).slice(0,240)});}
+      }
+     }
+     if(opportunitySamples.length<8)opportunitySamples.push(...result.items.slice(0,8-opportunitySamples.length).map(item=>({title:item.thesis?.oneLine??item.title,kind:item.kind,subtype:item.subtype,score:item.rankScore,confidence:item.confidence,risk:item.risk,status:item.status,validated:item.validated,actionable:item.actionable,rankTier:item.rankTier,domains:item.domains,signalCount:item.dimensions?.signalCount,independentSources:item.dimensions?.independentSourceCount,missingEvidence:item.thesis?.missingEvidence??[]})));
+    }catch(error){opportunityErrors.push({userId:String(user.id),error:String(error).slice(0,240)});}
+   }
+   if(KNOWLEDGE_EXTRACTION_ENABLED&&knowledgeSchemaAvailable&&knowledgeBatch.length){
+    for(let offset=0;offset<knowledgeBatch.length;offset+=40){
+     try{
+      const result=await extractAndPersistKnowledge({userId:String(user.id),items:knowledgeBatch.slice(offset,offset+40),extractor:knowledgeExtractor,repository:createPostgresKnowledgeRepository(pool),budgetStore:knowledgeBudgetStore,estimatedUnits:KNOWLEDGE_ESTIMATED_BATCH_UNITS,estimateActualUnits:usage=>{const input=Number(usage?.prompt_tokens??usage?.input_tokens??0),output=Number(usage?.completion_tokens??usage?.output_tokens??0);return input+output>0?Math.max(1,Math.ceil((input*KNOWLEDGE_INPUT_RATE+output*KNOWLEDGE_OUTPUT_RATE)/1000)):KNOWLEDGE_ESTIMATED_BATCH_UNITS;}});
+      if(result.status==='persisted'){knowledgeExtractionBatches++;knowledgeObservations+=result.observations;knowledgeEntities+=result.entities;knowledgeRelationships+=result.relationships;}else if(result.status==='budget_exhausted')knowledgeBudgetExhausted++;
+     }catch(error){knowledgeExtractionErrors.push({userId:String(user.id),error:String(error).slice(0,240)});}
+    }
+   }
+  }
+  const backupToolchain=await checkPostgresBackupTools();
+  let backupExecution={status:'not_run'};
+  try{backupExecution=await runDailyPostgresBackup({client,toolchain:backupToolchain});}
+  catch(error){backupExecution={status:'failed',error:String(error?.message??error).slice(0,240)};}
+  const backupConfiguration={databaseConfigured:Boolean(DATABASE_URL),r2Configured:['R2_ACCOUNT_ID','R2_ACCESS_KEY_ID','R2_SECRET_ACCESS_KEY','R2_BUCKET_NAME','R2_ENDPOINT'].every(name=>Boolean(process.env[name])),toolchain:backupToolchain,execution:backupExecution,backupExecuted:['uploaded_and_verified','existing_backup_verified','already_backed_up_verified'].includes(backupExecution.status)};
+  const details={searchApiCircuitOpen:searchClient.circuitOpen,searchApiCircuitReason:searchClient.circuitReason,backup:backupConfiguration,users:userCount,interests:interestCount,bridgeProvider:INTELLIGENCE_PROVIDER,bridgeModel:INTELLIGENCE_MODEL,bridgeJudgeProvider:'openai',bridgeOpenaiJudgeConfigured:OPENAI_BRIDGE_JUDGE_CONFIGURED,bridgeCallCap:Number(process.env.NEXUS_AI_MAX_CALLS_PER_RUN??4),aiBudgetConfigured:AI_BUDGET_CONFIGURED,aiDailyBudgetMicroUsd:AI_DAILY_BUDGET_UNITS,aiMonthlyBudgetMicroUsd:AI_MONTHLY_BUDGET_UNITS,skippedInterests,knowledgeExtractionEnabled:KNOWLEDGE_EXTRACTION_ENABLED,knowledgeBudgetConfigured:KNOWLEDGE_BUDGET_CONFIGURED,knowledgeSchemaAvailable,knowledgeExtractionBatches,knowledgeBudgetExhausted,knowledgeObservations,knowledgeEntities,knowledgeRelationships,knowledgeExtractionErrors:knowledgeExtractionErrors.slice(0,10),opportunityEngine:{persistenceAvailable:Boolean(schemaRow.opportunities&&schemaRow.opportunity_evidence),persistenceSchema:{opportunities:Boolean(schemaRow.opportunities),evidence:Boolean(schemaRow.opportunity_evidence)},knowledgeGraphAvailable,runs:opportunityRuns,signalsScanned:opportunitySignalsScanned,candidates:opportunityCandidates,opportunities:opportunityItems,persisted:opportunityPersisted,validated:opportunityValidated,actionable:opportunityActionable,samples:opportunitySamples,errors:opportunityErrors.slice(0,10)},individualQueries,individualResults,synergyQueries,synergyResults,bridgePlans,bridgeCandidatesPrepared,bridgeJudged,bridgeAccepted,bridgeAcceptedAI,bridgeAcceptedFallback,bridgeAcceptedSamples,bridgeEvaluationWrites,bridgeEvaluationRejected,bridgeEvaluationErrors:bridgeEvaluationErrors.slice(0,10),coreObservationAvailable,coreObservationWrites,coreObservationErrors:coreObservationErrors.slice(0,10),bridgeStats:bridgeDiscovery.getStats(),pairDiagnostics:pairDiagnostics.slice(0,MAX_PAIRS),saved,errors:errors.slice(0,30)};
+  await client.query("UPDATE nexus_worker_runs SET status=$2,finished_at=NOW(),details=$3 WHERE id=$1",[runId,errors.length?'partial':'success',JSON.stringify(details)]);
+  console.log('NEXUS_WORKER completed '+JSON.stringify(details));
+ }catch(error){
+  if(runId!==null)await client.query("UPDATE nexus_worker_runs SET status='failed',finished_at=NOW(),error=$2 WHERE id=$1",[runId,String(error).slice(0,1000)]).catch(()=>{});
+  console.error('NEXUS_WORKER failed',error);process.exitCode=1;
+ }finally{
+  await client.query("SELECT pg_advisory_unlock(hashtext('nexus-background-worker'))").catch(()=>{});
+  client.release();await pool.end();
+ }
+}
+export async function ensureSchema(db=pool){
+ // The worker and the Opportunity Intelligence API share this evidence table.
+ // Keep this additive and idempotent so a fresh/legacy worker database can ingest
+ // observations even when the full application migration has not yet been applied.
+ await db.query(`CREATE TABLE IF NOT EXISTS nexus_observations(
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  canonical_url TEXT NOT NULL UNIQUE,
+  source_id TEXT NOT NULL,
+  source_type TEXT NOT NULL,
+  title TEXT NOT NULL DEFAULT '',
+  summary TEXT NOT NULL DEFAULT '',
+  published_at TIMESTAMPTZ,
+  observed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  metadata JSONB NOT NULL DEFAULT '{}'::jsonb
+ )`);
+ await db.query('CREATE INDEX IF NOT EXISTS nexus_observations_published_idx ON nexus_observations(published_at DESC)');
+ // Provision the paid-AI ledger before any provider call can be reserved.
+ await db.query(`CREATE TABLE IF NOT EXISTS nexus_provider_budget_usage(
+  user_id TEXT NOT NULL,period_type TEXT NOT NULL CHECK(period_type IN('day','month')),period_start DATE NOT NULL,
+  reserved_units BIGINT NOT NULL DEFAULT 0 CHECK(reserved_units>=0),spent_units BIGINT NOT NULL DEFAULT 0 CHECK(spent_units>=0),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),PRIMARY KEY(user_id,period_type,period_start)
+ )`);
+ await db.query(`CREATE TABLE IF NOT EXISTS nexus_provider_budget_reservations(
+  id UUID PRIMARY KEY,user_id TEXT NOT NULL,operation TEXT NOT NULL,estimated_units BIGINT NOT NULL CHECK(estimated_units>0),
+  actual_units BIGINT CHECK(actual_units>=0),state TEXT NOT NULL CHECK(state IN('reserved','settled','released')),
+  day_start DATE NOT NULL,month_start DATE NOT NULL,created_at TIMESTAMPTZ NOT NULL DEFAULT now(),settled_at TIMESTAMPTZ,
+  over_budget BOOLEAN NOT NULL DEFAULT FALSE
+ )`);
+ await db.query('ALTER TABLE nexus_provider_budget_reservations ADD COLUMN IF NOT EXISTS over_budget BOOLEAN NOT NULL DEFAULT FALSE');
+ await db.query('CREATE INDEX IF NOT EXISTS nexus_provider_budget_reservations_user_created_idx ON nexus_provider_budget_reservations(user_id,created_at DESC)');
+ await db.query(`CREATE TABLE IF NOT EXISTS nexus_worker_runs(
+  id BIGSERIAL PRIMARY KEY,status TEXT NOT NULL,started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  finished_at TIMESTAMPTZ,details JSONB,error TEXT
+ )`);
+}
+if(isMainModule){
+ if(!DATABASE_URL){console.error('NEXUS_WORKER missing DATABASE_URL');process.exit(1);}
+ await ensureSchema();
+ await run();
+}
+export {overlap,canonicalUrl};

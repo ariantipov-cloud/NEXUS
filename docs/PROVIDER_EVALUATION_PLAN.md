@@ -31,3 +31,9 @@ A provider is enabled only if it contributes unique relevant candidates or mater
 
 ## Safety
 No live provider call may spend money until the provider's current plan, quota, commercial-use rights, and budget are checked. Keep keys server-side.
+
+
+## Executable evaluation harness
+Run `npm run evaluate:search -- ./evaluation-corpus.json` from `backend/`. The corpus is a JSON object with a `queries` array. Each query records query text, expected relevant URLs, optional explicit location/freshness window, latency/error metadata, and captured results with URL, provider, rank, publication date and resolved location.
+
+The harness reports duplicate-collapsed macro Precision@5 and Recall@K, duplicate rate, publication-date freshness coverage, explicit-location correctness, source attribution coverage, p50/p95 query latency, error rate, and unique relevant contributions per provider. It evaluates captured runs only; it does not call providers, infer relevance labels, or manufacture live quality results. It also reports per-provider run success/error/timeout rates, result and duplicate counts, relevance precision, and p50/p95 latency when `providerRuns` diagnostics are present in each query capture. Missing provider diagnostics remain null rather than being interpreted as zero failures or perfect success. The accompanying `evaluation-corpus.example.json` is an empty schema template. Build a reviewed corpus of at least 100 Russian/English queries before using these metrics for provider decisions.

@@ -1,0 +1,38 @@
+name: NEXUS retrieval core CI
+
+on:
+  push:
+    branches:
+      - nexus/rebuild-search-core-2026-12-05
+  pull_request:
+    branches:
+      - nexus/rebuild-search-core-2026-12-05
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  retrieval:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install backend dependencies
+        run: npm install --no-audit --no-fund
+      - name: Run retrieval regression tests
+        run: node --test providers.test.mjs query-planner.test.mjs pipeline.test.mjs
+      - name: Run deterministic core benchmark
+        run: npm run benchmark
+      - name: Check retrieval modules
+        run: |
+          node --check providers.mjs
+          node --check query-planner.mjs
+          node --check pipeline.mjs

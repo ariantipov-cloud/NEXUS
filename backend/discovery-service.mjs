@@ -1,15 +1,73 @@
+import {learnRankingWeights} from './temporal-intelligence.mjs';
 import {createProfile,createIntention,profileContext} from './profile-model.mjs';
-import {rankForProfile} from './matching.mjs';
+import {createDiscoveryEngine,matchDiscoveryCandidate} from './discovery-engine.mjs';
+import {createOpportunityEngine} from './opportunity-engine.mjs';
 import {normalizeFeedback} from './feedback.mjs';
 function requireUser(userId){if(typeof userId!=='string'||!userId.trim())throw new TypeError('Authenticated userId is required');return userId;}
-export function createDiscoveryService({profiles,intentions,observations,matches,feedback}){
+const OPPORTUNITY_FEEDBACK=new Set(['useful','not_relevant','already_seen','save','dismiss','validated','actionable','invalidated']);
+const OPPORTUNITY_FEEDBACK_REASONS=new Set(['demand','buyer','evidence','feasibility','timing','novelty','market','commercial','risk','competition']);
+export function createDiscoveryService({profiles,intentions,observations,matches,feedback,knowledge=null,opportunities=null,engine=createDiscoveryEngine(),opportunityEngine=createOpportunityEngine()}){
  if(!profiles||!intentions||!observations||!matches||!feedback)throw new TypeError('All repositories are required');
  return {
   async getContext(userId){requireUser(userId);const [profile,activeIntentions]=await Promise.all([profiles.get(userId),intentions.list(userId,{status:'active'})]);return profileContext(profile??{userId},activeIntentions);},
-  async saveProfile(userId,input){requireUser(userId);const profile=createProfile({...input,userId});return profiles.upsert(userId,profile);},
+  async saveProfile(userId,input){requireUser(userId);const existing=await profiles.get(userId)??{};const profile=createProfile({...existing,...input,userId,timezone:input.timezone??existing.timezone,preferredSources:input.preferredSources??existing.preferredSources,location:Object.prototype.hasOwnProperty.call(input,'location')?input.location:existing.location,privacy:{...(existing.privacy??{}),...(input.privacy??{})}});return profiles.upsert(userId,profile);},
   async addIntention(userId,input){requireUser(userId);const intention=createIntention({...input,userId});return intentions.insert(userId,intention);},
-  async updateIntentionStatus(userId,intentionId,status){requireUser(userId);if(!['active','paused','completed','archived'].includes(status))throw new TypeError('Invalid intention status');const existing=await intentions.get(userId,intentionId);if(!existing)throw new Error('Intention not found');return intentions.update(userId,intentionId,{status});},
-  async discover(userId,{limit=20}={}){requireUser(userId);const [profile,activeIntentions,recent]=await Promise.all([profiles.get(userId),intentions.list(userId,{status:'active'}),observations.listRecent({limit:500})]);const ranked=rankForProfile(recent,profile??{},activeIntentions,{limit});const persisted=[];for(const item of ranked){const row=await matches.upsert(userId,item.candidate.id,item.match.score,item.match.explanations);persisted.push({...item,matchRecordId:row.id});}return {items:persisted,scanned:recent.length,matched:persisted.length};},
-  async recordFeedback(userId,input){requireUser(userId);const event=normalizeFeedback({...input,userId});const owned=await matches.getForUser(userId,event.candidateId);if(!owned)throw new Error('Candidate not found for this user');return feedback.insert(userId,{...event,candidateId:owned.id});}
+  async listIntentions(userId){requireUser(userId);const now=Date.now(),items=await intentions.list(userId);return items.map(item=>item.status==='active'&&item.expiresAt&&Date.parse(item.expiresAt)<=now?{...item,status:'expired'}:item);},
+  async updateIntention(userId,intentionId,input){requireUser(userId);const existing=await intentions.get(userId,intentionId);if(!existing)throw new Error('Intention not found');const updated=createIntention({...existing,...input,userId,id:existing.id});return intentions.update(userId,intentionId,{title:updated.title,description:updated.description,keywords:updated.keywords,category:updated.category,location:updated.location,status:updated.status,priority:updated.priority,expiresAt:updated.expiresAt});},
+  async updateIntentionStatus(userId,intentionId,status){if(!['active','paused','completed','archived'].includes(status))throw new TypeError('Invalid intention status');return this.updateIntention(userId,intentionId,{status});},
+  async listOpportunities(userId,{limit=20,status=null}={}){requireUser(userId);if(!opportunities?.listForUser)return [];const allowed=['detected','emerging','validated','actionable','developing','expired','invalidated'];if(status!==null&&!allowed.includes(status))throw new TypeError('Invalid opportunity status');return opportunities.listForUser(userId,{limit,status});},
+  async getOpportunity(userId,opportunityId){requireUser(userId);if(!opportunities?.getForUser)throw new Error('Opportunity history is unavailable');const item=await opportunities.getForUser(userId,String(opportunityId??''));if(!item)throw new Error('Opportunity not found for this user');return item;},
+  async discover(userId,{limit=20,opportunityLimit=10}={}){
+   requireUser(userId);const profile=await profiles.get(userId),learningAllowed=profile?.privacy?.allowProfileLearning!==false;
+   const [activeIntentions,allRecent,knowledgeGraph,feedbackEvents,opportunityFeedback,previousOpportunities,suppressedIds]=await Promise.all([
+    intentions.list(userId,{status:'active'}),observations.listRecent({limit:500}),
+    knowledge?.listGraph?knowledge.listGraph(userId,{entityLimit:500,relationshipLimit:1000}):Promise.resolve({entities:[],relationships:[]}),
+    !learningAllowed||!feedback.listForUser?Promise.resolve([]):feedback.listForUser(userId,{limit:500}),
+    !learningAllowed||!opportunities?.listFeedback?Promise.resolve([]):opportunities.listFeedback(userId,{limit:500}),
+    opportunities?.listForUser?opportunities.listForUser(userId,{limit:100}):Promise.resolve([]),feedback.listSuppressed?feedback.listSuppressed(userId,{limit:1000}):Promise.resolve([])
+   ]);
+   const suppressedSet=new Set(suppressedIds.map(String)),recent=allRecent.filter(candidate=>!suppressedSet.has(String(candidate.id)));
+   const feedbackWeights={useful:.12,save:.18,not_relevant:-.2,already_seen:-.08,dismiss:-.1,hide_source:-.15},feedbackByCandidate={};
+   for(const event of feedbackEvents)feedbackByCandidate[event.candidateId]=(feedbackByCandidate[event.candidateId]??0)+(feedbackWeights[event.type]??0)*(event.confidence==='strong'?1.5:1);
+   const rankingModel=learningAllowed&&feedbackEvents.length?learnRankingWeights(feedbackEvents):null;
+   const previousLifecycleStates=Object.fromEntries(previousOpportunities.filter(x=>x.fingerprint&&x.dimensions?.lifecycle?.state).map(x=>[x.fingerprint,x.dimensions.lifecycle.state]));
+   const discoveryProfile={...(profile??{}),location:profile?.privacy?.useLocation===true?profile.location:null};
+   const result=await engine.discover({candidates:recent,profile:discoveryProfile,intentions:activeIntentions,knowledgeGraph,feedbackByCandidate,rankingModel,previousLifecycleStates,priorOpportunities:previousOpportunities,limit});
+   const byId=new Map(recent.map(candidate=>[String(candidate.id),candidate])),persisted=[];
+   for(const item of result.items){const candidateId=item.id??item.evidence.find(x=>x.id)?.id;const row=await matches.upsert(userId,candidateId,item.score,item.match.explanations);persisted.push({...item,match:{...item.match,explanations:Array.isArray(row.explanation)?row.explanation:item.match.explanations},candidate:byId.get(String(candidateId))??null,matchRecordId:row.id});}
+   // Opportunity discovery scans the full recent pool that matches at least one user interest or active intention,
+   // not only the top-N representative clusters returned by the feed. This preserves weak cross-domain signals.
+   const opportunitySignalMap=new Map();
+   for(const candidate of recent){
+    const match=matchDiscoveryCandidate(candidate,discoveryProfile,activeIntentions);
+    if(!match.accepted||match.score<.08)continue;
+    opportunitySignalMap.set(String(candidate.id),{...candidate,profileRelevance:match.score,profileMatchReasons:match.explanations??[]});
+   }
+   // Keep every underlying observation from selected feed clusters, even when the cluster rather than
+   // an individual item supplied the strongest profile match.
+   for(const item of persisted)for(const evidence of item.evidence??[]){
+    const id=String(evidence.id??'');if(!id)continue;
+    const source=byId.get(id);if(!source)continue;
+    const prior=opportunitySignalMap.get(id);
+    opportunitySignalMap.set(id,{...source,...prior,title:evidence.title??source.title??item.title,source:evidence.source??source.source??item.source,provider:evidence.source??source.provider??item.source,url:evidence.url??source.url??item.url,publishedAt:evidence.publishedAt??source.publishedAt??item.publishedAt,profileRelevance:prior?.profileRelevance??item.match?.score??0,profileMatchReasons:prior?.profileMatchReasons??item.match?.explanations??[],temporal:item.temporal??null,graphConnections:item.graphConnections??[]});
+   }
+   const opportunitySignals=[...opportunitySignalMap.values()];
+   const opportunityResult=await opportunityEngine.discover({signals:opportunitySignals,profile:discoveryProfile,knowledgeGraph,feedbackEvents:learningAllowed?opportunityFeedback:[],previousLifecycleStates,priorOpportunities:previousOpportunities,now:Date.now(),limit:opportunityLimit});
+   const savedOpportunities=[];
+   for(const opportunity of opportunityResult.items){const saved=opportunities?.upsert?await opportunities.upsert(userId,opportunity):null;savedOpportunities.push({...opportunity,id:saved?.id??opportunity.id,recordId:saved?.id??null,firstSeen:saved?.firstSeen??null,lastSeen:saved?.lastSeen??null});}
+   const expiredOpportunities=opportunities?.expireStale?await opportunities.expireStale(userId,{staleDays:45}):0;
+   return {items:persisted,opportunities:savedOpportunities,scanned:recent.length,matched:persisted.length,diagnostics:{...result.diagnostics,feedbackEventsUsed:feedbackEvents.length,suppressedCount:allRecent.length-recent.length,personalizedRanking:!!rankingModel,opportunityEngine:opportunityResult.diagnostics,opportunityCandidatePool:opportunitySignals.length,opportunityFeedbackEventsUsed:opportunityFeedback.length,opportunityLearning:learningAllowed&&opportunityFeedback.length>0,expiredOpportunities}};
+  },
+  async recordFeedback(userId,input){requireUser(userId);const event=normalizeFeedback({...input,userId});const owned=await matches.getForUser(userId,event.candidateId);if(!owned)throw new Error('Candidate not found for this user');return feedback.insert(userId,{...event,candidateId:owned.id});},
+  async recordOpportunityFeedback(userId,input){
+   requireUser(userId);if(!opportunities?.getForUser||!opportunities?.recordFeedback)throw new Error('Opportunity feedback is unavailable');
+   if(!OPPORTUNITY_FEEDBACK.has(input?.type))throw new TypeError('Unsupported opportunity feedback type');
+   const owned=await opportunities.getForUser(userId,String(input.opportunityId??''));if(!owned)throw new Error('Opportunity not found for this user');
+   if(input.reasons!==undefined&&!Array.isArray(input.reasons))throw new TypeError('Opportunity feedback reasons must be an array');
+   const reasons=Array.isArray(input.reasons)?[...new Set(input.reasons)]:[];
+   if(reasons.length>8||reasons.some(x=>!OPPORTUNITY_FEEDBACK_REASONS.has(x)))throw new TypeError('Unsupported opportunity feedback reason');
+   const features=[owned.kind,owned.subtype,...(owned.domains??[]),...reasons.map(x=>'reason:'+x)].filter(Boolean);
+   return opportunities.recordFeedback(userId,owned.id,{type:input.type,features,note:String(input.note??'').trim().slice(0,500)});
+  }
  };
 }

@@ -1,0 +1,3 @@
+import test from'node:test';import assert from'node:assert/strict';import{createAdminAuthenticator}from'./admin-auth.mjs';
+test('admin gate admits only verified allowlisted identities',async()=>{const auth=async r=>r.headers.get('x-user')?{id:r.headers.get('x-user')}:null,admin=createAdminAuthenticator({authenticate:auth,allowedUserIds:['operator']});assert.equal((await admin(new Request('https://nexus.test',{headers:{'x-user':'operator'}}))).role,'admin');assert.equal(await admin(new Request('https://nexus.test',{headers:{'x-user':'visitor'}})),null);});
+test('admin gate requires an explicit allowlist',()=>{assert.throws(()=>createAdminAuthenticator({authenticate:async()=>({id:'u'})}),/explicit admin user ID/);});
