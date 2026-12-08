@@ -17,6 +17,27 @@ export function createDiscoveryService({profiles,intentions,observations,matches
   async updateIntentionStatus(userId,intentionId,status){if(!['active','paused','completed','archived'].includes(status))throw new TypeError('Invalid intention status');return this.updateIntention(userId,intentionId,{status});},
   async listOpportunities(userId,{limit=20,status=null}={}){requireUser(userId);if(!opportunities?.listForUser)return [];const allowed=['detected','emerging','validated','actionable','developing','expired','invalidated'];if(status!==null&&!allowed.includes(status))throw new TypeError('Invalid opportunity status');return opportunities.listForUser(userId,{limit,status});},
   async getOpportunity(userId,opportunityId){requireUser(userId);if(!opportunities?.getForUser)throw new Error('Opportunity history is unavailable');const item=await opportunities.getForUser(userId,String(opportunityId??''));if(!item)throw new Error('Opportunity not found for this user');return item;},
+  async persistSearchResults(userId,searchResult){
+   requireUser(userId);if(typeof observations.upsert!=='function'||typeof matches.upsert!=='function')throw new Error('Search result persistence is unavailable');
+   const rows=Array.isArray(searchResult?.results)?searchResult.results:[],normalized=Array.isArray(searchResult?.observations)?searchResult.observations:[];
+   const saved=[];
+   for(let index=0;index<rows.length&&index<normalized.length;index++){
+    const candidate=rows[index],observation=normalized[index],sourceUrl=candidate.url??candidate.canonicalUrl??observation?.provenance?.url??observation?.provenance?.canonicalUrl,url=observation?.provenance?.canonicalUrl??candidate.canonicalUrl??sourceUrl,provider=observation?.provider??candidate.provider??candidate.source,title=observation?.content?.title??candidate.title??'',body=observation?.content?.body??candidate.body??candidate.summary??'';
+    let parsedUrl,parsedCanonicalUrl;try{parsedUrl=new URL(String(sourceUrl));parsedCanonicalUrl=new URL(String(url));if(!['http:','https:'].includes(parsedUrl.protocol)||!['http:','https:'].includes(parsedCanonicalUrl.protocol)||parsedUrl.username||parsedUrl.password||parsedCanonicalUrl.username||parsedCanonicalUrl.password||parsedUrl.hostname.toLowerCase().replace(/^www\\./,'')!==parsedCanonicalUrl.hostname.toLowerCase().replace(/^www\\./,''))continue;}catch{continue;}
+    if(typeof provider!=='string'||!provider.trim()||(!String(title).trim()&&!String(body).trim()))continue;
+    const persisted=await observations.upsert({canonicalUrl:String(url),url:String(url),provider,sourceId:observation.sourceId,title,body,publishedAt:observation.temporal?.publishedAt??candidate.publishedAt,language:observation.content?.language??candidate.language,contentType:observation.content?.contentType??'document',qualityScore:observation.quality?.score,metadata:{ingestion:'nexus_search_api'}});
+    if(!persisted?.id)continue;
+    const sourceText=[title,body,candidate.summary,candidate.snippet].filter(Boolean).join(' ').normalize('NFKC').toLocaleLowerCase().replace(/\s+/g,' ');
+    const quote=(Array.isArray(candidate.evidenceQuotes)?candidate.evidenceQuotes:[]).find(item=>{const text=String(typeof item==='string'?item:item?.text??'').trim(),normalizedQuote=text.normalize('NFKC').toLocaleLowerCase().replace(/\s+/g,' ');return text.length>=8&&sourceText.includes(normalizedQuote);});
+    const evaluatedBy=searchResult?.diagnostics?.aiProviders?.evaluator==='openai'&&searchResult?.diagnostics?.rankingMode==='ai';
+    const reason=String(candidate.aiReason??'').trim().slice(0,500);
+    const evaluation=evaluatedBy&&quote&&reason.length>=8?[{code:'openai_search_evaluation',text:'OpenAI independently evaluated this source: '+reason+' Source quote: "'+String(typeof quote==='string'?quote:quote.text).trim()+'"',quote:String(typeof quote==='string'?quote:quote.text).trim(),sourceUrl:String(url),evaluator:'openai',score:Math.max(0,Math.min(1,Number(candidate.aiRelevance)||0))}]:[];
+    const rawScore=Number(candidate.personalMatch?.score??candidate.discoveryScore??0),score=Number.isFinite(rawScore)?Math.max(0,Math.min(1,rawScore)):0;
+    const match=await matches.upsert(userId,persisted.id,score,evaluation);
+    saved.push({...candidate,id:persisted.id,observationId:persisted.id,matchRecordId:match?.id??null});
+   }
+   return{...searchResult,results:saved,diagnostics:{...(searchResult?.diagnostics??{}),persistedSearchCount:saved.length}};
+  },
   async discover(userId,{limit=20,opportunityLimit=10}={}){
    requireUser(userId);const profile=await profiles.get(userId),learningAllowed=profile?.privacy?.allowProfileLearning!==false;
    const [activeIntentions,allRecent,knowledgeGraph,feedbackEvents,opportunityFeedback,previousOpportunities,suppressedIds]=await Promise.all([
