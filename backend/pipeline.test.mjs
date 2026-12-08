@@ -1,7 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {runNexusSearch} from './pipeline.mjs';
-test('pipeline runs intent, retrieval, deterministic filters, then AI rerank',async()=>{
+import {createFreeIntelligence} from './ai-config.mjs';
+test('free deterministic intelligence is identified as a fallback, not an AI evaluation',async()=>{
+ const intelligence=createFreeIntelligence(),providers=[{name:'fixture',search:async()=>[{title:'Cycling club weekly rides',body:'Community cycling meetup',url:'https://fixture.test/cycling'}]}];
+ const out=await runNexusSearch({query:'cycling club',intelligence,providers});
+ assert.equal(out.diagnostics.aiProviders.query,'free-baseline');
+ assert.equal(out.diagnostics.aiProviders.evaluator,'free-baseline');
+ assert.equal(out.diagnostics.rankingMode,'deterministic_fallback');
+});test('pipeline runs intent, retrieval, deterministic filters, then AI rerank',async()=>{
  const calls=[];
  const intelligence={model:'mock-reasoner',understandQuery:async()=>({data:{goal:'find cycling club',category:'communities',sourceScope:'all',location:'Nha Trang',dateFilter:'none',topicAnchors:['cycling','club'],mustHave:[],mustNotHave:[],discoveryAngles:['beginner rides'],confidence:.9},usage:{input_tokens:1}}),rerankCandidates:async({candidates})=>{calls.push(candidates.length);return {ranked:candidates.map(c=>({id:c.id,relevance:.95,reason:'direct',matchedNeeds:['cycling'],risks:[]})),usage:{output_tokens:1}}}};
  const providers=[{name:'web',search:async()=>[{title:'Cycling club Nha Trang',body:'Group rides',url:'https://x.test/1',location:'Nha Trang'},{title:'Cycling club Hanoi',body:'Group rides',url:'https://x.test/2',location:'Hanoi'}]}];
