@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {extractOpportunitySignals} from './opportunity-gap-detector.mjs';
-import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,buildBridgeEvidenceSnippet,saveCoreObservation,saveOpenAIBridgeEvaluation,saveOpenAISearchEvaluation,ensureSchema,extractAndPersistKnowledge,buildProfileInterestRows,resolveProfileLocation,buildOpportunitySignalBatch,buildSearchApiUrl,createSearchApiClient} from './railway-worker.mjs';
+import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildCompactInterestQuery,buildSingleInterestJudgeGroups,buildPerInterestJudgeGroups,matchesWorkerInterest,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,buildBridgeEvidenceSnippet,saveCoreObservation,saveOpenAIBridgeEvaluation,saveOpenAISearchEvaluation,ensureSchema,extractAndPersistKnowledge,buildProfileInterestRows,resolveProfileLocation,buildOpportunitySignalBatch,buildSearchApiUrl,createSearchApiClient} from './railway-worker.mjs';
 
 test('overlap requires evidence from the actual interest terms',()=>{
  assert.equal(overlap('photography','Photography workshop for beginners').coverage,1);
@@ -14,6 +14,16 @@ test('canonical URLs remove tracking parameters and fragments',()=>{
 });
 test('invalid and unsafe URLs are rejected',()=>{assert.equal(canonicalUrl('not a url'),null);assert.equal(canonicalUrl('javascript:alert(1)'),null);assert.equal(canonicalUrl('ftp://example.test/file'),null);assert.equal(canonicalUrl('https://WWW.Example.test:443/a/?utm_source=x#top'),'https://example.test/a');});
 test('synergy query explicitly combines two distinct interests without adding language bias',()=>{assert.equal(buildSynergyQuery('походы','фотография'),'походы фотография');assert.equal(buildSynergyQuery('cycling','cycling'),'');assert.equal(buildSynergyQuery('','photography'),'');});
+test('compact secondary query uses one short distinct term from both user interests',()=>{
+ assert.equal(buildCompactInterestQuery('developer tools developer tools software development','dependency security monitoring developer security tools dependency vulnerabilities security tools'),'developer dependency');
+ assert.equal(buildCompactInterestQuery('Small developer security practical tools application','Developer security application dependencies tools'),'developer security');
+ assert.equal(buildCompactInterestQuery('как искать новые инструменты для разработчиков','мониторинг уязвимостей и обновление зависимостей'),'инструменты мониторинг');
+ assert.equal(buildCompactInterestQuery('Software supply-chain security software supply chain security dependency vulnerabilities package security secure build pipeline','Developer tools developer tools IDE CLI software development'),'security developer');
+ assert.equal(buildCompactInterestQuery('','security tools'),'');
+});
+test('compact query bridges privacy and AI-assistant wording with source-rankable terms',()=>{
+ assert.equal(buildCompactInterestQuery('Personal privacy while using AI assistants AI privacy personal data AI assistants hosted AI','AI assistants for research and coding AI research AI coding AI assistant website monitoring'),'privacy agents');
+});
 
 test('generic news labels are not treated as search interests',()=>{
  assert.equal(isMeaningfulInterest('Новости'),false);
@@ -116,7 +126,7 @@ test('worker preserves the independent source quote in the user-facing discovery
 
 test('OpenAI bridge evaluation persists only an exact source quote in the owning tenant match',async()=>{
  const calls=[],client={async query(sql,params){calls.push({sql,params});return{rows:[{id:'match-a',user_id:params[0],observation_id:params[1],score:params[2],explanation:JSON.parse(params[3])}]};}};
- const item={bridgeMode:'openai',bridgeScore:.91,bridgeReason:'The source directly connects storage with grid balancing.',bridgeEvidenceQuote:'battery storage pilot for grid balancing',url:'https://www.example.test/pilot?utm_source=worker',title:'Battery storage pilot',snippet:'The report describes a battery storage pilot for grid balancing.'};
+ const item={bridgeMode:'openai',bridgeScore:.91,bridgeReason:'The source directly connects storage with grid balancing.',bridgeEvidenceQuote:'battery storage pilot for grid balancing',url:'https://www.example.test/pilot?utm_source=worker',title:'Battery storage pilot',snippet:'Search result summary.',primarySourceText:'The report describes a battery storage pilot for grid balancing.'};
  const saved=await saveOpenAIBridgeEvaluation(client,{userId:'tenant-a',observationId:'observation-a',item});
  assert.equal(saved.user_id,'tenant-a');assert.equal(saved.observation_id,'observation-a');
  assert.equal(calls[0].params[2],.91);assert.match(calls[0].sql,/ON CONFLICT\(user_id,observation_id\)/);
@@ -125,6 +135,13 @@ test('OpenAI bridge evaluation persists only an exact source quote in the owning
  assert.equal(await saveOpenAIBridgeEvaluation(client,{userId:'tenant-b',observationId:'observation-a',item:{...item,bridgeEvidenceQuote:'A quote that never appeared in the source.'}}),null);
  assert.equal(await saveOpenAIBridgeEvaluation(client,{userId:'tenant-b',observationId:'observation-a',item:{...item,bridgeMode:'lexical_fallback'}}),null);
  assert.equal(calls.length,1,'invalid or non-OpenAI evidence must not reach persistence');
+});
+test('bridge persistence rejects quotes found only in title or search snippet',async()=>{
+ let writes=0;const client={async query(){writes++;return{rows:[{id:'should-not-write'}]};}};
+ const titleOnly=await saveOpenAIBridgeEvaluation(client,{userId:'tenant-a',observationId:'observation-a',item:{bridgeMode:'openai',bridgeScore:.95,bridgeReason:'The text supports both interests.',bridgeEvidenceQuote:'Pantsyr developers add air defense software',url:'https://example.test/pantsyr',title:'Pantsyr developers add air defense software',snippet:'Pantsyr developers add air defense software'}});
+ assert.equal(titleOnly,null);assert.equal(writes,0);
+ const whitespaceChanged=await saveOpenAIBridgeEvaluation(client,{userId:'tenant-a',observationId:'observation-a',item:{bridgeMode:'openai',bridgeScore:.95,bridgeReason:'The source supports both interests.',bridgeEvidenceQuote:'battery  storage pilot for grid balancing',url:'https://example.test/pilot',primarySourceText:'The battery storage pilot for grid balancing starts today.'}});
+ assert.equal(whitespaceChanged,null);assert.equal(writes,0,'quotes must be literal source substrings, including exact boundary characters');
 });
 test('OpenAI search evaluation persists a verified source quote and rejects fabricated or non-OpenAI evaluation',async()=>{
  const calls=[],client={async query(sql,params){calls.push({sql,params});return{rows:[{id:'match-search',user_id:params[0],observation_id:params[1],score:params[2],explanation:JSON.parse(params[3])}]};}};
@@ -249,6 +266,47 @@ test('scheduled worker builds a domain-neutral interest pool from authenticated 
  ]);
  assert.deepEqual(rows.map(x=>x.topic),['велосипеды','фотография','Найти новые маршруты горы походы']);
  assert.ok(rows.every(x=>typeof x.id==='string'&&x.id.length>0));
+});
+
+test('worker sends compact searchable terms while retaining full intention text for matching',()=>{
+ const rows=buildProfileInterestRows({},[
+  {title:'Personal privacy while using AI assistants',keywords:['AI privacy','personal data','AI assistants','hosted AI'],status:'active'},
+  {title:'AI assistants for research and coding',keywords:['AI research','AI coding','AI assistant','website monitoring'],status:'active'}
+ ]);
+ assert.deepEqual(rows.map(row=>row.searchQuery),['privacy ai data','ai research coding']);
+ assert.equal(rows[0].topic,'Personal privacy while using AI assistants AI privacy personal data AI assistants hosted AI');
+ assert.equal(rows[1].topic,'AI assistants for research and coding AI research AI coding AI assistant website monitoring');
+});
+
+test('ordinary Worker matching uses the existing per-intention matcher and sends a single-intent source group',()=>{
+ const intent={title:'AI assistants for research and coding',keywords:['AI research','AI coding','AI assistant','website monitoring'],status:'active'};
+ const unrelated={title:'Personal privacy while using AI assistants',keywords:['AI privacy','personal data','AI assistants','hosted AI'],status:'active'};
+ const item={title:'AI assistant research',url:'https://heyatom.ai/',primarySourceText:'An AI assistant can support research.'};
+ const topic=[intent.title,...intent.keywords].join(' ');
+ assert.ok(overlap(topic,[item.title,item.primarySourceText].join(' ')).coverage<0.5,'the previous aggregate overlap gate rejects this otherwise valid intention match');
+ assert.equal(matchesWorkerInterest(item,topic,[intent,unrelated]),true);
+ const [group]=buildSingleInterestJudgeGroups([item],[intent,unrelated]);
+ assert.equal(group.interestA,topic);assert.equal(group.interestB,'');assert.equal(group.candidates[0],item);
+ assert.equal(buildSingleInterestJudgeGroups([{...item,primarySourceText:''}],[intent]).length,0,'title-only candidates must not be sent for AI evaluation');
+});
+
+test('per-interest judge groups preserve both result pools before pair clipping and deduplicate URLs',()=>{
+ const intentions=[
+  {title:'Personal privacy while using AI assistants',keywords:['AI privacy','personal data','AI assistants','hosted AI'],status:'active'},
+  {title:'AI assistants for research and coding',keywords:['AI research','AI coding','AI assistant','website monitoring'],status:'active'}
+ ];
+ const interests=buildProfileInterestRows({},intentions),shared={title:'AI assistant for research and coding',url:'https://shared.test/item?utm_source=left',primarySourceText:'An AI assistant helps with coding and research while keeping personal data private.'};
+ const privacy={title:'Personal privacy controls',url:'https://privacy.test/controls',primarySourceText:'Users can keep personal data private when using an AI assistant.'};
+ const heyAtom={title:'Show HN: HeyAtom coding agent',url:'https://heyatom.ai/',primarySourceText:'This voice AI assistant helps developers with coding and research.'};
+ const claude={title:'Ask HN: Is Claude Code nerfing AI coding agents?',url:'https://news.ycombinator.com/item?id=50665232',primarySourceText:'Developers discuss AI coding agents, coding work and research tools.'};
+ const pools=new Map([[interests[0].id,[shared,privacy]],[interests[1].id,[{...shared,url:'https://shared.test/item'},heyAtom,claude]]]);
+ const groups=buildPerInterestJudgeGroups(interests,pools,intentions,{maxCandidates:6,perInterestLimit:3,excludedUrls:['https://already.test/accepted']});
+ const urls=groups.flatMap(group=>group.candidates.map(item=>canonicalUrl(item.url)));
+ assert.ok(groups.some(group=>group.interestA===interests[0].topic),'the first intention pool must reach judge selection');
+ assert.ok(groups.some(group=>group.interestA===interests[1].topic&&group.candidates[0].url==='https://heyatom.ai'),'the ordinary AI coding result must reach judge selection');
+ assert.ok(groups.some(group=>group.interestA===interests[1].topic&&group.candidates[0].url==='https://news.ycombinator.com/item?id=50665232'),'a later result from the same side must survive the pair top-2 pool');
+ assert.equal(urls.filter(url=>url==='https://shared.test/item').length,1,'the same canonical URL is submitted only once');
+ assert.ok(!urls.includes('https://already.test/accepted'));
 });
 
 test('profile interest pool deduplicates repeated topics and respects the bounded worker limit',()=>{

@@ -38,7 +38,8 @@ function personalMatch(candidate,profile,graphConnections=[]){
  const groups=profile.interests.map(x=>overlapGroup(candidate,x)),hits=groups.filter(x=>x.matched),fullyMatched=hits.filter(x=>x.coverage===1),intentionMatches=[];
  for(const item of profile.active){
   const title=typeof item==='string'?item:item.title??item.description??'',keywords=typeof item==='string'?[]:(Array.isArray(item.keywords)?item.keywords:[]);
-  const titleEvidence=interestCoverage(title,hay.join(' ')),keywordEvidence=interestCoverage(keywords,hay.join(' '));
+  const sourceText=[candidate.title,candidate.body,candidate.summary,candidate.description,candidate.category,candidate.tags].flat().filter(Boolean).join(' ');
+  const titleEvidence=interestCoverage(title,sourceText),keywordEvidence=interestCoverage(keywords,sourceText);
   const evidence=keywordEvidence.coverage>titleEvidence.coverage?keywordEvidence:titleEvidence,found=evidence.matchedTerms,coverage=evidence.coverage;
   const location=typeof item==='object'&&item.location&&candidate.location&&norm(item.location)===norm(candidate.location);
   if(coverage>=.5||location)intentionMatches.push({title,matchedTerms:found,coverage,locationMatch:!!location,priority:clamp(Number(item?.priority??3)/5)});

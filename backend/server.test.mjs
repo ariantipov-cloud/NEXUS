@@ -1,14 +1,26 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mapLegacySearchResults,createNexusHttpServer,createTelegramProviderFromEnv} from './server.mjs';
+import {createHackerNewsProvider} from './providers.mjs';
 
 test('maps core results to the legacy worker response contract',()=>{
  const rows=mapLegacySearchResults({results:[
   {url:'https://example.test/a',title:'A',body:'Evidence',provider:'gdelt',publishedAt:'2026-01-01',discoveryScore:.8},
+  {url:'https://news.ycombinator.com/item?id=1',title:'Ask HN: security tools',body:'I need a dependency scanner for developer projects.',provider:'hackernews'},
   {url:'javascript:alert(1)',title:'Unsafe'}
  ]});
- assert.equal(rows.length,1);
+ assert.equal(rows.length,2);
  assert.deepEqual(rows[0],{url:'https://example.test/a',title:'A',snippet:'Evidence',provider:'gdelt',publishedAt:'2026-01-01',relevance:.8});
+ assert.equal(rows[1].primarySourceText,'I need a dependency scanner for developer projects.');
+ assert.equal(Object.hasOwn(rows[0],'primarySourceText'),false,'generic search snippets are not promoted to primary evidence');
+});
+test('normalized Hacker News body reaches worker primarySourceText unchanged',async()=>{
+ const adapter=createHackerNewsProvider({fetchImpl:async()=>new Response(JSON.stringify({hits:[{title:'HN text encoding',url:'https://example.test/hn',story_text:'<p>The tool&amp;#x27;s source uses &quot;local models&quot; &amp; keeps data private.</p>',created_at:'2026-12-08T00:00:00Z'}]}),{status:200,headers:{'content-type':'application/json'}})});
+ const [candidate]=await adapter.search('HN text encoding');
+ const [mapped]=mapLegacySearchResults({results:[candidate]});
+ const quote='The tool\'s source uses "local models" & keeps data private.';
+ assert.equal(mapped.primarySourceText,quote);
+ assert.ok(mapped.primarySourceText.includes(quote));
 });
 test('passes OpenAI source-grounded evaluation to the worker only for OpenAI-ranked results',()=>{
  const quote='The pilot uses battery storage to balance the local grid.';

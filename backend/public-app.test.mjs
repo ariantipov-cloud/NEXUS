@@ -19,7 +19,7 @@ test('PWA discovery cards render exact quotes from both OpenAI evaluation paths'
   '/api/v1/discover?limit=30&opportunityLimit=20':{items:[{
    id:'match-1',title:'Battery storage pilot for grid balancing',url:'https://news.ycombinator.com/item?id=123',source:'Hacker News',summary:'A project tests batteries for balancing the electric grid.',score:.91,
    evidence:[{title:'Battery storage pilot for grid balancing',url:'https://news.ycombinator.com/item?id=123',source:'Hacker News',publishedAt:'2026-12-08T08:00:00Z'}],
-   match:{explanations:[{code:'openai_bridge_evaluation',evaluator:'openai',text:'OpenAI independently assessed this source.',quote:'The pilot uses battery storage to balance the local grid.',sourceUrl:'https://news.ycombinator.com/item?id=123',score:.91},{code:'active_intention',text:'Matches the active intention.'}]}
+   match:{explanations:[{code:'openai_bridge_evaluation',evaluator:'openai',text:'OpenAI independently assessed this source.',quote:'The pilot\'s source uses battery storage to balance the local grid.',sourceUrl:'https://news.ycombinator.com/item?id=123',score:.91},{code:'active_intention',text:'Matches the active intention.'}]}
   },{
    id:'match-2',title:'New grid storage measurements',url:'https://news.ycombinator.com/item?id=124',source:'Hacker News',summary:'A source reports grid storage measurements.',score:.87,
    evidence:[{title:'New grid storage measurements',url:'https://news.ycombinator.com/item?id=124',source:'Hacker News',publishedAt:'2026-12-08T09:00:00Z'}],
@@ -38,8 +38,9 @@ test('PWA discovery cards render exact quotes from both OpenAI evaluation paths'
  await listeners.get('#connection-form:submit')({preventDefault(){}});
  const rendered=element('#discoveries-list').innerHTML;
  assert.match(rendered,/class="source-quote"/);
- assert.match(rendered,/The pilot uses battery storage to balance the local grid\./);
+ assert.match(rendered,/The pilot&#39;s source uses battery storage to balance the local grid\./);
  assert.match(rendered,/The source reports a new measurement of grid storage\./);
  assert.match(rendered,/href="https:\/\/news\.ycombinator\.com\/item\?id=123"/);
  assert.match(rendered,/OpenAI checked this quote against the retrieved source text\./);
+ assert.doesNotMatch(rendered,/&amp;#x27;/,'a double-encoded entity must not be displayed literally');
 });

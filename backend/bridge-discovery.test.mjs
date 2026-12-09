@@ -6,7 +6,7 @@ const testBudgetStore={async reserve(){return{id:'test-reservation'};},async set
 const createBridgeDiscovery=options=>createBridgeDiscoveryImpl({budgetStore:testBudgetStore,inputMicroUsdPer1kTokens:100,outputMicroUsdPer1kTokens:200,...options});
 
 test('lexical fallback requires evidence from both interests',()=>{
- const rows=[{title:'Photography workshop',snippet:'Learn photography'},{title:'Cycling club',snippet:'Weekly rides'},{title:'Photography at cycling races',snippet:'Shoot local bike events'}];
+ const rows=[{title:'Photography workshop',snippet:'Learn photography',primarySourceText:'The workshop teaches photography.'},{title:'Cycling club',snippet:'Weekly rides',primarySourceText:'The club organizes weekly cycling rides.'},{title:'Photography at cycling races',snippet:'Shoot local bike events',primarySourceText:'Photography coverage appears at cycling races and local bike events.'}];
  assert.deepEqual(lexicalFallback('photography','cycling',rows).map(x=>x.title),['Photography at cycling races']);
 });
 test('bridge planner uses deterministic fallback without a key',async()=>{
@@ -22,7 +22,7 @@ test('bridge planner accepts only grounded IDs and strong judgments',async()=>{
   {id:'1',relevant:true,score:0.99,reason:'fabricated id'}
  ]})}}]})});
  const planner=createBridgeDiscovery({apiKey:'test',fetchImpl});
- const rows=[{title:'Photo cycling event',snippet:'Photography for bike race',url:'https://example.test/a'}];
+ const rows=[{title:'Photo cycling event',snippet:'Photography for bike race',primarySourceText:'The event pairs photography coverage with cycling races.',url:'https://example.test/a'}];
  const judged=await planner.judge({interestA:'photography',interestB:'cycling',candidates:rows});
  assert.equal(judged.length,1);
  assert.equal(judged[0].bridgeScore,0.91);
@@ -32,7 +32,7 @@ test('bridge planner accepts only grounded IDs and strong judgments',async()=>{
 
 test('records Groq judge failures instead of hiding fallback mode',async()=>{
  const planner=createBridgeDiscovery({apiKey:'test',fetchImpl:async()=>{throw new Error('groq_timeout');}});
- const rows=await planner.judge({interestA:'photography',interestB:'cycling',candidates:[{title:'Photography at cycling races',snippet:'Local event coverage'}]});
+ const rows=await planner.judge({interestA:'photography',interestB:'cycling',candidates:[{title:'Photography at cycling races',snippet:'Local event coverage',primarySourceText:'Photography coverage at cycling races.'}]});
  assert.equal(rows[0].bridgeMode,'lexical_fallback');
  assert.match(planner.getStats().judgeFallbackReasons[0],/groq_timeout/);
 });
@@ -54,7 +54,7 @@ test('batch bridge judging uses one Groq request and preserves pair labels',asyn
  const planner=createBridgeDiscovery({apiKey:'test',fetchImpl:async()=>{calls++;return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({results:[
   {id:'0',relevant:true,score:0.94,reason:'The source covers photographers at cycling races.'}
  ]})}}]}),{status:200});}});
- const rows=await planner.judgeBatch([{id:'2',interestA:'photography',interestB:'cycling',bridge:'Photography at cycling events',candidates:[{title:'Photography at cycling races',snippet:'Event coverage',url:'https://example.test/race'}]}]);
+ const rows=await planner.judgeBatch([{id:'2',interestA:'photography',interestB:'cycling',bridge:'Photography at cycling events',candidates:[{title:'Photography at cycling races',snippet:'Event coverage',primarySourceText:'Photography coverage appears at cycling races.',url:'https://example.test/race'}]}]);
  assert.equal(calls,1);
  assert.equal(rows[0].pairId,'2');
  assert.equal(rows[0].bridge,'Photography at cycling events');
@@ -78,16 +78,16 @@ test('deterministic bridge plans avoid spending Groq calls on query generation',
 test('batch judge enforces a six-source budget before calling the model',async()=>{
  let submitted=0;
  const planner=createBridgeDiscovery({apiKey:'test',fetchImpl:async(_url,init)=>{const body=JSON.parse(init.body);submitted=JSON.parse(body.messages[1].content).candidates.length;return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({results:[]})}}]}),{status:200});}});
- const candidates=Array.from({length:10},(_,i)=>({title:'Source '+i,snippet:'Evidence '+i,url:'https://example.test/'+i}));
+ const candidates=Array.from({length:10},(_,i)=>({title:'Source '+i,snippet:'Evidence '+i,primarySourceText:'Photography and cycling evidence '+i,url:'https://example.test/'+i}));
  await planner.judgeBatch([{id:'p1',interestA:'photography',interestB:'cycling',candidates}]);
  assert.equal(submitted,6);
 });
 
 test('lexical fallback tolerates partial morphology-free evidence from both interests but rejects single-interest matches',()=>{
  const rows=[
-  {title:'Photography at a cycling race',snippet:'Local event coverage'},
-  {title:'Photography workshop',snippet:'Portrait lighting'},
-  {title:'Cycling race calendar',snippet:'Upcoming road events'}
+  {title:'Photography at a cycling race',snippet:'Local event coverage',primarySourceText:'Photography at a cycling race.'},
+  {title:'Photography workshop',snippet:'Portrait lighting',primarySourceText:'A photography workshop on portrait lighting.'},
+  {title:'Cycling race calendar',snippet:'Upcoming road events',primarySourceText:'A calendar of upcoming cycling race events.'}
  ];
  const accepted=lexicalFallback('photography','cycling',rows);
  assert.deepEqual(accepted.map(x=>x.title),['Photography at a cycling race']);
@@ -100,7 +100,7 @@ test('batch judge round-robins pairs within the six-candidate evidence budget',a
   submitted=JSON.parse(JSON.parse(init.body).messages[1].content).candidates;
   return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({results:[]})}}]}),{status:200});
  }});
- const group=(id,a,b)=>({id,interestA:a,interestB:b,candidates:Array.from({length:5},(_,i)=>({title:id+' candidate '+i,snippet:'source evidence '+i,url:'https://'+id+'.example/'+i}))});
+ const group=(id,a,b)=>({id,interestA:a,interestB:b,candidates:Array.from({length:5},(_,i)=>({title:id+' candidate '+i,snippet:'source evidence '+i,primarySourceText:a+' and '+b+' in a source statement '+i,url:'https://'+id+'.example/'+i}))});
  await planner.judgeBatch([group('p1','photography','cycling'),group('p2','boxing','video editing'),group('p3','tea','history')]);
  assert.equal(submitted.length,6);
  assert.deepEqual(submitted.map(x=>x.id),['0','1','2','3','4','5']);
@@ -109,9 +109,9 @@ test('batch judge round-robins pairs within the six-candidate evidence budget',a
 
 test('Russian morphology allows cross-interest fallback without single-interest leakage',()=>{
  const rows=[
-  {title:'Велосипедные экскурсии на рассвете',snippet:'Маршрут для велосипедистов по горам'},
-  {title:'Фотографы на рассвете',snippet:'Съёмка портретов'},
-  {title:'Велосипедный маршрут',snippet:'Поездки по городу'}
+  {title:'Велосипедные экскурсии на рассвете',snippet:'Маршрут для велосипедистов по горам',primarySourceText:'Велосипедная экскурсия проходит на рассвете по горам.'},
+  {title:'Фотографы на рассвете',snippet:'Съёмка портретов',primarySourceText:'Фотографы снимают портреты на рассвете.'},
+  {title:'Велосипедный маршрут',snippet:'Поездки по городу',primarySourceText:'Велосипедный маршрут для поездок по городу.'}
  ];
  const accepted=lexicalFallback('велосипеды','экскурсии',rows);
  assert.equal(accepted.length,1);
@@ -120,7 +120,7 @@ test('Russian morphology allows cross-interest fallback without single-interest 
 
 test('batch judge telemetry distinguishes the six AI budget from full lexical fallback evaluation',async()=>{
  const planner=createBridgeDiscovery({apiKey:'test',fetchImpl:async()=>new Response('rate limited',{status:429})});
- const group=(id,a,b)=>({id,interestA:a,interestB:b,candidates:Array.from({length:5},(_,i)=>({title:a+' '+b+' evidence '+i,snippet:'direct source evidence',url:'https://'+id+'.example/'+i}))});
+ const group=(id,a,b)=>({id,interestA:a,interestB:b,candidates:Array.from({length:5},(_,i)=>({title:a+' '+b+' evidence '+i,snippet:'direct source evidence',primarySourceText:a+' '+b+' are directly connected in source statement '+i,url:'https://'+id+'.example/'+i}))});
  const accepted=await planner.judgeBatch([group('p1','photography','cycling'),group('p2','boxing','video editing')]);
  const stats=planner.getStats();
  assert.equal(stats.judgeCandidatesSubmitted,6);
@@ -130,21 +130,21 @@ test('batch judge telemetry distinguishes the six AI budget from full lexical fa
 });
 
 test('lexical fallback accepts direct evidence for both interests without domain aliases',()=>{
- const rows=[{title:'Велосипеды и горы Нячанг',snippet:'Велосипеды и горы в одном маршруте',url:'https://example.test/route'}];
+ const rows=[{title:'Велосипеды и горы Нячанг',snippet:'Велосипеды и горы в одном маршруте',primarySourceText:'Велосипедный маршрут проходит по горам Нячанга.',url:'https://example.test/route'}];
  const accepted=lexicalFallback('Велосипеды','Горы Нячанг',rows);
  assert.equal(accepted.length,1);
  assert.equal(accepted[0].bridgeMode,'lexical_fallback');
 });
 
 test('lexical fallback rejects a location-only partial match for a compound interest',()=>{
- const rows=[{title:'Рассветы над Нячангом',snippet:'Красивое утро у моря',url:'https://example.test/sunrise'}];
+ const rows=[{title:'Рассветы над Нячангом',snippet:'Красивое утро у моря',primarySourceText:'Красивое утро у моря.',url:'https://example.test/sunrise'}];
  assert.equal(lexicalFallback('Горы Нячанг','Рассветы',rows).length,0);
 });
 
 test('lexical fallback rejects interests mentioned in separate source statements',async()=>{
  const engine=createBridgeDiscovery({apiKey:''});
  const rows=await engine.judgeBatch([{id:'p',interestA:'photography',interestB:'cycling',candidates:[
-  {title:'Photography exhibition. Cycling event schedule.',snippet:'Two separate announcements.',url:'https://example.test/split'}
+  {title:'Photography exhibition. Cycling event schedule.',snippet:'Two separate announcements.',primarySourceText:'Photography exhibition. Cycling event schedule.',url:'https://example.test/split'}
  ]}]);
  assert.equal(rows.length,0);
 });
@@ -159,7 +159,7 @@ test('batch bridge judge skips a second Groq request after planner receives HTTP
  const plans=await planner.generatePlans([{id:'0',interestA:'photography',interestB:'cycling'}]);
  assert.equal(plans[0].mode,'lexical_fallback');
  const accepted=await planner.judgeBatch([{id:'0',interestA:'photography',interestB:'cycling',bridge:'Photography at cycling events',candidates:[
-  {title:'Photography at cycling races',snippet:'Local event coverage',url:'https://example.test/race'}
+  {title:'Photography at cycling races',snippet:'Local event coverage',primarySourceText:'Photography coverage appears at cycling races.',url:'https://example.test/race'}
  ]}]);
  assert.equal(calls,1);
  assert.equal(accepted.length,1);
@@ -178,7 +178,7 @@ test('all Groq operations honor the same cooldown after a rate limit',async()=>{
  assert.equal(plans[0].mode,'lexical_fallback');
  const query=await planner.generateQueries({interestA:'boxing',interestB:'video editing'});
  assert.equal(query.mode,'lexical_fallback');
- const judged=await planner.judge({interestA:'photography',interestB:'cycling',candidates:[{title:'Photography at cycling races',snippet:'Event coverage'}]});
+ const judged=await planner.judge({interestA:'photography',interestB:'cycling',candidates:[{title:'Photography at cycling races',snippet:'Event coverage',primarySourceText:'Photography coverage appears at cycling races.'}]});
  assert.equal(judged[0].bridgeMode,'lexical_fallback');
  assert.equal(calls,1);
  assert.ok(planner.getStats().queryFallbackReasons.some(x=>/groq_cooldown_active/.test(x)));
@@ -266,7 +266,7 @@ test('batch AI judge cannot override an explicit semantic contradiction',async()
   {id:'0',relevant:true,score:0.99,reason:'The page describes a beautiful sunrise excursion.'}
  ]})}}]}),{status:200})});
  const rows=await planner.judgeBatch([{id:'sunrise',interestA:'Рассветы',interestB:'Горы Нячанг',bridge:'Sunrise mountain viewpoint',candidates:[
-  {title:'Красивый закат с вершины горы Ку Лао',snippet:'Панорамный вид на побережье',url:'https://example.test/sunset'}
+  {title:'Красивый закат с вершины горы Ку Лао',snippet:'Панорамный вид на побережье',primarySourceText:'На вершине горы Ку Лао посетители наблюдают закат.',url:'https://example.test/sunset'}
  ]}]);
  assert.equal(rows.length,0);
  assert.equal(planner.getStats().judgeProviderSuccess,1);
@@ -280,7 +280,7 @@ test('batch bridge judge receives coarse user location and guards against remote
   const body=JSON.parse(init.body);system=body.messages[0].content;userPayload=JSON.parse(body.messages[1].content);
   return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({results:[{id:'0',relevant:false,score:0.2,reason:'Rome is outside the supplied local area.'}]})}}]}),{status:200});
  }});
- const rows=await planner.judgeBatch([{id:'p',interestA:'Рассветы',interestB:'Экскурсии',bridge:'Рассветные экскурсии',location:'Nha Trang, Vietnam',candidates:[{title:'Экскурсия на рассвете в Риме',snippet:'Rome dawn walking tour',url:'https://example.test/rome'}]}]);
+ const rows=await planner.judgeBatch([{id:'p',interestA:'Рассветы',interestB:'Экскурсии',bridge:'Рассветные экскурсии',location:'Nha Trang, Vietnam',candidates:[{title:'Экскурсия на рассвете в Риме',snippet:'Rome dawn walking tour',primarySourceText:'A Rome walking tour starts at dawn.',url:'https://example.test/rome'}]}]);
  assert.equal(userPayload.candidates[0].location,'Nha Trang, Vietnam');
  assert.match(system,/different city, region or country/);
  assert.equal(rows.length,0);
@@ -297,21 +297,28 @@ test('Grok prepares plans and OpenAI independently judges original source eviden
  const planner=createBridgeDiscovery({
   apiKey:'grok-test-secret',baseUrl:'https://api.x.ai/v1',model:'grok-test',provider:'grok',
   estimatedCallUnits:1000,inputMicroUsdPer1kTokens:100,outputMicroUsdPer1kTokens:200,
-  judgeProviderConfig:{provider:'openai',apiKey:'openai-test-secret',baseUrl:'https://api.openai.com/v1',model:'openai-test',estimatedCallUnits:2000,inputMicroUsdPer1kTokens:300,outputMicroUsdPer1kTokens:600},
+  judgeProviderConfig:{provider:'openai',apiKey:'openai-test-secret',baseUrl:'https://api.openai.com/v1',model:'gpt-5.4-mini',reasoningEffort:'none',estimatedCallUnits:2000,inputMicroUsdPer1kTokens:300,outputMicroUsdPer1kTokens:600},
   maxCallsPerRun:2,budgetStore,
   fetchImpl:async(url,init)=>{
     const body=JSON.parse(init.body),provider=String(url).includes('x.ai')?'grok':'openai';
     assert.equal(body[provider==='openai'?'max_completion_tokens':'max_tokens'],4096);
     assert.equal(Object.hasOwn(body,provider==='openai'?'max_tokens':'max_completion_tokens'),false);
+    if(provider==='grok')assert.equal(body.temperature,0.1);
    requests.push({url:String(url),authorization:init.headers.authorization,body});
    if(provider==='grok'){
     assert.equal(body.model,'grok-test');
     return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({plans:[{id:'pair-1',bridge:'Grid balancing and battery storage research',queries:['battery storage grid balancing research']} ]})}}],usage:{prompt_tokens:1000,completion_tokens:100}}),{status:200});
    }
-   assert.equal(body.model,'openai-test');
+   assert.equal(body.model,'gpt-5.4-mini');
+   assert.equal(body.reasoning_effort,'none');
+   assert.equal(Object.hasOwn(body,'temperature'),false);
    assert.match(body.messages[1].content,/second, independent evaluator/);
+   assert.match(body.messages[0].content,/evidenceQuote:string/);
+   assert.match(body.messages[1].content,/own top-level result field, never only inside reason/);
    const submitted=JSON.parse(body.messages.at(-1).content).candidates[0];
-   assert.equal(submitted.sourceText,'Energy storage pilot\nSummary: a storage demonstration.\n'+sourceText);
+   assert.equal(submitted.sourceText,sourceText);
+   assert.equal(Object.hasOwn(submitted,'title'),false,'OpenAI cannot use a title as evidence');
+   assert.equal(Object.hasOwn(submitted,'snippet'),false,'OpenAI cannot use a search snippet as evidence');
    assert.equal(Object.hasOwn(submitted,'bridge'),false,'the independent evaluator must not see Grok\'s proposed bridge');
    assert.equal(submitted.url,'https://example.test/battery-pilot');
    assert.equal(submitted.provider,'hackernews');
@@ -321,7 +328,7 @@ test('Grok prepares plans and OpenAI independently judges original source eviden
   }
  });
  const plans=await planner.generatePlans([{id:'pair-1',interestA:'energy storage',interestB:'commercial opportunities'}],{userId:'tenant-1'});
- const candidates=[{title:'Energy storage pilot',snippet:'Summary: a storage demonstration.',body:sourceText,url:'https://example.test/battery-pilot',provider:'hackernews',publishedAt:'2026-12-01T00:00:00Z'}];
+ const candidates=[{title:'Energy storage pilot',snippet:'Summary: a storage demonstration.',body:sourceText,primarySourceText:sourceText,url:'https://example.test/battery-pilot',provider:'hackernews',publishedAt:'2026-12-01T00:00:00Z'}];
  const accepted=await planner.judgeBatch([{id:'pair-1',interestA:'energy storage',interestB:'commercial opportunities',bridge:plans[0].bridge,candidates}],{userId:'tenant-1'});
  assert.equal(plans[0].mode,'grok');
  assert.equal(requests.length,2);
@@ -340,10 +347,66 @@ test('Grok prepares plans and OpenAI independently judges original source eviden
  assert.deepEqual(ledger.filter(row=>row[0]==='settle').map(row=>row[2].actualUnits),[120,210]);
 });
 
+test('independent OpenAI judge accepts a source grounded in one active intention and reserves its configured output cap',async()=>{
+ const sourceText='This voice AI assistant can spin up an agent to research something and another for code review.';
+ const reservations=[];let submitted=null,requestBytes=0;
+ const planner=createBridgeDiscovery({apiKey:'grok-test-secret',provider:'grok',maxOutputTokens:1024,
+  budgetStore:{async reserve(args){reservations.push(args);return{id:'single-intent-reservation'};},async settle(){return{settled:true,overBudget:false};},async release(){return true;}},
+  judgeProviderConfig:{provider:'openai',apiKey:'openai-test-secret',model:'gpt-test',inputMicroUsdPer1kTokens:100,outputMicroUsdPer1kTokens:200},
+  fetchImpl:async(_url,init)=>{requestBytes=Buffer.byteLength(init.body,'utf8');const body=JSON.parse(init.body);assert.equal(body.max_completion_tokens,1024);assert.match(body.messages[0].content,/If interestB is empty, decide whether that text directly supports interestA/);assert.match(body.messages[1].content,/supplied interest or interests/);submitted=JSON.parse(body.messages.at(-1).content).candidates[0];return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({results:[{id:'0',relevant:true,score:.84,reason:'The source directly describes an AI assistant for research and code review.',evidenceQuote:'an agent to research something and another for code review'}]})}}],usage:{prompt_tokens:400,completion_tokens:80}}),{status:200});}
+ });
+ const rows=await planner.judgeBatch([{id:'intent-1',interestA:'AI assistants for research and coding',interestB:'',candidates:[{title:'AI voice assistant',url:'https://heyatom.ai/',provider:'hackernews',publishedAt:'2026-12-03T01:53:54Z',primarySourceText:sourceText}]}]);
+ assert.equal(submitted.interestA,'AI assistants for research and coding');assert.equal(submitted.interestB,'');assert.equal(submitted.sourceText,sourceText);
+ assert.equal(rows.length,1);assert.equal(rows[0].bridgeMode,'openai');assert.equal(rows[0].bridgeEvidenceQuote,'an agent to research something and another for code review');
+ assert.equal(reservations[0].estimatedUnits,Math.ceil((requestBytes*100+1024*200)/1000));assert.equal(planner.getStats().budgetReservations,1);
+});
+
+test('GPT-6 OpenAI judge omits temperature when using the model default reasoning effort',async()=>{
+ let submittedBody=null;
+ const planner=createBridgeDiscovery({apiKey:'grok-test-secret',provider:'grok',maxCallsPerRun:1,maxOutputTokens:128,
+  budgetStore:{async reserve(){return{id:'gpt6-judge'};},async settle(){return{settled:true};},async release(){return true;}},
+  judgeProviderConfig:{provider:'openai',apiKey:'openai-test-secret',model:'gpt-6.1-terra',inputMicroUsdPer1kTokens:1000,outputMicroUsdPer1kTokens:5000,maxOutputTokens:128},
+  fetchImpl:async(_url,init)=>{submittedBody=JSON.parse(init.body);return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({results:[{id:'0',relevant:false,score:.1,reason:'The source does not establish the interest.',evidenceQuote:''}]})}}],usage:{prompt_tokens:180,completion_tokens:40}}),{status:200});}
+ });
+ const rows=await planner.judgeBatch([{id:'intent',interestA:'AI assistants for research and coding',interestB:'',candidates:[{url:'https://example.test/ai',primarySourceText:'This source discusses an AI coding assistant for research.'}]}]);
+ assert.deepEqual(rows,[]);
+ assert.equal(submittedBody.model,'gpt-6.1-terra');
+ assert.equal(submittedBody.max_completion_tokens,128);
+ assert.equal(Object.hasOwn(submittedBody,'temperature'),false);
+ assert.equal(Object.hasOwn(submittedBody,'reasoning_effort'),false,'GPT-6.1 Terra keeps its documented default medium reasoning effort');
+});
+
+test('optional provider error logger reports only sanitized code and parameter metadata',async()=>{
+ const errors=[];
+ const planner=createBridgeDiscovery({apiKey:'grok-test-secret',provider:'grok',maxCallsPerRun:1,
+  budgetStore:{async reserve(){return{id:'provider-error'};},async settle(){return{settled:true};},async release(){return true;}},
+  judgeProviderConfig:{provider:'openai',apiKey:'openai-test-secret',model:'gpt-6.1-terra',inputMicroUsdPer1kTokens:1000,outputMicroUsdPer1kTokens:5000},
+  providerErrorLogger:error=>errors.push(error),
+  fetchImpl:async()=>new Response(JSON.stringify({error:{type:'invalid_request_error',code:'unsupported_parameter',param:'temperature',message:'secret-value-must-not-be-logged'}}),{status:400})
+ });
+ await planner.judgeBatch([{id:'intent',interestA:'AI research',interestB:'',candidates:[{url:'https://example.test/research',primarySourceText:'This source describes AI research work.'}]}]);
+ assert.deepEqual(errors,[{provider:'openai',status:400,code:'unsupported_parameter',param:'temperature',type:'invalid_request_error'}]);
+ assert.equal(JSON.stringify(errors).includes('secret-value-must-not-be-logged'),false);
+});
+
+test('optional decision logger exposes the source-based reason for a rejected candidate without changing acceptance',async()=>{
+ const decisions=[],sourceText='A voice AI assistant helps developers with coding and research.';
+ const planner=createBridgeDiscovery({
+  apiKey:'planner-test',baseUrl:'https://api.x.ai/v1',model:'grok-4.7',provider:'grok',
+  judgeProviderConfig:{provider:'openai',apiKey:'judge-test',model:'gpt-6.1-terra',inputMicroUsdPer1kTokens:1000,outputMicroUsdPer1kTokens:5000,maxOutputTokens:256},
+  maxOutputTokens:256,maxCallsPerRun:1,decisionLogger:decision=>decisions.push(decision),
+  fetchImpl:async()=>new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({results:[{id:'0',relevant:false,score:.45,reason:'The text supports coding but does not establish the requested research use.',evidenceQuote:''}]})}}],usage:{prompt_tokens:300,completion_tokens:60}}),{status:200})
+ });
+ const rows=await planner.judgeBatch([{id:'intention-1',interestA:'AI assistants for research and coding',interestB:'',bridge:'ignored by the independent judge',candidates:[{url:'https://heyatom.ai/',title:'Show HN: HeyAtom',primarySourceText:sourceText}]}],{userId:'test-owner'});
+ assert.equal(rows.length,0);
+ assert.deepEqual(decisions,[{sourceUrl:'https://heyatom.ai',relevant:false,score:.45,accepted:false,quoteMatchesSource:false,reason:'The text supports coding but does not establish the requested research use.'}]);
+ assert.equal(planner.getStats().judgeCandidatesAccepted,0);
+});
+
 test('separate OpenAI judge fails closed when configuration is missing instead of asking Grok to judge',async()=>{
  let calls=0;
  const planner=createBridgeDiscovery({apiKey:'grok-test-secret',provider:'grok',judgeProviderConfig:{provider:'openai'},fetchImpl:async()=>{calls++;throw Error('must not call either provider');}});
- const rows=await planner.judgeBatch([{id:'p',interestA:'photography',interestB:'cycling',bridge:'planned bridge',candidates:[{title:'Photography at cycling races',snippet:'Event coverage',url:'https://example.test/race'}]}]);
+ const rows=await planner.judgeBatch([{id:'p',interestA:'photography',interestB:'cycling',bridge:'planned bridge',candidates:[{title:'Photography at cycling races',snippet:'Event coverage',primarySourceText:'Photography coverage appears at cycling races.',url:'https://example.test/race'}]}]);
  assert.equal(calls,0);
  assert.equal(rows.length,1);
  assert.equal(rows[0].bridgeMode,'lexical_fallback');
@@ -353,7 +416,7 @@ test('separate OpenAI judge fails closed when configuration is missing instead o
 test('single-candidate judge uses the separate OpenAI policy and fails closed too',async()=>{
  let calls=0;
  const planner=createBridgeDiscovery({apiKey:'grok-test-secret',provider:'grok',judgeProviderConfig:{provider:'openai'},fetchImpl:async()=>{calls++;throw Error('must not call Grok');}});
- const rows=await planner.judge({interestA:'photography',interestB:'cycling',candidates:[{title:'Photography at cycling races',snippet:'Event coverage'}]});
+ const rows=await planner.judge({interestA:'photography',interestB:'cycling',candidates:[{title:'Photography at cycling races',snippet:'Event coverage',primarySourceText:'Photography coverage appears at cycling races.'}]});
  assert.equal(calls,0);
  assert.equal(rows[0].bridgeMode,'lexical_fallback');
  assert.ok(planner.getStats().judgeFallbackReasons.includes('openai_judge_configuration_incomplete'));
@@ -362,18 +425,58 @@ test('single-candidate judge uses the separate OpenAI policy and fails closed to
 test('separate OpenAI judge requires explicit per-token rates',async()=>{
  let fetchCalls=0;
  const planner=createBridgeDiscovery({apiKey:'grok-test',provider:'grok',budgetStore:{async reserve(){return{id:'r'};},async settle(){return{settled:true};},async release(){}},judgeProviderConfig:{provider:'openai',apiKey:'openai-test',model:'gpt-test'},fetchImpl:async()=>{fetchCalls++;throw Error('must not call without dedicated rates');}});
- const rows=await planner.judgeBatch([{id:'p',interestA:'photography',interestB:'cycling',candidates:[{title:'Photography at cycling races',snippet:'Event coverage',url:'https://example.test/race'}]}]);
+ const rows=await planner.judgeBatch([{id:'p',interestA:'photography',interestB:'cycling',candidates:[{title:'Photography at cycling races',snippet:'Event coverage',primarySourceText:'Photography coverage appears at cycling races.',url:'https://example.test/race'}]}]);
  assert.equal(fetchCalls,0);
  assert.equal(rows[0].bridgeMode,'lexical_fallback');
  assert.ok(planner.getStats().judgeFallbackReasons.includes('openai_judge_configuration_incomplete'));
 });
 
+test('title-only Pantsyr candidate is dropped before OpenAI and cannot pass as verified',async()=>{
+ let fetchCalls=0,reservations=0;
+ const planner=createBridgeDiscovery({apiKey:'grok-test',provider:'grok',budgetStore:{async reserve(){reservations++;return{id:'r'};},async settle(){return{settled:true};},async release(){}},judgeProviderConfig:{provider:'openai',apiKey:'openai-test',model:'gpt-test',estimatedCallUnits:1000,inputMicroUsdPer1kTokens:100,outputMicroUsdPer1kTokens:200},fetchImpl:async()=>{fetchCalls++;throw Error('title-only candidate must not be sent');}});
+ const rows=await planner.judgeBatch([{id:'p',interestA:'Pantsyr development',interestB:'air defense software',candidates:[{title:'Pantsyr developers add air defense software',snippet:'Pantsyr developers add air defense software',body:'Pantsyr developers add air defense software',provider:'hackernews',url:'https://news.ycombinator.com/item?id=999'}]}]);
+ assert.deepEqual(rows,[]);
+ assert.equal(fetchCalls,0);
+ assert.equal(reservations,0);
+ assert.equal(planner.getStats().judgeCandidatesMissingPrimaryText,1);
+});
+
+test('single-provider judge also refuses title and snippet when primary source text is missing',async()=>{
+ let fetchCalls=0;
+ const planner=createBridgeDiscovery({apiKey:'openai-test',provider:'openai',fetchImpl:async()=>{fetchCalls++;throw Error('must not judge title-only evidence');}});
+ const rows=await planner.judge({interestA:'Pantsyr development',interestB:'air defense software',candidates:[{title:'Pantsyr developers add air defense software',snippet:'Pantsyr developers add air defense software',body:'Pantsyr developers add air defense software'}]});
+ assert.deepEqual(rows,[]);assert.equal(fetchCalls,0);assert.equal(planner.getStats().judgeCandidatesMissingPrimaryText,1);
+});
+
 test('separate OpenAI judge rejects an evidence quote not copied from the supplied source',async()=>{
  const planner=createBridgeDiscovery({apiKey:'grok-test-secret',provider:'grok',budgetStore:{async reserve(){return{id:'r'};},async settle(){return{settled:true};},async release(){}},judgeProviderConfig:{provider:'openai',apiKey:'openai-test-secret',model:'gpt-test',estimatedCallUnits:1000,inputMicroUsdPer1kTokens:100,outputMicroUsdPer1kTokens:200},fetchImpl:async()=>new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({results:[{id:'0',relevant:true,score:.99,reason:'The source has a useful relationship between both topics.',evidenceQuote:'fabricated evidence absent from source'}]})}}]}),{status:200})});
- const rows=await planner.judgeBatch([{id:'p',interestA:'energy storage',interestB:'commercial opportunities',candidates:[{title:'Battery pilot',snippet:'A source excerpt with no matching quote.',url:'https://example.test/pilot'}]}]);
+ const rows=await planner.judgeBatch([{id:'p',interestA:'energy storage',interestB:'commercial opportunities',candidates:[{title:'Battery pilot',snippet:'A source excerpt with no matching quote.',primarySourceText:'The article describes a battery pilot.',url:'https://example.test/pilot'}]}]);
  assert.deepEqual(rows,[]);
  assert.equal(planner.getStats().judgeProviderSuccess,1);
  assert.equal(planner.getStats().judgeCandidatesAccepted,0);
+});
+
+test('separate OpenAI judge fails closed when the quote appears only inside the reason',async()=>{
+ const quote='every single developer is being asked to update dependencies';
+ const planner=createBridgeDiscovery({apiKey:'grok-test-secret',provider:'grok',budgetStore:{async reserve(){return{id:'r'};},async settle(){return{settled:true};},async release(){}},judgeProviderConfig:{provider:'openai',apiKey:'openai-test-secret',model:'gpt-5.4-mini',reasoningEffort:'none',estimatedCallUnits:1000,inputMicroUsdPer1kTokens:750,outputMicroUsdPer1kTokens:4500},fetchImpl:async(url,init)=>{
+  const request=JSON.parse(init.body);assert.match(request.messages[0].content,/evidenceQuote:string/);assert.match(request.messages[1].content,/never only inside reason/);
+  return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({results:[{id:'0',relevant:true,score:.84,reason:'Direct link. evidenceQuote: "'+quote+'"'}]})}}],usage:{prompt_tokens:20,completion_tokens:20}}),{status:200});
+ }});
+ const rows=await planner.judgeBatch([{id:'p',interestA:'developer tools',interestB:'dependency security monitoring',candidates:[{title:'Helpful security tool for developers',snippet:quote,primarySourceText:quote,url:'https://news.ycombinator.com/item?id=50808548'}]}]);
+ assert.deepEqual(rows,[]);
+ assert.equal(planner.getStats().judgeProviderSuccess,1);
+ assert.equal(planner.getStats().judgeCandidatesAccepted,0);
+});
+
+test('OpenAI judge accepts at most one response for each submitted source ID',async()=>{
+ const source='Local developers share an open source security scanner that checks dependency updates.';
+ const result={id:'0',relevant:true,score:0.94,reason:'The source identifies a scanner for developers and security checks.',evidenceQuote:'security scanner that checks dependency updates'};
+ const planner=createBridgeDiscovery({apiKey:'grok-test',provider:'grok',maxCallsPerRun:1,budgetStore:{async reserve(){return{id:'r'};},async settle(){return{settled:true};},async release(){}},judgeProviderConfig:{provider:'openai',apiKey:'openai-test',model:'gpt-5.4-mini',reasoningEffort:'none',estimatedCallUnits:1000,inputMicroUsdPer1kTokens:750,outputMicroUsdPer1kTokens:4500},fetchImpl:async()=>new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({results:[result,result]})}}],usage:{prompt_tokens:200,completion_tokens:80}}),{status:200})});
+ const rows=await planner.judgeBatch([{id:'p',interestA:'developer tools',interestB:'security tools',candidates:[{title:'Open source security scanner',snippet:source,primarySourceText:source,url:'https://example.test/scanner',provider:'test'}]}]);
+ assert.equal(rows.length,1);
+ assert.equal(rows[0].bridgeEvidenceQuote,result.evidenceQuote);
+ assert.equal(planner.getStats().judgeCandidatesSubmitted,1);
+ assert.equal(planner.getStats().judgeCandidatesAccepted,1);
 });
 
 test('a started paid evaluator request settles its conservative reservation on transport failure',async()=>{
@@ -384,7 +487,7 @@ test('a started paid evaluator request settles its conservative reservation on t
   judgeProviderConfig:{provider:'openai',apiKey:'openai-test-secret',model:'gpt-test',estimatedCallUnits:3200,inputMicroUsdPer1kTokens:100,outputMicroUsdPer1kTokens:200},
   fetchImpl:async(_url,init)=>{requestBytes=Buffer.byteLength(init.body,'utf8');throw Error('openai_connection_reset');}
  });
- const rows=await planner.judgeBatch([{id:'p',interestA:'photography',interestB:'cycling',candidates:[{title:'Photography at cycling races',snippet:'Event coverage',url:'https://example.test/race'}]}]);
+ const rows=await planner.judgeBatch([{id:'p',interestA:'photography',interestB:'cycling',candidates:[{title:'Photography at cycling races',snippet:'Event coverage',primarySourceText:'Photography coverage appears at cycling races.',url:'https://example.test/race'}]}]);
  assert.equal(rows[0].bridgeMode,'lexical_fallback');
  assert.equal(ledger[0][0],'reserve');assert.equal(ledger[0][1].provider,'openai');
  assert.deepEqual(ledger[1],['settle',ledger[0][1].estimatedUnits]);
@@ -397,7 +500,7 @@ test('a started paid evaluator request settles its conservative reservation on t
 test('OpenAI judge never sends its credential to a non-loopback HTTP endpoint',async()=>{
  let fetchCalls=0,reservations=0;
  const planner=createBridgeDiscovery({apiKey:'planner-fixture',provider:'grok',budgetStore:{async reserve(){reservations++;return{id:'r'};},async settle(){return{settled:true};},async release(){}},judgeProviderConfig:{provider:'openai',apiKey:'openai-test-secret',baseUrl:'http://attacker.example/v1',model:'gpt-test',estimatedCallUnits:1000,inputMicroUsdPer1kTokens:100,outputMicroUsdPer1kTokens:200},fetchImpl:async()=>{fetchCalls++;throw Error('must not send credentials');}});
- const rows=await planner.judgeBatch([{id:'p',interestA:'photography',interestB:'cycling',candidates:[{title:'Photography at cycling races',snippet:'Event coverage',url:'https://example.test/race'}]}]);
+ const rows=await planner.judgeBatch([{id:'p',interestA:'photography',interestB:'cycling',candidates:[{title:'Photography at cycling races',snippet:'Event coverage',primarySourceText:'Photography coverage appears at cycling races.',url:'https://example.test/race'}]}]);
  assert.equal(rows[0].bridgeMode,'lexical_fallback');
  assert.equal(fetchCalls,0);
  assert.equal(reservations,0);
@@ -418,7 +521,7 @@ test('OpenAI rate limit cools down only OpenAI while Grok planning can continue'
   }
  });
  await planner.generatePlans([{id:'p',interestA:'energy storage',interestB:'commercial opportunities'}]);
- const judged=await planner.judgeBatch([{id:'p',interestA:'photography',interestB:'cycling',candidates:[{title:'Photography at cycling races',snippet:'Event coverage',url:'https://example.test/race'}]}]);
+ const judged=await planner.judgeBatch([{id:'p',interestA:'photography',interestB:'cycling',candidates:[{title:'Photography at cycling races',snippet:'Event coverage',primarySourceText:'Photography coverage appears at cycling races.',url:'https://example.test/race'}]}]);
  const later=await planner.generatePlans([{id:'p2',interestA:'battery storage',interestB:'grid balancing'}]);
  assert.deepEqual(calls,['grok','openai','grok']);
  assert.equal(judged[0].bridgeMode,'lexical_fallback');

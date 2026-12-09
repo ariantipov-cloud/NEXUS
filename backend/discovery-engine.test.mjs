@@ -208,3 +208,17 @@ test('two interests in separate sentences remain separate relevance signals',asy
  assert.equal(out.items.length,1);
  assert.equal(out.items[0].match.synergy,0);
 });
+
+test('active intentions retain short domain terms such as AI when matching source text',async()=>{
+ const out=await createDiscoveryEngine().discover({candidates:[{
+  id:'hn-ai-privacy',provider:'hackernews',title:'Ask HN: Have you given up on privacy to use AI?',
+  body:'I use AI quite a lot for research and daily website checking. I also vibe code small utilities for personal projects and have become more wary of what information I give it.',
+  url:'https://news.ycombinator.com/item?id=50814983',publishedAt:'2026-12-08T21:38:23Z'
+ }],intentions:[
+  {title:'Personal privacy while using AI assistants',keywords:['AI privacy','personal data','AI assistants','hosted AI'],status:'active'},
+  {title:'AI assistants for research and coding',keywords:['AI research','AI coding','AI assistant','website monitoring'],status:'active'}
+ ]});
+ assert.equal(out.items.length,1);
+ assert.equal(out.items[0].match.intentionMatches.length,2);
+ assert.ok(out.items[0].match.explanations.some(item=>item.code==='active_intention'));
+});

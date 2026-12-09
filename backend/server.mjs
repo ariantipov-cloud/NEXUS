@@ -25,14 +25,17 @@ export function mapLegacySearchResults(result){
  const rows=Array.isArray(result?.results)?result.results:[];
  const openAiEvaluated=result?.diagnostics?.aiProviders?.evaluator==='openai'&&result?.diagnostics?.rankingMode==='ai';
  return rows.map(row=>{
+  const provider=String(row.provider??row.source??'unknown');
+  const primarySourceText=provider==='hackernews'?String(row.body??''):'';
   const mapped={
    url:row.url??row.canonicalUrl??null,
    title:String(row.title??''),
    snippet:String(row.body??row.summary??row.snippet??''),
-   provider:String(row.provider??row.source??'unknown'),
+   provider,
    publishedAt:row.publishedAt??null,
    relevance:Number(row.discoveryScore??row.match?.score??row.score??0)
   };
+  if(primarySourceText.trim())mapped.primarySourceText=primarySourceText;
   if(openAiEvaluated&&Array.isArray(row.evidenceQuotes)){
    const quotes=row.evidenceQuotes.slice(0,3).map(item=>({text:String(typeof item==='string'?item:item?.text??'').slice(0,280),supports:String(typeof item==='object'?item?.supports??'':'').slice(0,160)})).filter(item=>item.text);
    const reason=String(row.aiReason??'').trim().slice(0,400),score=Number(row.aiRelevance);

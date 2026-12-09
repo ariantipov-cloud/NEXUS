@@ -6,6 +6,27 @@ export class ProviderError extends Error {
  constructor(provider,message,status=null){super(message);this.name='ProviderError';this.provider=provider;this.status=status;}
 }
 const clean = v => String(v??'').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim();
+const htmlEntities=Object.freeze(Object.assign(Object.create(null),{amp:'&',apos:"'",quot:'"',lt:'<',gt:'>',nbsp:' ',copy:'©',reg:'®',trade:'™',hellip:'…',ndash:'–',mdash:'—',lsquo:'‘',rsquo:'’',ldquo:'“',rdquo:'”'}));
+function decodeHtmlEntities(value){
+ let text=String(value??'');
+ for(let pass=0;pass<4;pass++){
+  let changed=false;
+  const decoded=text.replace(/&(#x[0-9a-f]{1,6}|#\d{1,7}|[a-z][a-z0-9]+);/gi,(entity,code)=>{
+   let replacement;
+   if(code[0]==='#'){
+    const point=code[1]?.toLowerCase()==='x'?Number.parseInt(code.slice(2),16):Number.parseInt(code.slice(1),10);
+    if(!Number.isInteger(point)||point<1||point>0x10ffff||(point>=0xd800&&point<=0xdfff))return entity;
+    replacement=String.fromCodePoint(point);
+   }else replacement=htmlEntities[code.toLowerCase()];
+   if(replacement===undefined)return entity;
+   if(replacement!==entity)changed=true;
+   return replacement;
+  });
+  text=decoded;
+  if(!changed)break;
+ }
+ return text;
+}
 const safeWebUrl = raw => {
  try {
   const url=new URL(String(raw??''));
@@ -80,7 +101,11 @@ export function createHackerNewsProvider({fetchImpl=fetch,timeoutMs=9000}={}){
   const freshnessDays=Number.isSafeInteger(days)&&days>0?Math.min(365,days):30;
   url.searchParams.set('numericFilters',`created_at_i>${Math.floor(Date.now()/1000)-freshnessDays*86400}`);
   const data=await requestJson(fetchImpl,url.toString(),{headers:{Accept:'application/json'}},'hackernews',timeoutMs,signal);
-  return (data.hits??[]).map(r=>normalizeCandidate('hackernews',{title:r.title??r.story_title,url:r.url??(r.objectID?`https://news.ycombinator.com/item?id=${r.objectID}`:''),description:r.story_text??r.comment_text??'',publishedAt:r.created_at})).filter(r=>r.url);
+  return (data.hits??[]).map(r=>{
+   const candidate=normalizeCandidate('hackernews',{title:r.title??r.story_title,url:r.url??(r.objectID?`https://news.ycombinator.com/item?id=${r.objectID}`:''),description:r.story_text??r.comment_text??'',publishedAt:r.created_at});
+   candidate.body=decodeHtmlEntities(candidate.body);
+   return candidate;
+  }).filter(r=>r.url);
  }};
 }
 
