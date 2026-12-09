@@ -329,14 +329,15 @@ export function appendRunJudgeDecision(target,decision){
  if(url){try{sourceHost=new URL(url).hostname.toLowerCase().replace(/^www\./,'');}catch{}}
  const numericScore=decision?.score===null||decision?.score===undefined?NaN:Number(decision.score),score=Number.isFinite(numericScore)?Number(Math.max(0,Math.min(1,numericScore)).toFixed(3)):null;
  const reasonCode=RUN_JUDGE_REASON_CODES.has(decision?.reasonCode)?decision.reasonCode:'not_accepted';
- target.push({candidateHash:url?createHash('sha256').update(url).digest('hex').slice(0,16):null,sourceHost,relevant:typeof decision?.relevant==='boolean'?decision.relevant:null,score,quoteMatchesSource:typeof decision?.quoteMatchesSource==='boolean'?decision.quoteMatchesSource:null,accepted:decision?.accepted===true,outcome:decision?.accepted===true?'accepted':'rejected',reasonCode});
+ const sourceTextHash=typeof decision?.sourceTextHash==='string'&&/^[a-f0-9]{64}$/.test(decision.sourceTextHash)?decision.sourceTextHash:null;
+ target.push({candidateHash:url?createHash('sha256').update(url).digest('hex').slice(0,16):null,sourceTextHash,sourceHost,relevant:typeof decision?.relevant==='boolean'?decision.relevant:null,score,quoteMatchesSource:typeof decision?.quoteMatchesSource==='boolean'?decision.quoteMatchesSource:null,accepted:decision?.accepted===true,outcome:decision?.accepted===true?'accepted':'rejected',reasonCode});
  return true;
 }
 export function formatSafeJudgeDecisionLog(decision){
  const safe=[];
  if(!appendRunJudgeDecision(safe,decision))return null;
- const {candidateHash,sourceHost,relevant,score,quoteMatchesSource,accepted,reasonCode}=safe[0];
- return 'NEXUS_AI_JUDGE_DECISION '+JSON.stringify({candidateHash,sourceHost,relevant,score,quoteMatchesSource,accepted,reasonCode});
+ const {candidateHash,sourceTextHash,sourceHost,relevant,score,quoteMatchesSource,accepted,reasonCode}=safe[0];
+ return 'NEXUS_AI_JUDGE_DECISION '+JSON.stringify({candidateHash,sourceTextHash,sourceHost,relevant,score,quoteMatchesSource,accepted,reasonCode});
 }
 const SEARCH_DIAGNOSTIC_QUERY_KINDS=new Set(['interest','pair_primary','pair_expanded']);
 export function createRetrievalFlowDiagnostics(){

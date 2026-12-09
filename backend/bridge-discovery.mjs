@@ -1,9 +1,11 @@
+import {createHash} from 'node:crypto';
 import {interestCoverage,interestBridgeEvidence} from './interest-semantics.mjs';
 const clamp=(n,min=0,max=1)=>Math.max(min,Math.min(max,Number(n)||0));
 const clean=s=>String(s??'').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim();
 // Only an explicitly verified primary-source field may ground a bridge decision.
 // Search titles/snippets remain useful for retrieval and display, but are not source evidence.
 const sourceTextFor=candidate=>clean(candidate?.primarySourceText).slice(0,1600);
+export function hashPrimarySourceText(value){const text=sourceTextFor({primarySourceText:value});return text?createHash('sha256').update(text).digest('hex'):null;}
 const chatCompletionsUrl=config=>{
  let url;try{url=new URL(String(config.baseUrl));}catch{throw new Error('ai_base_url_invalid');}
  if(!['https:','http:'].includes(url.protocol)||url.username||url.password)throw new Error('ai_base_url_invalid');
@@ -210,7 +212,7 @@ export function createBridgeDiscovery({apiKey='',baseUrl='https://api.groq.com/o
       else if(isLocalOfferLocationMismatch(candidate.location,{primarySourceText:text}))reasonCode='location_mismatch';
       else reasonCode='not_accepted';
      }
-     const decision={sourceUrl:String(candidate.candidate.url??candidate.candidate.canonicalUrl??''),relevant:typeof row?.relevant==='boolean'?row.relevant:null,score:row&&Number.isFinite(Number(row.score))?clamp(row.score):null,quoteMatchesSource,accepted:acceptedCandidate,reasonCode};
+     const decision={sourceUrl:String(candidate.candidate.url??candidate.candidate.canonicalUrl??''),sourceTextHash:hashPrimarySourceText(text),relevant:typeof row?.relevant==='boolean'?row.relevant:null,score:row&&Number.isFinite(Number(row.score))?clamp(row.score):null,quoteMatchesSource,accepted:acceptedCandidate,reasonCode};
      decisionDetailsById.set(candidate.id,decision);
      try{onDecision?.(decision);}catch{}
     }

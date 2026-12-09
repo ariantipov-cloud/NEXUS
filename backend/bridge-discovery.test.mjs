@@ -1,9 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createBridgeDiscovery as createBridgeDiscoveryImpl,lexicalFallback,hasSemanticConflict} from './bridge-discovery.mjs';
+import {createBridgeDiscovery as createBridgeDiscoveryImpl,lexicalFallback,hasSemanticConflict,hashPrimarySourceText} from './bridge-discovery.mjs';
 
 const testBudgetStore={async reserve(){return{id:'test-reservation'};},async settle(){return{settled:true,overBudget:false};},async release(){return true;}};
 const createBridgeDiscovery=options=>createBridgeDiscoveryImpl({budgetStore:testBudgetStore,inputMicroUsdPer1kTokens:100,outputMicroUsdPer1kTokens:200,...options});
+
+test('primary source fingerprint hashes normalized judge text and changes with source content',()=>{
+ const normalized='The source body supports the stated interest.';
+ const fingerprint=hashPrimarySourceText('  The source <b>body</b> supports\n the stated interest.  ');
+ assert.match(fingerprint,/^[a-f0-9]{64}$/);
+ assert.equal(fingerprint,hashPrimarySourceText(normalized));
+ assert.notEqual(fingerprint,hashPrimarySourceText(normalized+' Updated.'));
+ assert.equal(hashPrimarySourceText('  <p> </p>  '),null);
+});
 
 test('lexical fallback requires evidence from both interests',()=>{
  const rows=[{title:'Photography workshop',snippet:'Learn photography',primarySourceText:'The workshop teaches photography.'},{title:'Cycling club',snippet:'Weekly rides',primarySourceText:'The club organizes weekly cycling rides.'},{title:'Photography at cycling races',snippet:'Shoot local bike events',primarySourceText:'Photography coverage appears at cycling races and local bike events.'}];
@@ -431,8 +440,8 @@ test('judge decision callback captures fixed outcomes for accepted and rejected 
  ]}],{onDecision:decision=>decisions.push(decision)});
  assert.equal(accepted.length,1);
  assert.deepEqual(decisions,[
-  {sourceUrl:'https://github.com/example/project/issues/7',relevant:false,score:.12,quoteMatchesSource:false,accepted:false,reasonCode:'judge_rejected'},
-  {sourceUrl:'https://example.test/report',relevant:true,score:.91,quoteMatchesSource:true,accepted:true,reasonCode:'accepted'}
+  {sourceUrl:'https://github.com/example/project/issues/7',sourceTextHash:hashPrimarySourceText(rejectedText),relevant:false,score:.12,quoteMatchesSource:false,accepted:false,reasonCode:'judge_rejected'},
+  {sourceUrl:'https://example.test/report',sourceTextHash:hashPrimarySourceText(acceptedText),relevant:true,score:.91,quoteMatchesSource:true,accepted:true,reasonCode:'accepted'}
  ]);
  assert.equal(Object.hasOwn(decisions[0],'reason'),false,'run-level diagnostics retain a fixed reason code, not model text');
 });
@@ -460,7 +469,7 @@ test('decision logger receives fixed outcome codes instead of free-form judge ex
  });
  const rows=await planner.judgeBatch([{id:'intention-1',interestA:'AI assistants for research and coding',interestB:'',bridge:'ignored by the independent judge',candidates:[{url:'https://heyatom.ai/',title:'Show HN: HeyAtom',primarySourceText:sourceText}]}],{userId:'test-owner'});
  assert.equal(rows.length,0);
- assert.deepEqual(decisions,[{sourceUrl:'https://heyatom.ai/',relevant:false,score:.45,quoteMatchesSource:false,accepted:false,reasonCode:'judge_rejected'}]);
+ assert.deepEqual(decisions,[{sourceUrl:'https://heyatom.ai/',sourceTextHash:hashPrimarySourceText(sourceText),relevant:false,score:.45,quoteMatchesSource:false,accepted:false,reasonCode:'judge_rejected'}]);
  assert.equal(Object.hasOwn(decisions[0],'reason'),false);
  assert.equal(JSON.stringify(decisions).includes('coding but does not establish'),false);
  assert.equal(planner.getStats().judgeCandidatesAccepted,0);
