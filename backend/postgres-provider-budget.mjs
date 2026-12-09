@@ -4,6 +4,7 @@ const DAY_MS=24*60*60*1000;
 const WEEK_MS=7*DAY_MS;
 export const AI_PROVIDER_WEEKLY_LIMIT_MICRO_USD=5_000_000;
 export const AI_CAMPAIGN_LIMIT_MICRO_USD=35_000_000;
+export const AI_GLOBAL_DAILY_BUDGET_LIMIT_MICRO_USD=1_000_000;
 export const AI_PROVIDER_CAMPAIGN_WEEKS=Object.freeze({openai:3,grok:4});
 
 const dates=t=>{const d=new Date(t),day=d.toISOString().slice(0,10);return{day,month:day.slice(0,7)+'-01'};};
@@ -15,10 +16,10 @@ export function normalizeAiBudgetProvider(value){
  return null;
 }
 
-/** Integer micro-USD ledger. AI reservations also use campaign-wide provider and total caps. */
-export function createPostgresProviderBudgetStore(db,{dailyLimitUnits,monthlyLimitUnits,clock=()=>Date.now()}={}){
+/** Integer micro-USD ledger. Reservations share a global daily cap plus campaign, provider and tenant caps. */
+export function createPostgresProviderBudgetStore(db,{dailyLimitUnits,globalDailyLimitUnits=dailyLimitUnits,monthlyLimitUnits,clock=()=>Date.now()}={}){
  if(typeof db?.connect!=='function')throw TypeError('PostgreSQL pool with connect() is required');
- positive(dailyLimitUnits);positive(monthlyLimitUnits);
+ positive(dailyLimitUnits);const globalDailyCap=Math.min(positive(globalDailyLimitUnits),AI_GLOBAL_DAILY_BUDGET_LIMIT_MICRO_USD);positive(monthlyLimitUnits);
  const tx=async fn=>{const c=await db.connect();try{await c.query('BEGIN');const value=await fn(c);await c.query('COMMIT');return value;}catch(error){try{await c.query('ROLLBACK');}catch{}throw error;}finally{c.release();}};
  const exhausted=()=>Object.assign(Error('provider_budget_exhausted'),{code:'BUDGET_EXHAUSTED'});
 
@@ -45,6 +46,11 @@ export function createPostgresProviderBudgetStore(db,{dailyLimitUnits,monthlyLim
      if(!total.rows.length)throw exhausted();
      providerWeekIndex=weekIndex;
     }
+    // This row is shared by every tenant and provider for the UTC day. The conditional
+    // UPDATE is atomic in PostgreSQL, so concurrent reservations cannot overspend it.
+    await c.query(`INSERT INTO nexus_ai_global_daily_budget_usage(day_start) VALUES($1::date) ON CONFLICT(day_start) DO NOTHING`,[day]);
+    const globalDaily=await c.query(`UPDATE nexus_ai_global_daily_budget_usage SET reserved_units=reserved_units+$2,updated_at=now() WHERE day_start=$1::date AND spent_units+reserved_units+$2 <= $3 RETURNING day_start`,[day,amount,globalDailyCap]);
+    if(!globalDaily.rows.length)throw exhausted();
     await c.query(`INSERT INTO nexus_provider_budget_usage(user_id,period_type,period_start) VALUES($1,'day',$2::date),($1,'month',$3::date) ON CONFLICT DO NOTHING`,[userId,day,month]);
     const daily=await c.query(`UPDATE nexus_provider_budget_usage SET reserved_units=reserved_units+$3,updated_at=now() WHERE user_id=$1 AND period_type='day' AND period_start=$2::date AND spent_units+reserved_units+$3 <= $4 RETURNING user_id`,[userId,day,amount,dailyLimitUnits]);
     if(!daily.rows.length)throw exhausted();
@@ -60,17 +66,22 @@ export function createPostgresProviderBudgetStore(db,{dailyLimitUnits,monthlyLim
     const result=await c.query(`SELECT user_id,estimated_units,day_start,month_start,provider,provider_week_index FROM nexus_provider_budget_reservations WHERE id=$1 AND state='reserved' FOR UPDATE`,[reservation?.id]);
     if(!result.rows.length)return{settled:false,overBudget:false};
     const row=result.rows[0];let campaign=null,weekly=null;
-    // Keep lock order aligned with reserve(): campaign, provider week, then tenant day/month.
+    // Keep lock order aligned with reserve(): campaign, provider week, global day, tenant day/month.
     if(row.provider){
      const campaignResult=await c.query(`SELECT spent_units,reserved_units FROM nexus_ai_budget_campaign WHERE singleton_id=TRUE FOR UPDATE`);
      campaign=campaignResult.rows[0]??null;
      const weeklyResult=await c.query(`SELECT spent_units,reserved_units FROM nexus_ai_provider_budget_usage WHERE provider=$1 AND week_index=$2 FOR UPDATE`,[row.provider,row.provider_week_index]);
      weekly=weeklyResult.rows[0]??null;
     }
+    const globalResult=await c.query(`SELECT spent_units,reserved_units FROM nexus_ai_global_daily_budget_usage WHERE day_start=$1::date FOR UPDATE`,[row.day_start]);
+    const globalDaily=globalResult.rows[0]??null;
+    if(!globalDaily)throw Error('provider_budget_global_daily_row_missing');
     const usage=await c.query(`SELECT period_type,spent_units,reserved_units FROM nexus_provider_budget_usage WHERE user_id=$1 AND ((period_type='day' AND period_start=$2::date) OR (period_type='month' AND period_start=$3::date)) FOR UPDATE`,[row.user_id,row.day_start,row.month_start]);
     const byType=new Map(usage.rows.map(item=>[item.period_type,item]));
     const exceeds=(period,cap)=>{const item=byType.get(period);if(!item)throw Error('provider_budget_usage_row_missing');return BigInt(item.spent_units)+BigInt(item.reserved_units)-BigInt(row.estimated_units)+BigInt(actual)>BigInt(cap);};
-    let overBudget=exceeds('day',dailyLimitUnits)||exceeds('month',monthlyLimitUnits);
+    const nextGlobalDaily=BigInt(globalDaily.spent_units)+BigInt(globalDaily.reserved_units)-BigInt(row.estimated_units)+BigInt(actual);
+    let overBudget=nextGlobalDaily>BigInt(globalDailyCap)||exceeds('day',dailyLimitUnits)||exceeds('month',monthlyLimitUnits);
+    await c.query(`UPDATE nexus_ai_global_daily_budget_usage SET reserved_units=GREATEST(0,reserved_units-$2),spent_units=spent_units+$3,updated_at=now() WHERE day_start=$1::date`,[row.day_start,row.estimated_units,actual]);
     if(row.provider){
      if(!campaign||!weekly)throw Error('ai_provider_budget_usage_row_missing');
      const nextCampaign=BigInt(campaign.spent_units)+BigInt(campaign.reserved_units)-BigInt(row.estimated_units)+BigInt(actual);
@@ -94,6 +105,7 @@ export function createPostgresProviderBudgetStore(db,{dailyLimitUnits,monthlyLim
      await c.query(`UPDATE nexus_ai_budget_campaign SET reserved_units=GREATEST(0,reserved_units-$1),updated_at=now() WHERE singleton_id=TRUE`,[row.estimated_units]);
      await c.query(`UPDATE nexus_ai_provider_budget_usage SET reserved_units=GREATEST(0,reserved_units-$3),updated_at=now() WHERE provider=$1 AND week_index=$2`,[row.provider,row.provider_week_index,row.estimated_units]);
     }
+    await c.query(`UPDATE nexus_ai_global_daily_budget_usage SET reserved_units=GREATEST(0,reserved_units-$2),updated_at=now() WHERE day_start=$1::date`,[row.day_start,row.estimated_units]);
     await c.query(`UPDATE nexus_provider_budget_usage SET reserved_units=GREATEST(0,reserved_units-$3),updated_at=now() WHERE user_id=$1 AND period_type='day' AND period_start=$2::date`,[row.user_id,row.day_start,row.estimated_units]);
     await c.query(`UPDATE nexus_provider_budget_usage SET reserved_units=GREATEST(0,reserved_units-$3),updated_at=now() WHERE user_id=$1 AND period_type='month' AND period_start=$2::date`,[row.user_id,row.month_start,row.estimated_units]);
     await c.query(`UPDATE nexus_provider_budget_reservations SET state='released',settled_at=now() WHERE id=$1`,[reservation.id]);
