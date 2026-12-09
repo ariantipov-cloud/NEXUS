@@ -153,6 +153,13 @@ export function buildCompactInterestQuery(left,right){
 export function buildBridgeExpansionQuery(left,right){
  return buildSynergyQuery(left,right);
 }
+export function selectExpandedBridgeQuery(plannerQuery,compactQuery,primaryQuery){
+ const key=value=>String(value??'').trim().replace(/\s+/g,' ').toLocaleLowerCase();
+ const primary=key(primaryQuery),planned=String(plannerQuery??'').trim(),compact=String(compactQuery??'').trim();
+ if(planned&&key(planned)!==primary)return planned;
+ if(compact&&key(compact)!==primary)return compact;
+ return '';
+}
 export function selectPairCandidates(leftRows=[],rightRows=[],perSide=2,synergyRows=[],leftInterest='',rightInterest=''){
  const isCross=row=>{
   if(!leftInterest||!rightInterest)return false;
@@ -553,7 +560,7 @@ export async function run(){
     const synergyQuery=plan?.queries?.[0]??buildSynergyQuery(left.topic,right.topic);
     const plannerExpandedQuery=plan?.queries?.[1]??'';
     const compactInterestQuery=buildCompactInterestQuery(left.topic,right.topic);
-    const expandedQuery=compactInterestQuery&&compactInterestQuery!==synergyQuery?compactInterestQuery:plannerExpandedQuery;
+    const expandedQuery=selectExpandedBridgeQuery(plannerExpandedQuery,compactInterestQuery,synergyQuery);
     let synergyRows=[],expandedResults=0,expandedQueryAttempted=false;
     if(synergyQuery){
      synergyQueries++;

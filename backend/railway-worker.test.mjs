@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {extractOpportunitySignals} from './opportunity-gap-detector.mjs';
-import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildCompactInterestQuery,buildSingleInterestJudgeGroups,buildPerInterestJudgeGroups,matchesWorkerInterest,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,buildBridgeEvidenceSnippet,saveCoreObservation,saveOpenAIBridgeEvaluation,saveOpenAISearchEvaluation,ensureSchema,extractAndPersistKnowledge,buildProfileInterestRows,resolveProfileLocation,buildOpportunitySignalBatch,buildSearchApiUrl,createSearchApiClient,createRetrievalFlowDiagnostics,appendRunJudgeDecision,formatSafeJudgeDecisionLog,isStagingRetrievalDebugEnabled,isStagingSearchProviderDiagnosticsEnabled,resolveWorkerAiBudgetLimits} from './railway-worker.mjs';
+import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildCompactInterestQuery,selectExpandedBridgeQuery,buildSingleInterestJudgeGroups,buildPerInterestJudgeGroups,matchesWorkerInterest,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,buildBridgeEvidenceSnippet,saveCoreObservation,saveOpenAIBridgeEvaluation,saveOpenAISearchEvaluation,ensureSchema,extractAndPersistKnowledge,buildProfileInterestRows,resolveProfileLocation,buildOpportunitySignalBatch,buildSearchApiUrl,createSearchApiClient,createRetrievalFlowDiagnostics,appendRunJudgeDecision,formatSafeJudgeDecisionLog,isStagingRetrievalDebugEnabled,isStagingSearchProviderDiagnosticsEnabled,resolveWorkerAiBudgetLimits} from './railway-worker.mjs';
 import {createBridgeDiscovery} from './bridge-discovery.mjs';
 
 test('worker AI per-user defaults match global caps and stricter overrides remain bounded',()=>{
@@ -77,6 +77,13 @@ test('compact secondary query uses one short distinct term from both user intere
  assert.equal(buildCompactInterestQuery('как искать новые инструменты для разработчиков','мониторинг уязвимостей и обновление зависимостей'),'инструменты мониторинг');
  assert.equal(buildCompactInterestQuery('Software supply-chain security software supply chain security dependency vulnerabilities package security secure build pipeline','Developer tools developer tools IDE CLI software development'),'security developer');
  assert.equal(buildCompactInterestQuery('','security tools'),'');
+});
+test('worker keeps the planner English equivalent instead of replacing it with a compact query',()=>{
+ const russian='как ИИ-автоматизация сокращает нагрузку основателя малого бизнеса';
+ const english='how AI automation reduces workload for a small business founder';
+ assert.equal(selectExpandedBridgeQuery(english,'ИИ бизнес',russian),english);
+ assert.equal(selectExpandedBridgeQuery(russian,'ИИ бизнес',russian),'ИИ бизнес');
+ assert.equal(selectExpandedBridgeQuery('  HOW AI AUTOMATION  ','how ai automation','how ai automation'),'');
 });
 test('compact query bridges privacy and AI-assistant wording with source-rankable terms',()=>{
  assert.equal(buildCompactInterestQuery('Personal privacy while using AI assistants AI privacy personal data AI assistants hosted AI','AI assistants for research and coding AI research AI coding AI assistant website monitoring'),'privacy agents');

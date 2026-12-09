@@ -49,6 +49,22 @@ test('batch bridge planning uses one Groq request for multiple pairs',async()=>{
  assert.equal(plans[1].queries[0],'boxing gym video production');
  assert.equal(planner.getStats().queryGroqSuccess,1);
 });
+test('non-English bridge plans request a faithful English equivalent without broadening the pair',async()=>{
+ let systemPrompt='';
+ const queries=[
+  'как ИИ-автоматизация сокращает нагрузку основателя малого бизнеса',
+  'how AI automation reduces workload for a small business founder'
+ ];
+ const planner=createBridgeDiscovery({apiKey:'test',fetchImpl:async(_url,init)=>{
+  const request=JSON.parse(init.body);systemPrompt=request.messages[0].content;
+  return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({plans:[{id:'p',bridge:'AI automation reduces founder workload',queries}]})}}]}),{status:200});
+ }});
+ const plans=await planner.generatePlans([{id:'p',interestA:'ИИ-инструменты для бизнеса',interestB:'предпринимательство и нагрузка основателя'}]);
+ assert.match(systemPrompt,/non-English language.*pair language.*faithful English semantic equivalent/i);
+ assert.match(systemPrompt,/concrete meaning of both interests.*specific relationship or mechanism/i);
+ assert.match(systemPrompt,/do not replace either with broad generic keywords/i);
+ assert.deepEqual(plans[0].queries,queries);
+});
 test('batch bridge judging uses one Groq request and preserves pair labels',async()=>{
  let calls=0;
  const planner=createBridgeDiscovery({apiKey:'test',fetchImpl:async()=>{calls++;return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({results:[
