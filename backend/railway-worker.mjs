@@ -338,13 +338,22 @@ export function formatSafeJudgeDecisionLog(decision){
  const {candidateHash,sourceHost,relevant,score,quoteMatchesSource,accepted,reasonCode}=safe[0];
  return 'NEXUS_AI_JUDGE_DECISION '+JSON.stringify({candidateHash,sourceHost,relevant,score,quoteMatchesSource,accepted,reasonCode});
 }
+const SEARCH_DIAGNOSTIC_QUERY_KINDS=new Set(['interest','pair_primary','pair_expanded']);
 export function createRetrievalFlowDiagnostics(){
  const providers=new Map();
  const searchApiProviders=new Map();
+ const searchApiQueryKindProviders=new Map();
+ const providerName=value=>{const raw=String(value??'unknown').toLocaleLowerCase();return /^[a-z][a-z0-9_-]{0,31}$/.test(raw)?raw:'other';};
  const providerFor=item=>{
-  const raw=String(item?.provider??item?.source??'unknown').toLocaleLowerCase();
-  return /^[a-z][a-z0-9_-]{0,31}$/.test(raw)?raw:'other';
+  return providerName(item?.provider??item?.source??'unknown');
  };
+ const queryKindProviderEntry=(queryKind,provider)=>{
+  if(!SEARCH_DIAGNOSTIC_QUERY_KINDS.has(queryKind))return null;
+  const key=queryKind+'\\0'+providerName(provider);
+  if(!searchApiQueryKindProviders.has(key))searchApiQueryKindProviders.set(key,{queryKind,provider:providerName(provider),calls:0,rawResults:0,returnedResults:0,returnedWithPrimarySourceText:0});
+  return searchApiQueryKindProviders.get(key);
+ };
+ const addBounded=(entry,field,value=1)=>{entry[field]=Math.min(1000000000,entry[field]+Math.max(0,Math.floor(Number(value)||0)));};
  const ensure=provider=>{
   if(!providers.has(provider))providers.set(provider,{provider,fetched:0,hasPrimarySourceText:0,urls:new Set(),eligibleAfterPrefilter:new Set(),sentToJudge:new Set(),accepted:new Set()});
   return providers.get(provider);
@@ -369,32 +378,47 @@ export function createRetrievalFlowDiagnostics(){
  };
  const boundedMetric=(value,max)=>Number.isSafeInteger(Number(value))?Math.max(0,Math.min(max,Number(value))):0;
  return{
-  recordFetched(rows=[]){
+  recordFetched(rows=[],queryKind=null){
    for(const item of Array.isArray(rows)?rows:[]){
-    const entry=ensure(providerFor(item));entry.fetched++;
-    if(String(item?.primarySourceText??'').trim())entry.hasPrimarySourceText++;
+    const provider=providerFor(item),entry=ensure(provider),primarySourceText=String(item?.primarySourceText??'').trim();entry.fetched++;
+    if(primarySourceText)entry.hasPrimarySourceText++;
+    const byQueryKind=queryKindProviderEntry(queryKind,provider);
+    if(byQueryKind){addBounded(byQueryKind,'returnedResults');if(primarySourceText)addBounded(byQueryKind,'returnedWithPrimarySourceText');}
     const url=canonicalUrl(item?.url??item?.canonicalUrl);if(url)entry.urls.add(url);
    }
   },
   recordEligible(groups=[]){addCandidates('eligibleAfterPrefilter',(Array.isArray(groups)?groups:[]).flatMap(group=>Array.isArray(group?.candidates)?group.candidates:[]));},
   recordSent(candidates=[]){addCandidates('sentToJudge',candidates);},
   recordAccepted(candidates=[]){addCandidates('accepted',candidates);},
-  recordProviderRuns(runs=[]){
+  recordProviderRuns(runs=[],queryKind=null){
    for(const run of Array.isArray(runs)?runs:[]){
-    const rawProvider=String(run?.provider??'').toLocaleLowerCase(),provider=/^[a-z][a-z0-9_-]{0,31}$/.test(rawProvider)?rawProvider:'other';
+    const provider=providerName(run?.provider);
     if(!searchApiProviders.has(provider))searchApiProviders.set(provider,{provider,calls:0,results:0,durationMs:0,errorCounts:new Map()});
     const entry=searchApiProviders.get(provider),errorCode=providerRunErrorCode(run?.error);
     entry.calls++;
     entry.results=Math.min(1000000000,entry.results+boundedMetric(run?.count,1000000));
     entry.durationMs=Math.min(60000000,entry.durationMs+boundedMetric(run?.durationMs,600000));
     if(errorCode)entry.errorCounts.set(errorCode,(entry.errorCounts.get(errorCode)??0)+1);
+    const byQueryKind=queryKindProviderEntry(queryKind,provider);
+    if(byQueryKind){addBounded(byQueryKind,'calls');addBounded(byQueryKind,'rawResults',boundedMetric(run?.count,1000000));}
    }
   },
   searchApiProviderSummary(){return[...searchApiProviders.values()].map(entry=>({provider:entry.provider,calls:entry.calls,results:entry.results,durationMs:entry.durationMs,errorCount:[...entry.errorCounts.values()].reduce((sum,count)=>sum+count,0),errorCodes:[...entry.errorCounts.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([code,count])=>({code,count}))})).sort((a,b)=>a.provider.localeCompare(b.provider));},
+  searchApiQueryKindSummary(){return[...searchApiQueryKindProviders.values()].map(entry=>({...entry})).sort((a,b)=>a.queryKind.localeCompare(b.queryKind)||a.provider.localeCompare(b.provider));},
   snapshot(){return[...providers.values()].map(entry=>({provider:entry.provider,fetched:entry.fetched,hasPrimarySourceText:entry.hasPrimarySourceText,uniqueCandidates:entry.urls.size,eligibleAfterPrefilter:entry.eligibleAfterPrefilter.size,sentToJudge:entry.sentToJudge.size,accepted:entry.accepted.size})).sort((a,b)=>a.provider.localeCompare(b.provider));}
  };
 }
 export function isStagingSearchProviderDiagnosticsEnabled(env=process.env){return env?.RAILWAY_ENVIRONMENT_NAME==='staging';}
+export function formatStagingSearchQueryKindLog(entries=[],env=process.env){
+ if(!isStagingSearchProviderDiagnosticsEnabled(env))return null;
+ const safeCount=value=>Number.isSafeInteger(Number(value))?Math.max(0,Math.min(1000000000,Number(value))):0;
+ const rows=(Array.isArray(entries)?entries:[]).slice(0,12).flatMap(entry=>{
+  const queryKind=String(entry?.queryKind??''),provider=String(entry?.provider??'').toLocaleLowerCase();
+  if(!SEARCH_DIAGNOSTIC_QUERY_KINDS.has(queryKind)||!/^[a-z][a-z0-9_-]{0,31}$/.test(provider))return[];
+  return[{queryKind,provider,calls:safeCount(entry.calls),rawResults:safeCount(entry.rawResults),returnedResults:safeCount(entry.returnedResults),returnedWithPrimarySourceText:safeCount(entry.returnedWithPrimarySourceText)}];
+ });
+ return rows.length?'NEXUS_SEARCH_QUERY_KIND '+JSON.stringify(rows):null;
+}
 export function isStagingRetrievalDebugEnabled(env=process.env){
  return env?.NEXUS_DEBUG_RETRIEVAL_FLOW==='true'&&env?.RAILWAY_ENVIRONMENT_NAME==='staging';
 }
@@ -443,9 +467,9 @@ export function createSearchApiClient({apiUrl,token,fetchImpl=fetch,timeoutMs=45
 }
 let searchShapeLogged=false;
 const searchClient=createSearchApiClient({apiUrl:API_URL,token:INTERNAL_TOKEN});
-async function search(query,retrievalDiagnostics=null){
- const results=await searchClient.search(query,{onProviderRuns:runs=>retrievalDiagnostics?.recordProviderRuns(runs)});
- retrievalDiagnostics?.recordFetched(results);
+async function search(query,retrievalDiagnostics=null,queryKind='interest'){
+ const results=await searchClient.search(query,{onProviderRuns:runs=>retrievalDiagnostics?.recordProviderRuns(runs,queryKind)});
+ retrievalDiagnostics?.recordFetched(results,queryKind);
  if(results.length&&!searchShapeLogged){
   searchShapeLogged=true;
   const sample=results[0];let host='missing';try{host=new URL(sample.url??sample.canonicalUrl??sample.link??sample.href).hostname;}catch{}
@@ -524,7 +548,7 @@ export async function run(){
     if(searchClient.circuitOpen)break;
     interestCount++;
     try{
-     const results=await search(interest.searchQuery??interest.topic,retrievalDiagnostics);individualQueries++;individualResults+=results.length;interestResults.set(interest.id,results);opportunityBatch.push(...results);
+     const results=await search(interest.searchQuery??interest.topic,retrievalDiagnostics,'interest');individualQueries++;individualResults+=results.length;interestResults.set(interest.id,results);opportunityBatch.push(...results);
      for(const item of results){
       const url=canonicalUrl(item.url);if(!url)continue;
       const text=[item.title,item.snippet,item.body].filter(Boolean).join(' ');
@@ -564,7 +588,7 @@ export async function run(){
     let synergyRows=[],expandedResults=0,expandedQueryAttempted=false;
     if(synergyQuery){
      synergyQueries++;
-     try{synergyRows=await search(synergyQuery,retrievalDiagnostics);synergyResults+=synergyRows.length;opportunityBatch.push(...synergyRows);}
+     try{synergyRows=await search(synergyQuery,retrievalDiagnostics,'pair_primary');synergyResults+=synergyRows.length;opportunityBatch.push(...synergyRows);}
      catch(error){errors.push({userId:user.id,synergy:[left.topic,right.topic],query:synergyQuery,error:String(error).slice(0,180)});}
     }
     let candidates=selectPairCandidates(leftRows,rightRows,2,synergyRows,left.topic,right.topic);
@@ -573,7 +597,7 @@ export async function run(){
      expandedQueryAttempted=true;
      synergyQueries++;
       try{
-      const expandedRows=await search(expandedQuery,retrievalDiagnostics);expandedResults=expandedRows.length;synergyResults+=expandedResults;opportunityBatch.push(...expandedRows);
+      const expandedRows=await search(expandedQuery,retrievalDiagnostics,'pair_expanded');expandedResults=expandedRows.length;synergyResults+=expandedResults;opportunityBatch.push(...expandedRows);
       const merged=new Map();
       for(const row of [...synergyRows,...expandedRows]){
        const url=canonicalUrl(row.url??row.canonicalUrl);if(!url)continue;
@@ -661,9 +685,11 @@ export async function run(){
   catch(error){backupExecution={status:'failed',error:String(error?.message??error).slice(0,240)};}
   const backupConfiguration={databaseConfigured:Boolean(DATABASE_URL),r2Configured:['R2_ACCOUNT_ID','R2_ACCESS_KEY_ID','R2_SECRET_ACCESS_KEY','R2_BUCKET_NAME','R2_ENDPOINT'].every(name=>Boolean(process.env[name])),toolchain:backupToolchain,execution:backupExecution,backupExecuted:['uploaded_and_verified','existing_backup_verified','already_backed_up_verified'].includes(backupExecution.status)};
   const retrievalDebugEnabled=isStagingRetrievalDebugEnabled(process.env);
-  const details={searchApiCircuitOpen:searchClient.circuitOpen,searchApiCircuitReason:searchClient.circuitReason,backup:backupConfiguration,users:userCount,interests:interestCount,bridgeProvider:INTELLIGENCE_PROVIDER,bridgeModel:INTELLIGENCE_MODEL,bridgeJudgeProvider:'openai',bridgeOpenaiJudgeConfigured:OPENAI_BRIDGE_JUDGE_CONFIGURED,bridgeCallCap:Number(process.env.NEXUS_AI_MAX_CALLS_PER_RUN??4),aiBudgetConfigured:AI_BUDGET_CONFIGURED,aiDailyBudgetMicroUsd:AI_DAILY_BUDGET_UNITS,aiGlobalDailyBudgetMicroUsd:AI_GLOBAL_DAILY_BUDGET_UNITS,aiMonthlyBudgetMicroUsd:AI_MONTHLY_BUDGET_UNITS,skippedInterests,knowledgeExtractionEnabled:KNOWLEDGE_EXTRACTION_ENABLED,knowledgeBudgetConfigured:KNOWLEDGE_BUDGET_CONFIGURED,knowledgeSchemaAvailable,knowledgeExtractionBatches,knowledgeBudgetExhausted,knowledgeObservations,knowledgeEntities,knowledgeRelationships,knowledgeExtractionErrors:knowledgeExtractionErrors.slice(0,10),opportunityEngine:{persistenceAvailable:Boolean(schemaRow.opportunities&&schemaRow.opportunity_evidence),persistenceSchema:{opportunities:Boolean(schemaRow.opportunities),evidence:Boolean(schemaRow.opportunity_evidence)},knowledgeGraphAvailable,runs:opportunityRuns,signalsScanned:opportunitySignalsScanned,candidates:opportunityCandidates,opportunities:opportunityItems,persisted:opportunityPersisted,validated:opportunityValidated,actionable:opportunityActionable,samples:opportunitySamples,errors:opportunityErrors.slice(0,10)},individualQueries,individualResults,searchEvaluationWrites,searchEvaluationRejected,searchEvaluationErrors:searchEvaluationErrors.slice(0,10),synergyQueries,synergyResults,bridgePlans,bridgeCandidatesPrepared,bridgeJudged,bridgeAccepted,bridgeAcceptedAI,bridgeAcceptedFallback,bridgeAcceptedSamples,bridgeEvaluationWrites,bridgeEvaluationRejected,bridgeEvaluationErrors:bridgeEvaluationErrors.slice(0,10),coreObservationAvailable,coreObservationWrites,coreObservationErrors:coreObservationErrors.slice(0,10),bridgeStats:bridgeDiscovery.getStats(),pairDiagnostics:pairDiagnostics.slice(0,MAX_PAIRS),...(isStagingSearchProviderDiagnosticsEnabled(process.env)?{searchApiProviders:retrievalDiagnostics.searchApiProviderSummary()}:{}),...(retrievalDebugEnabled?{retrievalFlow:retrievalDiagnostics.snapshot()}:{}),saved,errors:errors.slice(0,30)};
+  const stagingSearchDiagnosticsEnabled=isStagingSearchProviderDiagnosticsEnabled(process.env);
+  const details={searchApiCircuitOpen:searchClient.circuitOpen,searchApiCircuitReason:searchClient.circuitReason,backup:backupConfiguration,users:userCount,interests:interestCount,bridgeProvider:INTELLIGENCE_PROVIDER,bridgeModel:INTELLIGENCE_MODEL,bridgeJudgeProvider:'openai',bridgeOpenaiJudgeConfigured:OPENAI_BRIDGE_JUDGE_CONFIGURED,bridgeCallCap:Number(process.env.NEXUS_AI_MAX_CALLS_PER_RUN??4),aiBudgetConfigured:AI_BUDGET_CONFIGURED,aiDailyBudgetMicroUsd:AI_DAILY_BUDGET_UNITS,aiGlobalDailyBudgetMicroUsd:AI_GLOBAL_DAILY_BUDGET_UNITS,aiMonthlyBudgetMicroUsd:AI_MONTHLY_BUDGET_UNITS,skippedInterests,knowledgeExtractionEnabled:KNOWLEDGE_EXTRACTION_ENABLED,knowledgeBudgetConfigured:KNOWLEDGE_BUDGET_CONFIGURED,knowledgeSchemaAvailable,knowledgeExtractionBatches,knowledgeBudgetExhausted,knowledgeObservations,knowledgeEntities,knowledgeRelationships,knowledgeExtractionErrors:knowledgeExtractionErrors.slice(0,10),opportunityEngine:{persistenceAvailable:Boolean(schemaRow.opportunities&&schemaRow.opportunity_evidence),persistenceSchema:{opportunities:Boolean(schemaRow.opportunities),evidence:Boolean(schemaRow.opportunity_evidence)},knowledgeGraphAvailable,runs:opportunityRuns,signalsScanned:opportunitySignalsScanned,candidates:opportunityCandidates,opportunities:opportunityItems,persisted:opportunityPersisted,validated:opportunityValidated,actionable:opportunityActionable,samples:opportunitySamples,errors:opportunityErrors.slice(0,10)},individualQueries,individualResults,searchEvaluationWrites,searchEvaluationRejected,searchEvaluationErrors:searchEvaluationErrors.slice(0,10),synergyQueries,synergyResults,bridgePlans,bridgeCandidatesPrepared,bridgeJudged,bridgeAccepted,bridgeAcceptedAI,bridgeAcceptedFallback,bridgeAcceptedSamples,bridgeEvaluationWrites,bridgeEvaluationRejected,bridgeEvaluationErrors:bridgeEvaluationErrors.slice(0,10),coreObservationAvailable,coreObservationWrites,coreObservationErrors:coreObservationErrors.slice(0,10),bridgeStats:bridgeDiscovery.getStats(),pairDiagnostics:pairDiagnostics.slice(0,MAX_PAIRS),...(stagingSearchDiagnosticsEnabled?{searchApiProviders:retrievalDiagnostics.searchApiProviderSummary(),searchApiQueryKinds:retrievalDiagnostics.searchApiQueryKindSummary()}:{}),...(retrievalDebugEnabled?{retrievalFlow:retrievalDiagnostics.snapshot()}:{}),saved,errors:errors.slice(0,30)};
   details.judgeDecisionDiagnostics=judgeDecisionDiagnostics;
   await client.query("UPDATE nexus_worker_runs SET status=$2,finished_at=NOW(),details=$3 WHERE id=$1",[runId,errors.length?'partial':'success',JSON.stringify(details)]);
+  const queryKindLog=formatStagingSearchQueryKindLog(details.searchApiQueryKinds,process.env);if(queryKindLog)console.log(queryKindLog);
   console.log('NEXUS_WORKER completed '+JSON.stringify(details));
  }catch(error){
   if(runId!==null)await client.query("UPDATE nexus_worker_runs SET status='failed',finished_at=NOW(),error=$2 WHERE id=$1",[runId,String(error).slice(0,1000)]).catch(()=>{});

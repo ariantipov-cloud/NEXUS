@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {extractOpportunitySignals} from './opportunity-gap-detector.mjs';
-import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildCompactInterestQuery,selectExpandedBridgeQuery,buildSingleInterestJudgeGroups,buildPerInterestJudgeGroups,matchesWorkerInterest,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,buildBridgeEvidenceSnippet,saveCoreObservation,saveOpenAIBridgeEvaluation,saveOpenAISearchEvaluation,ensureSchema,extractAndPersistKnowledge,buildProfileInterestRows,resolveProfileLocation,buildOpportunitySignalBatch,buildSearchApiUrl,createSearchApiClient,createRetrievalFlowDiagnostics,appendRunJudgeDecision,formatSafeJudgeDecisionLog,isStagingRetrievalDebugEnabled,isStagingSearchProviderDiagnosticsEnabled,resolveWorkerAiBudgetLimits} from './railway-worker.mjs';
+import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildCompactInterestQuery,selectExpandedBridgeQuery,buildSingleInterestJudgeGroups,buildPerInterestJudgeGroups,matchesWorkerInterest,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,buildBridgeEvidenceSnippet,saveCoreObservation,saveOpenAIBridgeEvaluation,saveOpenAISearchEvaluation,ensureSchema,extractAndPersistKnowledge,buildProfileInterestRows,resolveProfileLocation,buildOpportunitySignalBatch,buildSearchApiUrl,createSearchApiClient,createRetrievalFlowDiagnostics,appendRunJudgeDecision,formatSafeJudgeDecisionLog,formatStagingSearchQueryKindLog,isStagingRetrievalDebugEnabled,isStagingSearchProviderDiagnosticsEnabled,resolveWorkerAiBudgetLimits} from './railway-worker.mjs';
 import {createBridgeDiscovery} from './bridge-discovery.mjs';
 
 test('worker AI per-user defaults match global caps and stricter overrides remain bounded',()=>{
@@ -68,6 +68,35 @@ test('retrieval flow diagnostics count each provider at the correct evidence sta
   {provider:'github',fetched:2,hasPrimarySourceText:2,uniqueCandidates:1,eligibleAfterPrefilter:1,sentToJudge:1,accepted:0},
   {provider:'hackernews',fetched:1,hasPrimarySourceText:1,uniqueCandidates:1,eligibleAfterPrefilter:1,sentToJudge:1,accepted:1}
  ]);
+});
+test('staging search diagnostics attribute bounded raw and returned counts by query kind without logging source data',()=>{
+ const diagnostics=createRetrievalFlowDiagnostics(),privateQuery='PRIVATE INTEREST QUERY',privateUrl='https://example.test/private-path',privateText='PRIVATE SOURCE BODY';
+ diagnostics.recordProviderRuns([
+  {provider:'github',query:privateQuery,count:2,durationMs:12,error:null,url:privateUrl},
+  {provider:'hackernews',query:privateQuery,count:0,durationMs:8,error:{message:'PRIVATE ERROR '+privateUrl}}
+ ],'interest');
+ diagnostics.recordFetched([
+  {provider:'github',url:privateUrl,title:'PRIVATE TITLE',snippet:'PRIVATE SNIPPET',primarySourceText:privateText,userId:'PRIVATE USER'},
+  {provider:'github',url:'https://example.test/no-text',title:'Second',primarySourceText:'  '}
+ ],'interest');
+ diagnostics.recordProviderRuns([{provider:'github',query:privateQuery,count:5}],'pair_primary');
+ diagnostics.recordFetched([{provider:'github',url:privateUrl,title:'PRIVATE TITLE',primarySourceText:privateText}],'pair_primary');
+ diagnostics.recordProviderRuns([{provider:'github',query:privateQuery,count:8},{provider:'github',query:privateQuery,count:2000000}],'pair_expanded');
+ const rows=diagnostics.searchApiQueryKindSummary();
+ assert.deepEqual(rows,[
+  {queryKind:'interest',provider:'github',calls:1,rawResults:2,returnedResults:2,returnedWithPrimarySourceText:1},
+  {queryKind:'interest',provider:'hackernews',calls:1,rawResults:0,returnedResults:0,returnedWithPrimarySourceText:0},
+  {queryKind:'pair_expanded',provider:'github',calls:2,rawResults:1000008,returnedResults:0,returnedWithPrimarySourceText:0},
+  {queryKind:'pair_primary',provider:'github',calls:1,rawResults:5,returnedResults:1,returnedWithPrimarySourceText:1}
+ ]);
+ const line=formatStagingSearchQueryKindLog(rows,{RAILWAY_ENVIRONMENT_NAME:'staging'});
+ assert.match(line,/^NEXUS_SEARCH_QUERY_KIND /);
+ const logged=JSON.parse(line.slice('NEXUS_SEARCH_QUERY_KIND '.length));
+ assert.deepEqual(logged,rows);
+ assert.equal(formatStagingSearchQueryKindLog(rows,{RAILWAY_ENVIRONMENT_NAME:'production'}),null);
+ assert.equal(formatStagingSearchQueryKindLog(rows,{}),null);
+ for(const forbidden of [privateQuery,privateUrl,privateText,'PRIVATE TITLE','PRIVATE SNIPPET','PRIVATE ERROR','PRIVATE USER','userId','primarySourceText','sourceText','snippet','title','url','error','durationMs'])assert.equal(line.includes(forbidden),false,forbidden);
+ for(const entry of logged)assert.deepEqual(Object.keys(entry).sort(),['calls','provider','queryKind','rawResults','returnedResults','returnedWithPrimarySourceText'].sort());
 });
 test('invalid and unsafe URLs are rejected',()=>{assert.equal(canonicalUrl('not a url'),null);assert.equal(canonicalUrl('javascript:alert(1)'),null);assert.equal(canonicalUrl('ftp://example.test/file'),null);assert.equal(canonicalUrl('https://WWW.Example.test:443/a/?utm_source=x#top'),'https://example.test/a');});
 test('synergy query explicitly combines two distinct interests without adding language bias',()=>{assert.equal(buildSynergyQuery('походы','фотография'),'походы фотография');assert.equal(buildSynergyQuery('cycling','cycling'),'');assert.equal(buildSynergyQuery('','photography'),'');});
