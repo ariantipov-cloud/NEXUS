@@ -142,3 +142,23 @@ test('active intention listing excludes expired records while other status listi
  assert.deepEqual(calls[0].params,['tenant-a','active']);
  assert.deepEqual(calls[1].params,['tenant-a',null]);
 });
+
+test('OpenAI bridge rejection cache is tenant-scoped and persists only fingerprint, outcome and timestamp',async()=>{
+ const calls=[],fingerprint='a'.repeat(64);
+ const repo=createPostgresRepositories({async query(sql,params=[]){calls.push({sql,params});return{rows:sql.startsWith('SELECT 1 FROM nexus_openai_judge_rejection_cache')?[{'?column?':1}]:sql.startsWith('INSERT INTO nexus_openai_judge_rejection_cache')?[{evaluation_fingerprint:fingerprint}]:[],rowCount:1};}});
+ assert.equal(await repo.openAiJudgeRejections.hasRejected({userId:'tenant-a',fingerprint}),true);
+ assert.match(calls[0].sql,/WHERE user_id=\$1 AND evaluation_fingerprint=\$2 AND outcome='rejected'/);
+ assert.deepEqual(calls[0].params,['tenant-a',fingerprint]);
+ assert.equal(await repo.openAiJudgeRejections.recordRejected({userId:'tenant-a',fingerprint}),true);
+ assert.match(calls[1].sql,/ON CONFLICT\(user_id,evaluation_fingerprint\) DO NOTHING/);
+ assert.deepEqual(calls[1].params,['tenant-a',fingerprint]);
+ for(const call of calls)assert.doesNotMatch(call.sql,/\b(url|source|text|interest|location|quote|reason|prompt|content)\b/i);
+ assert.equal(JSON.stringify(calls).includes('primarySourceText'),false);
+});
+
+test('OpenAI bridge rejection cache refuses missing tenant identity or malformed fingerprints',async()=>{
+ const repo=createPostgresRepositories({async query(){throw Error('should not query');}}),valid='b'.repeat(64);
+ await assert.rejects(()=>repo.openAiJudgeRejections.hasRejected({userId:'',fingerprint:valid}),/Authenticated userId/);
+ await assert.rejects(()=>repo.openAiJudgeRejections.hasRejected({userId:'tenant-a',fingerprint:'not-a-hash'}),/SHA-256 evaluation fingerprint/);
+ await assert.rejects(()=>repo.openAiJudgeRejections.recordRejected({userId:'tenant-a',fingerprint:'f'.repeat(63)}),/SHA-256 evaluation fingerprint/);
+});

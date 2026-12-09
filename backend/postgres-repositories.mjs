@@ -66,5 +66,17 @@ export function createPostgresRepositories(db){
    return {status:String(row.status),startedAt:row.started_at,finishedAt:row.finished_at,acceptedByAI:Number.isSafeInteger(count)&&count>=0?count:null};
   }catch(error){if(error?.code==='42P01')return null;throw error;}
  }};
- return {profiles,intentions,observations,matches,feedback,opportunities,workerRuns};
+ const openAiJudgeRejections={
+  async hasRejected({userId,fingerprint}={}){
+   if(typeof userId!=='string'||!userId.trim())throw new TypeError('Authenticated userId is required');
+   if(typeof fingerprint!=='string'||!/^[a-f0-9]{64}$/.test(fingerprint))throw new TypeError('A SHA-256 evaluation fingerprint is required');
+   return Boolean(one(await db.query("SELECT 1 FROM nexus_openai_judge_rejection_cache WHERE user_id=$1 AND evaluation_fingerprint=$2 AND outcome='rejected' LIMIT 1",[userId,fingerprint])));
+  },
+  async recordRejected({userId,fingerprint}={}){
+   if(typeof userId!=='string'||!userId.trim())throw new TypeError('Authenticated userId is required');
+   if(typeof fingerprint!=='string'||!/^[a-f0-9]{64}$/.test(fingerprint))throw new TypeError('A SHA-256 evaluation fingerprint is required');
+   return Boolean(one(await db.query("INSERT INTO nexus_openai_judge_rejection_cache(user_id,evaluation_fingerprint) VALUES($1,$2) ON CONFLICT(user_id,evaluation_fingerprint) DO NOTHING RETURNING evaluation_fingerprint",[userId,fingerprint])));
+  }
+ };
+ return {profiles,intentions,observations,matches,feedback,opportunities,workerRuns,openAiJudgeRejections};
 }

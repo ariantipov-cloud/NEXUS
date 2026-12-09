@@ -600,3 +600,99 @@ test('OpenAI rate limit cools down only OpenAI while Grok planning can continue'
  assert.equal(later[0].mode,'grok',JSON.stringify({later,stats:planner.getStats(),calls}));
  assert.ok(planner.getStats().judgeFallbackReasons.some(reason=>/openai_http_429/.test(reason)));
 });
+
+function memoryJudgeRejectionCache(){
+ const entries=new Set(),calls={reads:0,writes:0};
+ const key=({userId,fingerprint})=>String(userId)+'\0'+fingerprint;
+ return{calls,async hasRejected(input){calls.reads++;return entries.has(key(input));},async recordRejected(input){calls.writes++;entries.add(key(input));return true;}};
+}
+function openAiRejectionResponse(body){
+ const request=JSON.parse(body),payload=JSON.parse(request.messages.at(-1).content);
+ return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({results:payload.candidates.map(candidate=>({id:candidate.id,relevant:false,score:.18,reason:'The source does not directly support both supplied interests.',evidenceQuote:''}))})}}],usage:{prompt_tokens:200,completion_tokens:40}}),{status:200});
+}
+function openAiRejectionGroup({id='group-a',candidate={},interestA='small business automation',interestB='founder operations',location='Berlin, Germany'}={}){
+ return{id,interestA,interestB,location,bridge:'ignored by judge',candidates:[{url:'https://WWW.example.test/reports/ai?utm_source=feed#top',primarySourceText:'The <b>startup</b> uses AI automation for support and reduces manual work.',provider:'github',publishedAt:'2026-12-09T00:00:00.000Z',...candidate}]};
+}
+function openAiRejectionEngine({cache,fetchImpl,budgetStore,model='gpt-5.4-mini',provider='openai',baseUrl,policyVersion,maxOutputTokens=4096}={}){
+ return createBridgeDiscovery({apiKey:'planner-fixture',provider:'grok',judgeProviderConfig:{provider,apiKey:'judge-fixture',model,...(baseUrl?{baseUrl}:{}),maxOutputTokens,estimatedCallUnits:1000,inputMicroUsdPer1kTokens:100,outputMicroUsdPer1kTokens:200},judgeRejectionCache:cache,judgePolicyVersion:policyVersion,maxCallsPerRun:8,fetchImpl:fetchImpl??fetch,budgetStore:budgetStore??testBudgetStore});
+}
+
+test('tenant-scoped OpenAI rejection cache skips an exact normalized evaluation repeat only',async()=>{
+ const cache=memoryJudgeRejectionCache(),reservations=[],outbound=[];let fetchCalls=0;
+ const budgetStore={async reserve(args){reservations.push(args);return{id:'reservation-'+reservations.length};},async settle(){return{settled:true};},async release(){return true;}};
+ const fetchImpl=async(url,init)=>{fetchCalls++;outbound.push({endpoint:String(url),body:JSON.parse(init.body)});return openAiRejectionResponse(init.body);};
+ const evaluate=async({userId='tenant-a',group=openAiRejectionGroup(),model,provider='openai',baseUrl,policyVersion,maxOutputTokens}={})=>openAiRejectionEngine({cache,fetchImpl,budgetStore,model,provider,baseUrl,policyVersion,maxOutputTokens}).judgeBatch([group],{userId});
+ const first=openAiRejectionEngine({cache,fetchImpl,budgetStore});
+ assert.deepEqual(await first.judgeBatch([openAiRejectionGroup()],{userId:'tenant-a'}),[]);
+ assert.equal(fetchCalls,1,JSON.stringify(first.getStats()));
+ assert.equal(JSON.parse(outbound[0].body.messages.at(-1).content).candidates[0].url,'https://WWW.example.test/reports/ai?utm_source=feed#top');
+ assert.deepEqual(cache.calls,{reads:1,writes:1});
+ const equivalent=openAiRejectionGroup({id:'different-group-id',candidate:{primarySourceText:'The startup uses AI automation for support and reduces manual work.',title:'Different display title'}});
+ assert.deepEqual(await evaluate({group:equivalent}),[]);
+ assert.equal(fetchCalls,1,'the exact request URL, normalized source text and stable judge context reuse the same tenant cache entry; group/index ids are excluded');
+ assert.equal(reservations.length,1,'a cache hit skips the OpenAI budget reservation and request');
+ const changed=[
+  {userId:'tenant-b'},
+  {group:openAiRejectionGroup({candidate:{primarySourceText:'The startup now automates warehouse operations with AI.'}})},
+  {group:openAiRejectionGroup({interestA:'retail inventory automation'})},
+  {group:openAiRejectionGroup({location:'Paris, France'})},
+  {group:openAiRejectionGroup({candidate:{url:'https://example.test/reports/ai'}})},
+  {group:openAiRejectionGroup({candidate:{provider:'hackernews'}})},
+  {group:openAiRejectionGroup({candidate:{publishedAt:'2026-12-10T00:00:00.000Z'}})},
+  {model:'gpt-5.4'},
+  {baseUrl:'https://judge-proxy.example/v1'},
+  {maxOutputTokens:2048},
+  {policyVersion:'nexus-openai-bridge-relevance-v2'},
+  {provider:'grok'}
+ ];
+ for(const variant of changed){const before=fetchCalls;await evaluate(variant);assert.equal(fetchCalls,before+1,'changed tenant, source, exact request URL, judge context, model, endpoint, provider or policy must not be suppressed');if(variant.group?.candidates?.[0]?.url)assert.equal(JSON.parse(outbound.at(-1).body.messages.at(-1).content).candidates[0].url,variant.group.candidates[0].url);if(variant.baseUrl)assert.equal(outbound.at(-1).endpoint,'https://judge-proxy.example/v1/chat/completions');}
+ assert.equal(fetchCalls,1+changed.length);
+ assert.equal(reservations.length,fetchCalls);
+ assert.equal(cache.calls.writes,changed.length,'each changed OpenAI evaluation is stored, while a non-OpenAI provider is never cached');
+});
+
+test('OpenAI rejection cache does not store missing or invalid decisions, API errors, cooldowns or budget denials',async()=>{
+ const group=openAiRejectionGroup(),missingCache=memoryJudgeRejectionCache();let missingCalls=0;
+ const missing=()=>openAiRejectionEngine({cache:missingCache,fetchImpl:async()=>{missingCalls++;return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({results:[]})}}],usage:{prompt_tokens:100,completion_tokens:20}}),{status:200});}});
+ await missing().judgeBatch([group],{userId:'tenant-a'});
+ await missing().judgeBatch([group],{userId:'tenant-a'});
+ assert.equal(missingCalls,2);
+ assert.equal(missingCache.calls.writes,0);
+
+ const invalidCache=memoryJudgeRejectionCache();let invalidCalls=0;
+ const invalid=()=>openAiRejectionEngine({cache:invalidCache,fetchImpl:async()=>{invalidCalls++;return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({results:[{id:'0',relevant:false,score:'low',reason:'invalid score type'}]})}}]}),{status:200});}});
+ await invalid().judgeBatch([group],{userId:'tenant-a'});
+ await invalid().judgeBatch([group],{userId:'tenant-a'});
+ assert.equal(invalidCalls,2);
+ assert.equal(invalidCache.calls.writes,0);
+
+ const apiErrorCache=memoryJudgeRejectionCache();let apiErrorCalls=0;
+ const apiError=openAiRejectionEngine({cache:apiErrorCache,fetchImpl:async()=>{apiErrorCalls++;return new Response('unavailable',{status:503});}});
+ await apiError.judgeBatch([group],{userId:'tenant-a'});
+ assert.equal(apiErrorCalls,1);
+ assert.equal(apiErrorCache.calls.writes,0);
+
+ const cooldownCache=memoryJudgeRejectionCache();let cooldownCalls=0;
+ const cooldown=openAiRejectionEngine({cache:cooldownCache,fetchImpl:async()=>{cooldownCalls++;return new Response('rate limited',{status:429,headers:{'retry-after':'300'}});}});
+ await cooldown.judgeBatch([group],{userId:'tenant-a'});
+ await cooldown.judgeBatch([group],{userId:'tenant-a'});
+ assert.equal(cooldownCalls,1);
+ assert.equal(cooldownCache.calls.writes,0);
+
+ const deniedCache=memoryJudgeRejectionCache();let deniedCalls=0;
+ const denied=openAiRejectionEngine({cache:deniedCache,budgetStore:{async reserve(){return null;},async settle(){throw Error('unexpected');},async release(){}},fetchImpl:async()=>{deniedCalls++;throw Error('budget denial must not call OpenAI');}});
+ await denied.judgeBatch([group],{userId:'tenant-a'});
+ assert.equal(deniedCalls,0);
+ assert.equal(deniedCache.calls.writes,0);
+});
+
+test('OpenAI rejection cache lookup errors fail closed before budget reservation or provider request',async()=>{
+ let fetchCalls=0,reservations=0;
+ const planner=openAiRejectionEngine({cache:{async hasRejected(){throw Error('cache unavailable');},async recordRejected(){throw Error('unexpected cache write');}},budgetStore:{async reserve(){reservations++;return{id:'unexpected'};},async settle(){return{settled:true};},async release(){}},fetchImpl:async()=>{fetchCalls++;throw Error('provider request must not start');}});
+ const rows=await planner.judgeBatch([openAiRejectionGroup()],{userId:'tenant-a'});
+ assert.equal(fetchCalls,0);
+ assert.equal(reservations,0);
+ assert.equal(planner.getStats().judgeRejectionCacheErrors,1);
+ assert.ok(planner.getStats().judgeFallbackReasons.includes('openai_judge_rejection_cache_unavailable'));
+ assert.ok(rows.every(row=>row.bridgeMode==='lexical_fallback'));
+});
