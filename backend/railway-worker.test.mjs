@@ -1,13 +1,72 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {extractOpportunitySignals} from './opportunity-gap-detector.mjs';
-import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildCompactInterestQuery,selectExpandedBridgeQuery,buildSingleInterestJudgeGroups,buildPerInterestJudgeGroups,matchesWorkerInterest,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,buildBridgeEvidenceSnippet,saveCoreObservation,saveOpenAIBridgeEvaluation,saveOpenAISearchEvaluation,ensureSchema,extractAndPersistKnowledge,buildProfileInterestRows,resolveProfileLocation,buildOpportunitySignalBatch,buildSearchApiUrl,createSearchApiClient,createRetrievalFlowDiagnostics,appendRunJudgeDecision,formatSafeJudgeDecisionLog,formatStagingSearchQueryKindLog,formatStagingWorkerCompletionLog,hashStagingProviderQuery,isStagingRetrievalDebugEnabled,isStagingSearchProviderDiagnosticsEnabled,resolveWorkerAiBudgetLimits} from './railway-worker.mjs';
+import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildCompactInterestQuery,selectExpandedBridgeQuery,buildSingleInterestJudgeGroups,buildPerInterestJudgeGroups,matchesWorkerInterest,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,buildBridgeEvidenceSnippet,saveCoreObservation,saveOpenAIBridgeEvaluation,saveOpenAISearchEvaluation,ensureSchema,extractAndPersistKnowledge,buildProfileInterestRows,resolveProfileLocation,buildOpportunitySignalBatch,buildSearchApiUrl,createSearchApiClient,createRetrievalFlowDiagnostics,appendRunJudgeDecision,formatSafeJudgeDecisionLog,formatStagingSearchQueryKindLog,formatStagingWorkerCompletionLog,hashStagingProviderQuery,isStagingRetrievalDebugEnabled,isStagingSearchProviderDiagnosticsEnabled,resolveWorkerAiBudgetLimits,parseWorkerUserIds,loadWorkerUsers} from './railway-worker.mjs';
 import {createBridgeDiscovery} from './bridge-discovery.mjs';
 
 test('worker AI per-user defaults match global caps and stricter overrides remain bounded',()=>{
  assert.deepEqual(resolveWorkerAiBudgetLimits({}),{daily:1_000_000,globalDaily:1_000_000,monthly:30_000_000});
  assert.deepEqual(resolveWorkerAiBudgetLimits({NEXUS_AI_GLOBAL_DAILY_BUDGET_MICRO_USD:'400000',NEXUS_AI_DAILY_BUDGET_MICRO_USD:'600000',NEXUS_AI_MONTHLY_BUDGET_MICRO_USD:'12000000'}),{daily:400_000,globalDaily:400_000,monthly:12_000_000});
  assert.deepEqual(resolveWorkerAiBudgetLimits({NEXUS_AI_GLOBAL_DAILY_BUDGET_MICRO_USD:'2000000',NEXUS_AI_DAILY_BUDGET_MICRO_USD:'2000000',NEXUS_AI_MONTHLY_BUDGET_MICRO_USD:'35000000'}),{daily:1_000_000,globalDaily:1_000_000,monthly:30_000_000});
+});
+
+test('worker user ID allowlist is explicit, deduplicated, bounded, and distinguishes unset from invalid',()=>{
+ assert.equal(parseWorkerUserIds(undefined),null);
+ assert.deepEqual(parseWorkerUserIds(' test-tenant , test-other, test-tenant '),['test-tenant','test-other']);
+ for(const value of ['',', ,','test-tenant,,test-other','bad user id','x'.repeat(257)])assert.deepEqual(parseWorkerUserIds(value),[],`invalid allowlist: ${value}`);
+ assert.deepEqual(parseWorkerUserIds('test-one,test-two',1),[],'an allowlist larger than the worker cap fails closed');
+});
+
+test('worker loads only allowlisted users from demo, profile, and intention sources',async()=>{
+ const selected='synthetic-test-tenant',outsider='unrelated-tenant',calls=[];
+ const fixtures={
+  demo:[{id:selected},{id:outsider}],
+  profiles:[{user_id:selected,interests:['AI'],location:null,privacy:{}},{user_id:outsider,interests:['other'],location:null,privacy:{}}]
+ };
+ const client={query:async(sql,params=[])=>{
+  calls.push({sql,params});
+  if(sql.includes('FROM nexus_demo_users')){
+   assert.match(sql,/id::text = ANY\(\$1::text\[\]\)/);
+   return{rows:fixtures.demo.filter(row=>params[0].includes(String(row.id)))};
+  }
+  if(sql.includes('SELECT user_id,interests,location,privacy FROM nexus_user_profiles')){
+   assert.match(sql,/user_id = ANY\(\$1::text\[\]\)/);
+   return{rows:fixtures.profiles.filter(row=>params[0].includes(String(row.user_id)))};
+  }
+  if(sql.includes('SELECT title,keywords,status FROM nexus_intentions')){
+   assert.equal(params[0],selected);
+   return{rows:[{title:'AI automation',keywords:['AI'],status:'active'}]};
+  }
+  if(sql.includes('SELECT i.user_id FROM nexus_intentions')){
+   assert.match(sql,/i\.user_id=ANY\(\$1::text\[\]\)/);
+   return{rows:[]};
+  }
+  throw new Error(`unexpected worker user query: ${sql}`);
+ }};
+ const users=await loadWorkerUsers(client,{hasDemoUsers:true,hasProfiles:true,hasIntentions:true},10,parseWorkerUserIds(selected));
+ assert.deepEqual(users.map(user=>user.id),[selected]);
+ assert.deepEqual(users[0].intentions.map(item=>item.title),['AI automation']);
+ const sourceQueries=calls.filter(call=>call.sql.includes('nexus_demo_users')||call.sql.includes('nexus_user_profiles')||call.sql.includes('SELECT i.user_id'));
+ assert.equal(sourceQueries.length,3);
+ assert.ok(sourceQueries.every(call=>call.params[0].length===1&&call.params[0][0]===selected));
+ assert.equal(calls.some(call=>call.params[0]===outsider||(Array.isArray(call.params[0])&&call.params[0].includes(outsider))),false);
+});
+
+test('empty or invalid worker user allowlist returns no users without querying profile data',async()=>{
+ for(const value of ['', ' , ', 'valid-user,,other-user', 'bad user']){
+  let queries=0;
+  const users=await loadWorkerUsers({query:async()=>{queries++;throw new Error('should not query user records');}},{hasDemoUsers:true,hasProfiles:true,hasIntentions:true},10,parseWorkerUserIds(value));
+  assert.deepEqual(users,[]);
+  assert.equal(queries,0);
+ }
+});
+
+test('unset worker user allowlist preserves the legacy bounded selection query',async()=>{
+ let call;
+ const users=await loadWorkerUsers({query:async(sql,params)=>(call={sql,params},{rows:[{id:'existing-demo-user'}]})},{hasDemoUsers:true,hasProfiles:false,hasIntentions:false},7,null);
+ assert.deepEqual(users.map(user=>user.id),['existing-demo-user']);
+ assert.equal(call.sql,'SELECT id FROM nexus_demo_users ORDER BY created_at DESC LIMIT $1');
+ assert.deepEqual(call.params,[7]);
 });
 
 test('overlap requires evidence from the actual interest terms',()=>{

@@ -57,6 +57,15 @@ const KNOWLEDGE_PROVIDER_SUPPORTED=['openai','grok','xai'].includes(KNOWLEDGE_PR
 const KNOWLEDGE_EXTRACTION_ENABLED=process.env.NEXUS_KNOWLEDGE_EXTRACTION_ENABLED==='true'&&Boolean(KNOWLEDGE_API_KEY)&&KNOWLEDGE_BUDGET_CONFIGURED&&KNOWLEDGE_PROVIDER_SUPPORTED;
 const knowledgeExtractor=KNOWLEDGE_EXTRACTION_ENABLED?createOpenAICompatibleKnowledgeExtractor({baseUrl:process.env.NEXUS_KNOWLEDGE_API_BASE_URL??INTELLIGENCE_BASE_URL,apiKey:KNOWLEDGE_API_KEY,model:process.env.NEXUS_KNOWLEDGE_MODEL??INTELLIGENCE_MODEL,provider:KNOWLEDGE_PROVIDER,tokenLimitField:KNOWLEDGE_PROVIDER==='openai'?'max_completion_tokens':'max_tokens',inputMicroUsdPer1kTokens:KNOWLEDGE_INPUT_RATE,outputMicroUsdPer1kTokens:KNOWLEDGE_OUTPUT_RATE,costClass:'paid'}):null;
 const MAX_USERS=Number(process.env.NEXUS_WORKER_MAX_USERS??100);
+export function parseWorkerUserIds(value,maxUsers=MAX_USERS){
+ if(value===undefined)return null;
+ if(typeof value!=='string'||!Number.isSafeInteger(maxUsers)||maxUsers<1)return[];
+ const entries=value.split(',').map(id=>id.trim());
+ if(entries.some(id=>!id||id.length>256||/[,\s\u0000-\u001f\u007f]/u.test(id)))return[];
+ const ids=[...new Set(entries)];
+ return ids.length<=maxUsers?ids:[];
+}
+const WORKER_USER_IDS=parseWorkerUserIds(process.env.NEXUS_WORKER_USER_IDS,MAX_USERS);
 const MAX_INTERESTS=8;
 const MAX_PAIRS=Number(process.env.NEXUS_WORKER_MAX_PAIRS??6);
 const pool=new Pool({...postgresPoolOptions(process.env,DATABASE_URL),max:2,connectionTimeoutMillis:10000,idleTimeoutMillis:10000});
@@ -522,6 +531,45 @@ async function saveDiscovery(client,{userId,interestId=null,url,title,snippet,pr
   [userId,interestId,url,title.slice(0,500),snippet.slice(0,3000),provider,publishedAt??null,feedback]
  );
 }
+export async function loadWorkerUsers(client,{hasDemoUsers,hasProfiles,hasIntentions},maxUsers=MAX_USERS,userIds=WORKER_USER_IDS){
+ const scoped=userIds!==null;
+ if(scoped&&(!Array.isArray(userIds)||userIds.length===0))return[];
+ const selectedIds=scoped?[...new Set(userIds.map(id=>typeof id==='string'?id.trim():''))]:null;
+ if(scoped&&(selectedIds.some(id=>!id||id.length>256||/[,\s\u0000-\u001f\u007f]/u.test(id))||selectedIds.length>maxUsers))return[];
+ const userMap=new Map();
+ if(hasDemoUsers){
+  const query=scoped?'SELECT id FROM nexus_demo_users WHERE id::text = ANY($1::text[])':'SELECT id FROM nexus_demo_users ORDER BY created_at DESC LIMIT $1';
+  const demoUsers=await client.query(query,scoped?[selectedIds]:[maxUsers]);
+  for(const row of demoUsers.rows)userMap.set(String(row.id),{id:String(row.id),legacyId:row.id,profile:null,intentions:[]});
+ }
+ if(hasProfiles){
+  const query=scoped?'SELECT user_id,interests,location,privacy FROM nexus_user_profiles WHERE user_id = ANY($1::text[])':'SELECT user_id,interests,location,privacy FROM nexus_user_profiles ORDER BY updated_at DESC LIMIT $1';
+  const profileRows=await client.query(query,scoped?[selectedIds]:[maxUsers]);
+  for(const row of profileRows.rows){
+   const id=String(row.user_id),prior=userMap.get(id)??{id,legacyId:null,profile:null,intentions:[]};
+   prior.profile={interests:Array.isArray(row.interests)?row.interests:[],location:row.location??null,privacy:row.privacy??{}};
+   if(hasIntentions){
+    const intentionRows=await client.query("SELECT title,keywords,status FROM nexus_intentions WHERE user_id=$1 AND status='active' AND (expires_at IS NULL OR expires_at>now()) ORDER BY priority DESC,updated_at DESC LIMIT $2",[id,MAX_INTERESTS]);
+    prior.intentions=intentionRows.rows;
+   }
+   userMap.set(id,prior);
+  }
+ }
+ if(hasIntentions){
+  const intentionQuery=hasProfiles
+   ?scoped?"SELECT i.user_id FROM nexus_intentions i WHERE i.status='active' AND (i.expires_at IS NULL OR i.expires_at>now()) AND i.user_id=ANY($1::text[]) AND NOT EXISTS (SELECT 1 FROM nexus_user_profiles p WHERE p.user_id=i.user_id) GROUP BY i.user_id ORDER BY MAX(i.updated_at) DESC":"SELECT i.user_id FROM nexus_intentions i WHERE i.status='active' AND (i.expires_at IS NULL OR i.expires_at>now()) AND NOT EXISTS (SELECT 1 FROM nexus_user_profiles p WHERE p.user_id=i.user_id) GROUP BY i.user_id ORDER BY MAX(i.updated_at) DESC LIMIT $1"
+   :scoped?"SELECT user_id FROM nexus_intentions WHERE user_id=ANY($1::text[]) AND status='active' AND (expires_at IS NULL OR expires_at>now()) GROUP BY user_id ORDER BY MAX(updated_at) DESC":"SELECT user_id FROM nexus_intentions WHERE status='active' AND (expires_at IS NULL OR expires_at>now()) GROUP BY user_id ORDER BY MAX(updated_at) DESC LIMIT $1";
+  const intentionUsers=await client.query(intentionQuery,scoped?[selectedIds]:[maxUsers]);
+  for(const row of intentionUsers.rows){
+   const id=String(row.user_id),prior=userMap.get(id)??{id,legacyId:null,profile:null,intentions:[]};
+   const active=await client.query("SELECT title,keywords,status FROM nexus_intentions WHERE user_id=$1 AND status='active' AND (expires_at IS NULL OR expires_at>now()) ORDER BY priority DESC,updated_at DESC LIMIT $2",[id,MAX_INTERESTS]);
+   prior.intentions=active.rows;
+   userMap.set(id,prior);
+  }
+ }
+ const allowlist=scoped?new Set(selectedIds):null;
+ return[...userMap.values()].filter(user=>!allowlist||allowlist.has(String(user.id))).sort((a,b)=>Number(Boolean(b.intentions?.length))-Number(Boolean(a.intentions?.length))||Number(!b.profile)-Number(!a.profile)||Number(Boolean(b.profile))-Number(Boolean(a.profile))).slice(0,maxUsers);
+}
 export async function run(){
  const client=await pool.connect();
  let runId=null;
@@ -542,35 +590,7 @@ export async function run(){
   if(KNOWLEDGE_EXTRACTION_ENABLED&&knowledgeGraphAvailable){try{const schema=await client.query("SELECT to_regclass('nexus_provider_budget_usage') AS budget_usage,to_regclass('nexus_provider_budget_reservations') AS budget_reservations");const row=schema.rows[0]??{};knowledgeSchemaAvailable=Boolean(row.budget_usage&&row.budget_reservations);}catch{}}
   const schema=await client.query("SELECT to_regclass('nexus_demo_users') AS demo_users,to_regclass('nexus_demo_interests') AS demo_interests,to_regclass('nexus_user_profiles') AS profiles,to_regclass('nexus_intentions') AS intentions,to_regclass('nexus_opportunities') AS opportunities,to_regclass('nexus_opportunity_evidence') AS opportunity_evidence");
   const schemaRow=schema.rows[0]??{},hasDemoUsers=Boolean(schemaRow.demo_users),hasDemoInterests=Boolean(schemaRow.demo_interests),hasProfiles=Boolean(schemaRow.profiles),hasIntentions=Boolean(schemaRow.intentions);
-  const userMap=new Map();
-  if(hasDemoUsers){
-   const demoUsers=await client.query('SELECT id FROM nexus_demo_users ORDER BY created_at DESC LIMIT $1',[MAX_USERS]);
-   for(const row of demoUsers.rows)userMap.set(String(row.id),{id:String(row.id),legacyId:row.id,profile:null,intentions:[]});
-  }
-  if(hasProfiles){
-   const profileRows=await client.query('SELECT user_id,interests,location,privacy FROM nexus_user_profiles ORDER BY updated_at DESC LIMIT $1',[MAX_USERS]);
-   for(const row of profileRows.rows){
-    const id=String(row.user_id),prior=userMap.get(id)??{id,legacyId:null,profile:null,intentions:[]};
-    prior.profile={interests:Array.isArray(row.interests)?row.interests:[],location:row.location??null,privacy:row.privacy??{}};
-    if(hasIntentions){
-     const intentionRows=await client.query("SELECT title,keywords,status FROM nexus_intentions WHERE user_id=$1 AND status='active' AND (expires_at IS NULL OR expires_at>now()) ORDER BY priority DESC,updated_at DESC LIMIT $2",[id,MAX_INTERESTS]);
-     prior.intentions=intentionRows.rows;
-    }
-    userMap.set(id,prior);
-   }
-  }
-  if(hasIntentions){
-   const intentionUsers=await client.query(hasProfiles
-    ?"SELECT i.user_id FROM nexus_intentions i WHERE i.status='active' AND (i.expires_at IS NULL OR i.expires_at>now()) AND NOT EXISTS (SELECT 1 FROM nexus_user_profiles p WHERE p.user_id=i.user_id) GROUP BY i.user_id ORDER BY MAX(i.updated_at) DESC LIMIT $1"
-    :"SELECT user_id FROM nexus_intentions WHERE status='active' AND (expires_at IS NULL OR expires_at>now()) GROUP BY user_id ORDER BY MAX(updated_at) DESC LIMIT $1",[MAX_USERS]);
-   for(const row of intentionUsers.rows){
-    const id=String(row.user_id),prior=userMap.get(id)??{id,legacyId:null,profile:null,intentions:[]};
-    const active=await client.query("SELECT title,keywords,status FROM nexus_intentions WHERE user_id=$1 AND status='active' AND (expires_at IS NULL OR expires_at>now()) ORDER BY priority DESC,updated_at DESC LIMIT $2",[id,MAX_INTERESTS]);
-    prior.intentions=active.rows;
-    userMap.set(id,prior);
-   }
-  }
-  const users=[...userMap.values()].sort((a,b)=>Number(Boolean(b.intentions?.length))-Number(Boolean(a.intentions?.length))||Number(!b.profile)-Number(!a.profile)||Number(Boolean(b.profile))-Number(Boolean(a.profile))).slice(0,MAX_USERS);
+  const users=await loadWorkerUsers(client,{hasDemoUsers,hasProfiles,hasIntentions},MAX_USERS,WORKER_USER_IDS);
   let userCount=0,interestCount=0,skippedInterests=0,knowledgeExtractionBatches=0,knowledgeBudgetExhausted=0,knowledgeObservations=0,knowledgeEntities=0,knowledgeRelationships=0,knowledgeExtractionErrors=[],individualQueries=0,individualResults=0,synergyQueries=0,synergyResults=0,bridgePlans=0,bridgeCandidatesPrepared=0,bridgeJudged=0,bridgeAccepted=0,bridgeAcceptedAI=0,bridgeAcceptedFallback=0,coreObservationWrites=0,coreObservationErrors=[],searchEvaluationWrites=0,searchEvaluationRejected=0,searchEvaluationErrors=[],bridgeEvaluationWrites=0,bridgeEvaluationRejected=0,bridgeEvaluationErrors=[],saved=0,errors=[],pairDiagnostics=[],bridgeAcceptedSamples=[];
   let opportunityRuns=0,opportunitySignalsScanned=0,opportunityCandidates=0,opportunityItems=0,opportunityPersisted=0,opportunityValidated=0,opportunityActionable=0,opportunitySamples=[],opportunityErrors=[];
   for(const user of users){
