@@ -26,7 +26,7 @@ export function mapLegacySearchResults(result){
  const openAiEvaluated=result?.diagnostics?.aiProviders?.evaluator==='openai'&&result?.diagnostics?.rankingMode==='ai';
  return rows.map(row=>{
   const provider=String(row.provider??row.source??'unknown');
-  const primarySourceText=provider==='hackernews'?String(row.body??''):'';
+  const primarySourceText=['hackernews','github'].includes(provider)?String(row.body??''):'';
   const mapped={
    url:row.url??row.canonicalUrl??null,
    title:String(row.title??''),

@@ -7,11 +7,13 @@ test('maps core results to the legacy worker response contract',()=>{
  const rows=mapLegacySearchResults({results:[
   {url:'https://example.test/a',title:'A',body:'Evidence',provider:'gdelt',publishedAt:'2026-01-01',discoveryScore:.8},
   {url:'https://news.ycombinator.com/item?id=1',title:'Ask HN: security tools',body:'I need a dependency scanner for developer projects.',provider:'hackernews'},
+  {url:'https://github.com/example/project/issues/1',title:'Source issue',body:'The original issue describes the requested feature.',provider:'github'},
   {url:'javascript:alert(1)',title:'Unsafe'}
  ]});
- assert.equal(rows.length,2);
+ assert.equal(rows.length,3);
  assert.deepEqual(rows[0],{url:'https://example.test/a',title:'A',snippet:'Evidence',provider:'gdelt',publishedAt:'2026-01-01',relevance:.8});
  assert.equal(rows[1].primarySourceText,'I need a dependency scanner for developer projects.');
+ assert.equal(rows[2].primarySourceText,'The original issue describes the requested feature.');
  assert.equal(Object.hasOwn(rows[0],'primarySourceText'),false,'generic search snippets are not promoted to primary evidence');
 });
 test('normalized Hacker News body reaches worker primarySourceText unchanged',async()=>{
