@@ -1,8 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {extractOpportunitySignals} from './opportunity-gap-detector.mjs';
-import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildCompactInterestQuery,buildSingleInterestJudgeGroups,buildPerInterestJudgeGroups,matchesWorkerInterest,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,buildBridgeEvidenceSnippet,saveCoreObservation,saveOpenAIBridgeEvaluation,saveOpenAISearchEvaluation,ensureSchema,extractAndPersistKnowledge,buildProfileInterestRows,resolveProfileLocation,buildOpportunitySignalBatch,buildSearchApiUrl,createSearchApiClient,createRetrievalFlowDiagnostics,isStagingRetrievalDebugEnabled,isStagingSearchProviderDiagnosticsEnabled} from './railway-worker.mjs';
+import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildCompactInterestQuery,buildSingleInterestJudgeGroups,buildPerInterestJudgeGroups,matchesWorkerInterest,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,buildBridgeEvidenceSnippet,saveCoreObservation,saveOpenAIBridgeEvaluation,saveOpenAISearchEvaluation,ensureSchema,extractAndPersistKnowledge,buildProfileInterestRows,resolveProfileLocation,buildOpportunitySignalBatch,buildSearchApiUrl,createSearchApiClient,createRetrievalFlowDiagnostics,appendRunJudgeDecision,formatSafeJudgeDecisionLog,isStagingRetrievalDebugEnabled,isStagingSearchProviderDiagnosticsEnabled,resolveWorkerAiBudgetLimits} from './railway-worker.mjs';
 import {createBridgeDiscovery} from './bridge-discovery.mjs';
+
+test('worker AI per-user defaults match global caps and stricter overrides remain bounded',()=>{
+ assert.deepEqual(resolveWorkerAiBudgetLimits({}),{daily:1_000_000,globalDaily:1_000_000,monthly:30_000_000});
+ assert.deepEqual(resolveWorkerAiBudgetLimits({NEXUS_AI_GLOBAL_DAILY_BUDGET_MICRO_USD:'400000',NEXUS_AI_DAILY_BUDGET_MICRO_USD:'600000',NEXUS_AI_MONTHLY_BUDGET_MICRO_USD:'12000000'}),{daily:400_000,globalDaily:400_000,monthly:12_000_000});
+ assert.deepEqual(resolveWorkerAiBudgetLimits({NEXUS_AI_GLOBAL_DAILY_BUDGET_MICRO_USD:'2000000',NEXUS_AI_DAILY_BUDGET_MICRO_USD:'2000000',NEXUS_AI_MONTHLY_BUDGET_MICRO_USD:'35000000'}),{daily:1_000_000,globalDaily:1_000_000,monthly:30_000_000});
+});
 
 test('overlap requires evidence from the actual interest terms',()=>{
  assert.equal(overlap('photography','Photography workshop for beginners').coverage,1);
@@ -12,6 +18,28 @@ test('overlap requires evidence from the actual interest terms',()=>{
 });
 test('canonical URLs remove tracking parameters and fragments',()=>{
  assert.equal(canonicalUrl('https://EXAMPLE.com/event?utm_source=x&id=7#top'),'https://example.com/event?id=7');
+});
+test('run-level judge diagnostics hash canonical URLs, retain only safe fields, and cap entries at six',()=>{
+ const decisions=[];
+ assert.equal(appendRunJudgeDecision(decisions,{sourceUrl:'https://WWW.example.test/item?utm_source=worker#top',relevant:false,score:.123456,quoteMatchesSource:false,accepted:false,reasonCode:'judge_rejected'}),true);
+ assert.equal(appendRunJudgeDecision(decisions,{sourceUrl:'https://example.test/item',relevant:false,score:.123456,quoteMatchesSource:false,accepted:false,reasonCode:'judge_rejected'}),true);
+ assert.equal(decisions[0].candidateHash,decisions[1].candidateHash,'tracking parameters and fragments do not change the candidate hash');
+ assert.deepEqual(decisions[0],{candidateHash:decisions[1].candidateHash,sourceHost:'example.test',relevant:false,score:.123,quoteMatchesSource:false,accepted:false,outcome:'rejected',reasonCode:'judge_rejected'});
+ assert.equal(JSON.stringify(decisions).includes('https://'),false);
+ assert.equal(JSON.stringify(decisions).includes('secret'),false);
+ for(let i=decisions.length;i<6;i++)assert.equal(appendRunJudgeDecision(decisions,{sourceUrl:'https://example.test/'+i,relevant:null,score:null,quoteMatchesSource:i===2?null:false,accepted:false,reasonCode:'missing_judge_result'}),true);
+ assert.equal(appendRunJudgeDecision(decisions,{sourceUrl:'https://example.test/seventh',relevant:false,score:.1,quoteMatchesSource:false,accepted:false,reasonCode:'judge_rejected'}),false);
+ assert.equal(decisions.length,6);
+ assert.deepEqual(decisions[2],{candidateHash:decisions[2].candidateHash,sourceHost:'example.test',relevant:null,score:null,quoteMatchesSource:null,accepted:false,outcome:'rejected',reasonCode:'missing_judge_result'});
+});
+test('judge decision logs use the safe run-level sanitizer and omit raw decision fields',()=>{
+ const line=formatSafeJudgeDecisionLog({sourceUrl:'https://WWW.example.test/private/path?token=secret#quote',relevant:false,score:.123456,quoteMatchesSource:false,accepted:false,reasonCode:'judge_rejected',reason:'RAW JUDGE EXPLANATION',quote:'RAW SOURCE QUOTE',sourceText:'RAW PRIMARY SOURCE TEXT',userId:'private-user',apiKey:'private-key'});
+ assert.match(line,/^NEXUS_AI_JUDGE_DECISION /);
+ const entry=JSON.parse(line.slice('NEXUS_AI_JUDGE_DECISION '.length));
+ assert.deepEqual(Object.keys(entry).sort(),['accepted','candidateHash','quoteMatchesSource','reasonCode','relevant','score','sourceHost'].sort());
+ assert.deepEqual(entry,{candidateHash:entry.candidateHash,sourceHost:'example.test',relevant:false,score:.123,quoteMatchesSource:false,accepted:false,reasonCode:'judge_rejected'});
+ for(const forbidden of ['https://','private/path','token=secret','RAW JUDGE EXPLANATION','RAW SOURCE QUOTE','RAW PRIMARY SOURCE TEXT','private-user','private-key'])assert.equal(line.includes(forbidden),false,forbidden);
+ for(const forbiddenKey of ['sourceUrl','reason','quote','sourceText','userId','apiKey'])assert.equal(Object.hasOwn(entry,forbiddenKey),false,forbiddenKey);
 });
 test('retrieval flow diagnostics count each provider at the correct evidence stages',async()=>{
  assert.equal(isStagingRetrievalDebugEnabled({NEXUS_DEBUG_RETRIEVAL_FLOW:'true',RAILWAY_ENVIRONMENT_NAME:'staging'}),true);

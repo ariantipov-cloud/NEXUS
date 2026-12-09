@@ -12,8 +12,8 @@ import {postgresPoolOptions} from './postgres-ssl.mjs';
 const {Pool}=pg;
 const isMainModule=Boolean(process.argv[1])&&resolve(fileURLToPath(import.meta.url))===resolve(process.argv[1]);
 const PUBLIC_DIR=resolve(dirname(fileURLToPath(import.meta.url)),'public');
-const STATIC_ASSETS=new Map([['/','index.html'],['/index.html','index.html'],['/app.js','app.js'],['/styles.css','styles.css'],['/manifest.webmanifest','manifest.webmanifest'],['/sw.js','sw.js']]);
-const STATIC_TYPES={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.webmanifest':'application/manifest+json','.json':'application/json'};
+const STATIC_ASSETS=new Map([['/','index.html'],['/index.html','index.html'],['/app.js','app.js'],['/feed-status.mjs','feed-status.mjs'],['/styles.css','styles.css'],['/manifest.webmanifest','manifest.webmanifest'],['/sw.js','sw.js']]);
+const STATIC_TYPES={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.webmanifest':'application/manifest+json','.json':'application/json'};
 async function staticAsset(pathname){const name=STATIC_ASSETS.get(pathname);if(!name)return null;try{const body=await readFile(resolve(PUBLIC_DIR,name));return{name,body};}catch{return null;}}
 const json=(status,body)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store'}});
 function tokenMatches(expected,provided){

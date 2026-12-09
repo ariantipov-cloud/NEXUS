@@ -77,6 +77,22 @@ test('persisted opportunity restores rank breakdown, commercial thesis, evidence
  assert.equal(result.explanations[0].code,'evidence_coverage');
 });
 
+test('latest completed Worker run returns a safe result summary and excludes running rows',async()=>{
+ let query='';
+ const startedAt=new Date('2026-12-09T15:04:00.000Z'),finishedAt=new Date('2026-12-09T15:06:46.000Z');
+ const db={async query(sql){query=sql;return{rows:[{status:'success',started_at:startedAt,finished_at:finishedAt,accepted_by_ai:'0'}]};}};
+ const run=await createPostgresRepositories(db).workerRuns.latestCompleted();
+ assert.deepEqual(run,{status:'success',startedAt,finishedAt,acceptedByAI:0});
+ assert.match(query,/FROM nexus_worker_runs WHERE finished_at IS NOT NULL ORDER BY finished_at DESC,id DESC LIMIT 1/);
+ assert.match(query,/details->>'bridgeAcceptedAI'/);
+ assert.doesNotMatch(JSON.stringify(run),/details|userId|token|secret/i);
+});
+
+test('latest completed Worker run is optional before the worker table exists',async()=>{
+ const db={async query(){const error=new Error('relation does not exist');error.code='42P01';throw error;}};
+ assert.equal(await createPostgresRepositories(db).workerRuns.latestCompleted(),null);
+});
+
 test('intention updates write only permitted columns inside the owner predicate',async()=>{
  let captured;
  const row={id:'intent-a',user_id:'tenant-a',title:'Grid storage',description:'updated',keywords:'["renewables"]',category:'research',location:null,status:'active',priority:5,expires_at:null,created_at:new Date(),updated_at:new Date()};

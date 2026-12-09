@@ -13,7 +13,7 @@ function isStaleHackerNewsObservation(candidate,now=Date.now()){
  const publishedAt=value instanceof Date?value.getTime():typeof value==='number'?(value<1e12?value*1000:value):Date.parse(value??'');
  return !Number.isFinite(publishedAt)||publishedAt<now-30*86400000;
 }
-export function createDiscoveryService({profiles,intentions,observations,matches,feedback,knowledge=null,opportunities=null,engine=createDiscoveryEngine(),opportunityEngine=createOpportunityEngine()}){
+export function createDiscoveryService({profiles,intentions,observations,matches,feedback,knowledge=null,opportunities=null,workerRuns=null,engine=createDiscoveryEngine(),opportunityEngine=createOpportunityEngine()}){
  if(!profiles||!intentions||!observations||!matches||!feedback)throw new TypeError('All repositories are required');
  return {
   async getContext(userId){requireUser(userId);const [profile,activeIntentions]=await Promise.all([profiles.get(userId),intentions.list(userId,{status:'active'})]);return profileContext(profile??{userId},activeIntentions);},
@@ -84,7 +84,9 @@ export function createDiscoveryService({profiles,intentions,observations,matches
    const savedOpportunities=[];
    for(const opportunity of opportunityResult.items){const saved=opportunities?.upsert?await opportunities.upsert(userId,opportunity):null;savedOpportunities.push({...opportunity,id:saved?.id??opportunity.id,recordId:saved?.id??null,firstSeen:saved?.firstSeen??null,lastSeen:saved?.lastSeen??null});}
    const expiredOpportunities=opportunities?.expireStale?await opportunities.expireStale(userId,{staleDays:45}):0;
-   return {items:persisted,opportunities:savedOpportunities,scanned:recent.length,matched:persisted.length,diagnostics:{...result.diagnostics,feedbackEventsUsed:feedbackEvents.length,suppressedCount:allRecent.length-feedbackFiltered.length,staleHackerNewsCount,personalizedRanking:!!rankingModel,opportunityEngine:opportunityResult.diagnostics,opportunityCandidatePool:opportunitySignals.length,opportunityFeedbackEventsUsed:opportunityFeedback.length,opportunityLearning:learningAllowed&&opportunityFeedback.length>0,expiredOpportunities}};
+   const completedWorkerRun=workerRuns?.latestCompleted?await workerRuns.latestCompleted():null;
+   const latestWorkerRun=completedWorkerRun?{status:completedWorkerRun.status,startedAt:completedWorkerRun.startedAt,finishedAt:completedWorkerRun.finishedAt,acceptedByAI:completedWorkerRun.acceptedByAI??null}:null;
+   return {items:persisted,opportunities:savedOpportunities,scanned:recent.length,matched:persisted.length,latestWorkerRun,diagnostics:{...result.diagnostics,feedbackEventsUsed:feedbackEvents.length,suppressedCount:allRecent.length-feedbackFiltered.length,staleHackerNewsCount,personalizedRanking:!!rankingModel,opportunityEngine:opportunityResult.diagnostics,opportunityCandidatePool:opportunitySignals.length,opportunityFeedbackEventsUsed:opportunityFeedback.length,opportunityLearning:learningAllowed&&opportunityFeedback.length>0,expiredOpportunities}};
   },
   async recordFeedback(userId,input){requireUser(userId);const event=normalizeFeedback({...input,userId});const owned=await matches.getForUser(userId,event.candidateId);if(!owned)throw new Error('Candidate not found for this user');return feedback.insert(userId,{...event,candidateId:owned.id});},
   async recordOpportunityFeedback(userId,input){

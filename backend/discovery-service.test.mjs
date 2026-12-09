@@ -124,9 +124,11 @@ test('opportunity engine results are persisted and opportunity feedback is tenan
    recordFeedback:async(userId,id,event)=>(recorded={userId,id,event})
   },
   engine:{discover:async()=>({items:[],diagnostics:{engineVersion:'test'}})},
-  opportunityEngine:{discover:async(input)=>({items:[{id:'opp_abc',fingerprint:'fingerprint',kind:'market_gap',subtype:'demand_gap',domains:['tourism'],score:.7}],diagnostics:{opportunities:1,feedbackEventsUsed:input.feedbackEvents.length}})}
+  opportunityEngine:{discover:async(input)=>({items:[{id:'opp_abc',fingerprint:'fingerprint',kind:'market_gap',subtype:'demand_gap',domains:['tourism'],score:.7}],diagnostics:{opportunities:1,feedbackEventsUsed:input.feedbackEvents.length}})},
+  workerRuns:{latestCompleted:async()=>({id:'19',status:'success',startedAt:'2026-12-09T15:04:00.000Z',finishedAt:'2026-12-09T15:06:46.000Z',acceptedByAI:0})}
  });
  const out=await service.discover('tenant-a');
+ assert.deepEqual(out.latestWorkerRun,{status:'success',startedAt:'2026-12-09T15:04:00.000Z',finishedAt:'2026-12-09T15:06:46.000Z',acceptedByAI:0});
  assert.equal(feedbackReadUser,'tenant-a');
  assert.equal(saved.userId,'tenant-a');
  assert.equal(out.opportunities[0].recordId,'db-opportunity-1');

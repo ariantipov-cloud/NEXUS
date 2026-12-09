@@ -92,8 +92,10 @@ test('serves the investor-ready PWA shell with restrictive same-origin security 
   const js=await fetch('http://127.0.0.1:'+address.port+'/app.js');
   assert.equal(js.status,200);
   const script=await js.text();
+  assert.match(script,/import \{formatFeedStatus\} from '\.\/feed-status\.mjs'/);
   assert.ok(script.includes("$('#feed-status').textContent = 'Обновляю персональную ленту…';"));
-  assert.ok(script.includes("$('#feed-status').textContent = `Лента обновлена: ${feed.items?.length ?? 0} находок, ${feed.opportunities?.length ?? 0} возможностей.`;"));
+  assert.ok(script.includes("$('#feed-status').textContent = formatFeedStatus(feed);"));
+  assert.ok(script.includes("Контекст загружен. Отчёт последнего Worker-запуска показан в ленте."));
   assert.ok(script.includes("$('#feed-status').textContent = 'Не удалось обновить персональную ленту. Проверь подключение и нажми «Обновить».';"));
   assert.match(script,/api\/v1\/discover/);
   assert.match(script,/parsedBase\.origin !== location\.origin/);
@@ -101,7 +103,13 @@ test('serves the investor-ready PWA shell with restrictive same-origin security 
   assert.match(script,/location:city/);
   const sw=await fetch('http://127.0.0.1:'+address.port+'/sw.js');
   assert.equal(sw.status,200);
-  assert.match(await sw.text(),/nexus-shell-v3/,'PWA shell cache changes so connected clients receive updated app.js');
+  const serviceWorker=await sw.text();
+  assert.match(serviceWorker,/nexus-shell-v4/,'PWA shell cache changes so connected clients receive updated app.js');
+  assert.match(serviceWorker,/feed-status\.mjs/,'feed status module is included in the offline shell');
+  const statusModule=await fetch('http://127.0.0.1:'+address.port+'/feed-status.mjs');
+  assert.equal(statusModule.status,200);
+  assert.match(statusModule.headers.get('content-type'),/javascript/);
+  assert.match(await statusModule.text(),/Новых подтверждённых находок нет/);
   const traversal=await fetch('http://127.0.0.1:'+address.port+'/..%2Fserver.mjs');
   assert.equal(traversal.status,200); assert.equal(await traversal.text(),'api');
  }finally{await new Promise(resolve=>server.close(resolve));}

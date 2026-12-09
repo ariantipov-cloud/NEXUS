@@ -4,12 +4,16 @@ import {loadMigrations,planMigrations,preflightMigrationDependencies,assertBacku
 
 test('migration loader sorts numbered SQL files and computes stable SHA-256 checksums',async()=>{
  const migrations=await loadMigrations();
- assert.equal(migrations.length,14); assert.equal(migrations.at(-1).name,'014_ai_provider_campaign_budget.sql');
+ assert.equal(migrations.length,16); assert.equal(migrations.at(-1).name,'016_global_monthly_ai_budget.sql');
  assert.deepEqual(migrations.map(x=>x.name),[...migrations.map(x=>x.name)].sort((a,b)=>a.localeCompare(b,'en')));
  assert.ok(migrations.every(x=>/^[a-f0-9]{64}$/.test(x.checksum)&&x.sql.length>0));
- const aiBudget=migrations.at(-1).sql;
+ const aiBudget=migrations.find(x=>x.name==='014_ai_provider_campaign_budget.sql').sql;
  assert.match(aiBudget,/nexus_ai_budget_campaign/);assert.match(aiBudget,/nexus_ai_provider_budget_usage/);
  assert.match(aiBudget,/provider IN \('openai', 'grok'\)/);assert.match(aiBudget,/provider_week_index/);
+ const projectMonthly=migrations.at(-1).sql;
+ assert.match(projectMonthly,/nexus_ai_global_monthly_budget_usage/);assert.match(projectMonthly,/month_start DATE PRIMARY KEY/);
+ assert.match(projectMonthly,/date_trunc\('month', now\(\) AT TIME ZONE 'UTC'\)/);
+ assert.match(projectMonthly,/SUM\(usage\.spent_units\)/);assert.match(projectMonthly,/SUM\(usage\.reserved_units\)/);
 });
 
 test('preflight refuses migration 002 before any write when legacy prerequisites are absent',async()=>{

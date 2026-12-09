@@ -244,6 +244,16 @@ test('paid provider call is skipped when durable budget reservation is denied',a
  assert.equal(planner.getStats().budgetRejected,1);
 });
 
+test('paid provider request is not sent when the atomic budget ledger errors',async()=>{
+ let calls=0;
+ const budgetStore={async reserve(){throw Object.assign(new Error('project monthly ledger schema is unavailable'),{code:'42P01'});},async settle(){throw Error('must not settle');},async release(){throw Error('must not release');}};
+ const planner=createBridgeDiscovery({apiKey:'test',provider:'grok',budgetStore,inputMicroUsdPer1kTokens:2000,outputMicroUsdPer1kTokens:6000,fetchImpl:async()=>{calls++;throw Error('must not call provider');}});
+ const plans=await planner.generatePlans([{id:'0',interestA:'battery storage',interestB:'grid balancing'}]);
+ assert.equal(plans[0].mode,'lexical_fallback');
+ assert.equal(calls,0);
+ assert.equal(planner.getStats().providerCalls,0);
+});
+
 test('paid provider call fails closed without a reservation store or explicit price rates',async()=>{
  let calls=0;
  const noStore=createBridgeDiscoveryImpl({apiKey:'test',provider:'grok',inputMicroUsdPer1kTokens:100,outputMicroUsdPer1kTokens:200,fetchImpl:async()=>{calls++;throw Error('must not call without budget');}});
@@ -389,7 +399,42 @@ test('optional provider error logger reports only sanitized code and parameter m
  assert.equal(JSON.stringify(errors).includes('secret-value-must-not-be-logged'),false);
 });
 
-test('optional decision logger exposes the source-based reason for a rejected candidate without changing acceptance',async()=>{
+test('judge decision callback captures fixed outcomes for accepted and rejected source candidates',async()=>{
+ const decisions=[],rejectedText='A GitHub issue proposes a feature unrelated to the stated topic.',acceptedText='The report describes a battery storage pilot for grid balancing.';
+ const planner=createBridgeDiscovery({apiKey:'planner-test',provider:'grok',maxCallsPerRun:1,
+  budgetStore:{async reserve(){return{id:'decision-capture'};},async settle(){return{settled:true};},async release(){return true;}},
+  judgeProviderConfig:{provider:'openai',apiKey:'judge-test',model:'gpt-test',inputMicroUsdPer1kTokens:100,outputMicroUsdPer1kTokens:200,maxOutputTokens:128},
+  fetchImpl:async()=>new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({results:[
+   {id:'0',relevant:false,score:.12,reason:'The source does not establish the stated topic.',evidenceQuote:''},
+   {id:'1',relevant:true,score:.91,reason:'The source directly connects the pilot with grid balancing.',evidenceQuote:'battery storage pilot for grid balancing'}
+  ]})}}],usage:{prompt_tokens:100,completion_tokens:40}}),{status:200})
+ });
+ const accepted=await planner.judgeBatch([{id:'group',interestA:'battery storage',interestB:'',candidates:[
+  {url:'https://github.com/example/project/issues/7',primarySourceText:rejectedText},
+  {url:'https://example.test/report',primarySourceText:acceptedText}
+ ]}],{onDecision:decision=>decisions.push(decision)});
+ assert.equal(accepted.length,1);
+ assert.deepEqual(decisions,[
+  {sourceUrl:'https://github.com/example/project/issues/7',relevant:false,score:.12,quoteMatchesSource:false,accepted:false,reasonCode:'judge_rejected'},
+  {sourceUrl:'https://example.test/report',relevant:true,score:.91,quoteMatchesSource:true,accepted:true,reasonCode:'accepted'}
+ ]);
+ assert.equal(Object.hasOwn(decisions[0],'reason'),false,'run-level diagnostics retain a fixed reason code, not model text');
+});
+
+test('judge diagnostics mark quote matching unknown when no independent quote check applies',async()=>{
+ const runDecisions=[],loggedDecisions=[];
+ const planner=createBridgeDiscovery({apiKey:'planner-test',provider:'grok',model:'grok-test-model',maxCallsPerRun:1,maxOutputTokens:128,inputMicroUsdPer1kTokens:100,outputMicroUsdPer1kTokens:200,estimatedCallUnits:100,
+  budgetStore:{async reserve(){return{id:'same-provider-decision'};},async settle(){return{settled:true};},async release(){return true;}},
+  decisionLogger:decision=>loggedDecisions.push(decision),
+  fetchImpl:async()=>new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({results:[{id:'0',relevant:true,score:.9,reason:'The source directly supports the interest.'}]})}}],usage:{prompt_tokens:100,completion_tokens:40}}),{status:200})
+ });
+ const accepted=await planner.judgeBatch([{id:'one',interestA:'AI research',interestB:'',candidates:[{url:'https://example.test/research',primarySourceText:'This source describes AI research.'}]}],{onDecision:decision=>runDecisions.push(decision)});
+ assert.equal(accepted.length,1);
+ assert.equal(runDecisions[0].quoteMatchesSource,null);
+ assert.equal(loggedDecisions[0].quoteMatchesSource,null);
+});
+
+test('decision logger receives fixed outcome codes instead of free-form judge explanations',async()=>{
  const decisions=[],sourceText='A voice AI assistant helps developers with coding and research.';
  const planner=createBridgeDiscovery({
   apiKey:'planner-test',baseUrl:'https://api.x.ai/v1',model:'grok-4.7',provider:'grok',
@@ -399,7 +444,9 @@ test('optional decision logger exposes the source-based reason for a rejected ca
  });
  const rows=await planner.judgeBatch([{id:'intention-1',interestA:'AI assistants for research and coding',interestB:'',bridge:'ignored by the independent judge',candidates:[{url:'https://heyatom.ai/',title:'Show HN: HeyAtom',primarySourceText:sourceText}]}],{userId:'test-owner'});
  assert.equal(rows.length,0);
- assert.deepEqual(decisions,[{sourceUrl:'https://heyatom.ai',relevant:false,score:.45,accepted:false,quoteMatchesSource:false,reason:'The text supports coding but does not establish the requested research use.'}]);
+ assert.deepEqual(decisions,[{sourceUrl:'https://heyatom.ai/',relevant:false,score:.45,quoteMatchesSource:false,accepted:false,reasonCode:'judge_rejected'}]);
+ assert.equal(Object.hasOwn(decisions[0],'reason'),false);
+ assert.equal(JSON.stringify(decisions).includes('coding but does not establish'),false);
  assert.equal(planner.getStats().judgeCandidatesAccepted,0);
 });
 

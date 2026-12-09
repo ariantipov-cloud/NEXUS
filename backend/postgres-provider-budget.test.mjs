@@ -1,5 +1,26 @@
-import test from 'node:test';import assert from 'node:assert/strict';import{AI_GLOBAL_DAILY_BUDGET_LIMIT_MICRO_USD,createPostgresProviderBudgetStore}from'./postgres-provider-budget.mjs';
-function fake({daily=true,monthly=true,spent=0,reserved=10}={}){const calls=[];let n=0,global={spent_units:String(spent),reserved_units:String(reserved)};const c={query:async(sql,params)=>{calls.push({sql,params});if(sql.includes('UPDATE nexus_ai_global_daily_budget_usage')){if(sql.includes('RETURNING day_start')){if(BigInt(global.spent_units)+BigInt(global.reserved_units)+BigInt(params[1])>BigInt(params[2]))return{rows:[]};global.reserved_units=String(BigInt(global.reserved_units)+BigInt(params[1]));return{rows:[{day_start:params[0]}]};}if(sql.includes('spent_units=spent_units+$3')){global.reserved_units=String(BigInt(global.reserved_units)-BigInt(params[1]));global.spent_units=String(BigInt(global.spent_units)+BigInt(params[2]));}else global.reserved_units=String(BigInt(global.reserved_units)-BigInt(params[1]));return{rows:[]};}if(sql.includes('SELECT spent_units,reserved_units FROM nexus_ai_global_daily_budget_usage'))return{rows:[{...global}]};if(sql.startsWith('UPDATE nexus_provider_budget_usage')){n++;return{rows:n===1?(daily?[{user_id:'u'}]:[]):(monthly?[{user_id:'u'}]:[])};}if(sql.startsWith('SELECT user_id'))return{rows:[{user_id:'u',estimated_units:10,day_start:'2026-12-05',month_start:'2026-12-01',provider:null,provider_week_index:null}]};if(sql.startsWith('SELECT period_type'))return{rows:[{period_type:'day',spent_units:String(spent),reserved_units:String(reserved)},{period_type:'month',spent_units:String(spent),reserved_units:String(reserved)}]};return{rows:[]};},release(){}};return{calls,db:{connect:async()=>c}};}
+import test from 'node:test';import assert from 'node:assert/strict';import{AI_GLOBAL_DAILY_BUDGET_LIMIT_MICRO_USD,AI_GLOBAL_MONTHLY_BUDGET_LIMIT_MICRO_USD,createPostgresProviderBudgetStore}from'./postgres-provider-budget.mjs';
+function fake({daily=true,monthly=true,spent=0,reserved=10}={}){
+ const calls=[];let n=0,global={spent_units:String(spent),reserved_units:String(reserved)},globalMonthly={spent_units:String(spent),reserved_units:String(reserved)};
+ const c={query:async(sql,params)=>{
+  calls.push({sql,params});
+  if(sql.includes('UPDATE nexus_ai_global_daily_budget_usage')){
+   if(sql.includes('RETURNING day_start')){if(BigInt(global.spent_units)+BigInt(global.reserved_units)+BigInt(params[1])>BigInt(params[2]))return{rows:[]};global.reserved_units=String(BigInt(global.reserved_units)+BigInt(params[1]));return{rows:[{day_start:params[0]}]};}
+   if(sql.includes('spent_units=spent_units+$3')){global.reserved_units=String(BigInt(global.reserved_units)-BigInt(params[1]));global.spent_units=String(BigInt(global.spent_units)+BigInt(params[2]));}else global.reserved_units=String(BigInt(global.reserved_units)-BigInt(params[1]));return{rows:[]};
+  }
+  if(sql.includes('SELECT spent_units,reserved_units FROM nexus_ai_global_daily_budget_usage'))return{rows:[{...global}]};
+  if(sql.includes('INSERT INTO nexus_ai_global_monthly_budget_usage'))return{rows:[]};
+  if(sql.startsWith('UPDATE nexus_ai_global_monthly_budget_usage')){
+   if(sql.includes('RETURNING month_start')){if(BigInt(globalMonthly.spent_units)+BigInt(globalMonthly.reserved_units)+BigInt(params[1])>BigInt(params[2]))return{rows:[]};globalMonthly.reserved_units=String(BigInt(globalMonthly.reserved_units)+BigInt(params[1]));return{rows:[{month_start:params[0]}]};}
+   if(sql.includes('spent_units=spent_units+$3')){globalMonthly.reserved_units=String(BigInt(globalMonthly.reserved_units)-BigInt(params[1]));globalMonthly.spent_units=String(BigInt(globalMonthly.spent_units)+BigInt(params[2]));}else globalMonthly.reserved_units=String(BigInt(globalMonthly.reserved_units)-BigInt(params[1]));return{rows:[]};
+  }
+  if(sql.includes('SELECT spent_units,reserved_units FROM nexus_ai_global_monthly_budget_usage'))return{rows:[{...globalMonthly}]};
+  if(sql.startsWith('UPDATE nexus_provider_budget_usage')){n++;return{rows:n===1?(daily?[{user_id:'u'}]:[]):(monthly?[{user_id:'u'}]:[])};}
+  if(sql.startsWith('SELECT user_id'))return{rows:[{user_id:'u',estimated_units:10,day_start:'2026-12-05',month_start:'2026-12-01',provider:null,provider_week_index:null}]};
+  if(sql.startsWith('SELECT period_type'))return{rows:[{period_type:'day',spent_units:String(spent),reserved_units:String(reserved)},{period_type:'month',spent_units:String(spent),reserved_units:String(reserved)}]};
+  return{rows:[]};
+ },release(){}};
+ return{calls,db:{connect:async()=>c}};
+}
 const store=f=>createPostgresProviderBudgetStore(f.db,{dailyLimitUnits:100,globalDailyLimitUnits:100,monthlyLimitUnits:500,clock:()=>Date.parse('2026-12-05T12:00:00Z')});
 test('reserve checks daily and monthly micro-dollar caps',async()=>{const f=fake(),s=store(f);const r=await s.reserve({userId:'u',operation:'brave',estimatedUnits:10});assert.equal(r.estimatedUnits,10);assert.ok(f.calls.some(x=>x.sql.includes("period_type='day'")));assert.ok(f.calls.some(x=>x.sql.includes("period_type='month'")));});
 test('monthly limit failure rolls back reservation',async()=>{const f=fake({monthly:false}),s=store(f);assert.equal(await s.reserve({userId:'u',operation:'x',estimatedUnits:10}),null);assert.ok(f.calls.some(x=>x.sql==='ROLLBACK'));});
@@ -7,9 +28,9 @@ test('settle and release are state guarded',async()=>{const f=fake(),s=store(f);
 test('actual provider overage is recorded and explicitly flagged',async()=>{const f=fake({spent:95,reserved:10}),s=store(f);const result=await s.settle({id:'r'},{actualUnits:20});assert.equal(result.settled,true);assert.equal(result.overBudget,true);const update=f.calls.find(x=>x.sql.includes('over_budget=$3'));assert.equal(update.params[2],true);});
 test('requires pool and positive limits',()=>{assert.throws(()=>createPostgresProviderBudgetStore({},{}),/connect/);assert.throws(()=>createPostgresProviderBudgetStore({connect:async()=>{}},{dailyLimitUnits:0,monthlyLimitUnits:1}),/positive safe integer/);});
 
-function campaignDb({startedAt=null,campaignSpent=0,weeklySpent={},globalDailySpent={}}={}){
- let state={campaign:startedAt?{started_at:startedAt,spent_units:String(campaignSpent),reserved_units:'0'}:null,weekly:new Map(Object.entries(weeklySpent).map(([key,spent])=>[key,{spent_units:String(spent),reserved_units:'0'}])),globalDaily:new Map(Object.entries(globalDailySpent).map(([day,spent])=>[day,{spent_units:String(spent),reserved_units:'0'}])),usage:new Map(),reservations:new Map()},connects=0;const queries=[];let transactionTail=Promise.resolve();
- const copy=source=>({campaign:source.campaign?{...source.campaign}:null,weekly:new Map([...source.weekly].map(([key,value])=>[key,{...value}])),globalDaily:new Map([...source.globalDaily].map(([key,value])=>[key,{...value}])),usage:new Map([...source.usage].map(([key,value])=>[key,{...value}])),reservations:new Map([...source.reservations].map(([key,value])=>[key,{...value}]))});
+function campaignDb({startedAt=null,campaignSpent=0,weeklySpent={},globalDailySpent={},globalMonthlySpent={},monthlyTableExists=true,failProjectMonthSettlement=false}={}){
+ let state={campaign:startedAt?{started_at:startedAt,spent_units:String(campaignSpent),reserved_units:'0'}:null,weekly:new Map(Object.entries(weeklySpent).map(([key,spent])=>[key,{spent_units:String(spent),reserved_units:'0'}])),globalDaily:new Map(Object.entries(globalDailySpent).map(([day,spent])=>[day,{spent_units:String(spent),reserved_units:'0'}])),globalMonthly:new Map(Object.entries(globalMonthlySpent).map(([month,spent])=>[month,{spent_units:String(spent),reserved_units:'0'}])),usage:new Map(),reservations:new Map()},connects=0;const queries=[];let transactionTail=Promise.resolve();
+ const copy=source=>({campaign:source.campaign?{...source.campaign}:null,weekly:new Map([...source.weekly].map(([key,value])=>[key,{...value}])),globalDaily:new Map([...source.globalDaily].map(([key,value])=>[key,{...value}])),globalMonthly:new Map([...source.globalMonthly].map(([key,value])=>[key,{...value}])),usage:new Map([...source.usage].map(([key,value])=>[key,{...value}])),reservations:new Map([...source.reservations].map(([key,value])=>[key,{...value}]))});
  const usageKey=(user,period,date)=>`${user}|${period}|${date}`,weeklyKey=(provider,index)=>`${provider}|${index}`;
  const createClient=()=>{let snapshot=null,unlockTransaction=null;return{async query(sql,params=[]){queries.push(sql);
   if(sql==='BEGIN'){const prior=transactionTail;transactionTail=new Promise(resolve=>{unlockTransaction=resolve;});await prior;snapshot=copy(state);return{rows:[]};}
@@ -35,6 +56,9 @@ function campaignDb({startedAt=null,campaignSpent=0,weeklySpent={},globalDailySp
   if(sql.includes('INSERT INTO nexus_ai_global_daily_budget_usage')){const key=params[0];if(!state.globalDaily.has(key))state.globalDaily.set(key,{spent_units:'0',reserved_units:'0'});return{rows:[]};}
   if(sql.startsWith('UPDATE nexus_ai_global_daily_budget_usage')){const row=state.globalDaily.get(params[0]);if(!row)return{rows:[]};if(sql.includes('RETURNING day_start')){if(BigInt(row.spent_units)+BigInt(row.reserved_units)+BigInt(params[1])>BigInt(params[2]))return{rows:[]};row.reserved_units=String(BigInt(row.reserved_units)+BigInt(params[1]));return{rows:[{day_start:params[0]}]};}if(sql.includes('spent_units=spent_units+$3')){row.reserved_units=String(BigInt(row.reserved_units)-BigInt(params[1]));row.spent_units=String(BigInt(row.spent_units)+BigInt(params[2]));return{rows:[]};}row.reserved_units=String(BigInt(row.reserved_units)-BigInt(params[1]));return{rows:[]};}
   if(sql.includes('SELECT spent_units,reserved_units FROM nexus_ai_global_daily_budget_usage')){const row=state.globalDaily.get(params[0]);return{rows:row?[{...row}]:[]};}
+  if(sql.includes('INSERT INTO nexus_ai_global_monthly_budget_usage')){if(!monthlyTableExists)throw Object.assign(Error('relation nexus_ai_global_monthly_budget_usage does not exist'),{code:'42P01'});const key=params[0];if(!state.globalMonthly.has(key))state.globalMonthly.set(key,{spent_units:'0',reserved_units:'0'});return{rows:[]};}
+  if(sql.startsWith('UPDATE nexus_ai_global_monthly_budget_usage')){const row=state.globalMonthly.get(params[0]);if(!row)throw Error('project monthly row missing');if(sql.includes('RETURNING month_start')){if(BigInt(row.spent_units)+BigInt(row.reserved_units)+BigInt(params[1])>BigInt(params[2]))return{rows:[]};row.reserved_units=String(BigInt(row.reserved_units)+BigInt(params[1]));return{rows:[{month_start:params[0]}]};}if(sql.includes('spent_units=spent_units+$3')){if(failProjectMonthSettlement)throw Error('project month settlement failed');row.reserved_units=String(BigInt(row.reserved_units)-BigInt(params[1]));row.spent_units=String(BigInt(row.spent_units)+BigInt(params[2]));return{rows:[]};}row.reserved_units=String(BigInt(row.reserved_units)-BigInt(params[1]));return{rows:[]};}
+  if(sql.includes('SELECT spent_units,reserved_units FROM nexus_ai_global_monthly_budget_usage')){const row=state.globalMonthly.get(params[0]);return{rows:row?[{...row}]:[]};}
   if(sql.includes('INSERT INTO nexus_provider_budget_usage')){for(const[period,date]of[['day',params[1]],['month',params[2]]]){const key=usageKey(params[0],period,date);if(!state.usage.has(key))state.usage.set(key,{period_type:period,period_start:date,spent_units:'0',reserved_units:'0'});}return{rows:[]};}
   if(sql.startsWith('UPDATE nexus_provider_budget_usage')){
    const period=sql.includes("period_type='day'")?'day':'month',row=state.usage.get(usageKey(params[0],period,params[1]));if(!row)return{rows:[]};
@@ -65,8 +89,9 @@ test('xAI and Grok share the Grok weekly cap and settlement frees the reservatio
  const campaignLock=settlementQueries.findIndex(sql=>sql.includes('SELECT spent_units,reserved_units FROM nexus_ai_budget_campaign'));
  const weeklyLock=settlementQueries.findIndex(sql=>sql.includes('SELECT spent_units,reserved_units FROM nexus_ai_provider_budget_usage'));
  const globalDailyLock=settlementQueries.findIndex(sql=>sql.includes('SELECT spent_units,reserved_units FROM nexus_ai_global_daily_budget_usage'));
+ const globalMonthlyLock=settlementQueries.findIndex(sql=>sql.includes('SELECT spent_units,reserved_units FROM nexus_ai_global_monthly_budget_usage'));
  const tenantLock=settlementQueries.findIndex(sql=>sql.includes('SELECT period_type,spent_units,reserved_units FROM nexus_provider_budget_usage'));
- assert.ok(campaignLock>=0&&weeklyLock>campaignLock&&globalDailyLock>weeklyLock&&tenantLock>globalDailyLock,'settlement follows the reservation lock order');
+ assert.ok(campaignLock>=0&&weeklyLock>campaignLock&&globalDailyLock>weeklyLock&&globalMonthlyLock>globalDailyLock&&tenantLock>globalMonthlyLock,'settlement follows the reservation lock order');
  const second=await s.reserve({userId:'tenant-b',operation:'grok-judge',estimatedUnits:500_000,provider:'grok'});
  assert.ok(second);assert.equal(await s.settle(second,{actualUnits:500_000}).then(x=>x.settled),true);
  const weekly=f.getState().weekly.get('grok|0');assert.equal(weekly.spent_units,'1000000');assert.equal(weekly.reserved_units,'4000000');
@@ -119,4 +144,44 @@ test('global daily budget cannot be raised above the authorized $1 ceiling by co
  assert.ok(await s.reserve({userId:'tenant-a',operation:'grok-plan',estimatedUnits:1_000_000,provider:'grok'}));
  assert.equal(await s.reserve({userId:'tenant-b',operation:'openai-judge',estimatedUnits:1,provider:'openai'}),null);
  assert.equal(f.getState().globalDaily.get('2026-12-08').reserved_units,'1000000');
+});
+
+test('concurrent users and providers cannot cross the shared $30 UTC-month boundary',async()=>{
+ const now=Date.parse('2026-12-08T12:00:00Z'),month='2026-12-01';
+ const f=campaignDb({startedAt:new Date(now).toISOString(),globalMonthlySpent:{[month]:AI_GLOBAL_MONTHLY_BUDGET_LIMIT_MICRO_USD-150}}),s=campaignStore(f,()=>now);
+ const results=await Promise.all([
+  s.reserve({userId:'tenant-a',operation:'openai-judge',estimatedUnits:150,provider:'openai'}),
+  s.reserve({userId:'tenant-b',operation:'grok-plan',estimatedUnits:100,provider:'grok'})
+ ]);
+ assert.equal(results.filter(Boolean).length,1);
+ const ledger=f.getState().globalMonthly.get(month);
+ assert.ok(BigInt(ledger.spent_units)+BigInt(ledger.reserved_units)<=BigInt(AI_GLOBAL_MONTHLY_BUDGET_LIMIT_MICRO_USD));
+});
+
+test('settle and release update the shared monthly reservation and spend symmetrically',async()=>{
+ const now=Date.parse('2026-12-08T12:00:00Z'),month='2026-12-01',f=campaignDb({startedAt:new Date(now).toISOString()}),s=campaignStore(f,()=>now);
+ const settled=await s.reserve({userId:'tenant-a',operation:'openai-judge',estimatedUnits:300,provider:'openai'});
+ assert.equal(f.getState().globalMonthly.get(month).reserved_units,'300');
+ assert.deepEqual(await s.settle(settled,{actualUnits:120}),{settled:true,overBudget:false,actualUnits:120});
+ assert.deepEqual(f.getState().globalMonthly.get(month),{spent_units:'120',reserved_units:'0'});
+ const released=await s.reserve({userId:'tenant-b',operation:'grok-plan',estimatedUnits:400,provider:'grok'});
+ assert.equal(await s.release(released),true);
+ assert.deepEqual(f.getState().globalMonthly.get(month),{spent_units:'120',reserved_units:'0'});
+});
+
+test('failed settlement rolls back all monthly updates and retains the reservation',async()=>{
+ const now=Date.parse('2026-12-08T12:00:00Z'),month='2026-12-01';
+ const f=campaignDb({startedAt:new Date(now).toISOString(),globalMonthlySpent:{[month]:AI_GLOBAL_MONTHLY_BUDGET_LIMIT_MICRO_USD-100},failProjectMonthSettlement:true}),s=campaignStore(f,()=>now);
+ const reservation=await s.reserve({userId:'tenant-a',operation:'grok-plan',estimatedUnits:100,provider:'grok'});
+ await assert.rejects(()=>s.settle(reservation,{actualUnits:80}),/project month settlement failed/);
+ assert.deepEqual(f.getState().globalMonthly.get(month),{spent_units:String(AI_GLOBAL_MONTHLY_BUDGET_LIMIT_MICRO_USD-100),reserved_units:'100'});
+ assert.equal(f.getState().reservations.get(reservation.id).state,'reserved');
+ assert.equal(await s.reserve({userId:'tenant-b',operation:'openai-judge',estimatedUnits:1,provider:'openai'}),null);
+});
+
+test('missing project-month ledger schema fails closed and rolls back the daily reservation',async()=>{
+ const now=Date.parse('2026-12-08T12:00:00Z'),f=campaignDb({startedAt:new Date(now).toISOString(),monthlyTableExists:false}),s=campaignStore(f,()=>now);
+ await assert.rejects(()=>s.reserve({userId:'tenant-a',operation:'grok-plan',estimatedUnits:100,provider:'grok'}),/nexus_ai_global_monthly_budget_usage does not exist/);
+ assert.equal(f.getState().globalDaily.has('2026-12-08'),false);
+ assert.ok(f.getQueries().includes('ROLLBACK'));
 });

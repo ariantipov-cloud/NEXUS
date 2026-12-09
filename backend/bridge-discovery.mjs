@@ -156,7 +156,7 @@ export function createBridgeDiscovery({apiKey='',baseUrl='https://api.groq.com/o
     return plans;
    }catch(error){stats.queryFallback++;stats.queryFallbackReasons.push(String(error).slice(0,500));return pairs.map(fallback);}
   },
-  async judgeBatch(groups=[],{userId='nexus-worker',onCandidatesSubmitted=null}={}){
+  async judgeBatch(groups=[],{userId='nexus-worker',onCandidatesSubmitted=null,onDecision=null}={}){
    const candidates=[],seen=new Set(),queues=groups.map(group=>(group.candidates??[]).map(candidate=>({group,candidate})));
    const maxDepth=Math.max(0,...queues.map(queue=>queue.length));
    // Round-robin keeps early interest pairs from monopolizing the bounded AI evidence budget.
@@ -193,15 +193,30 @@ export function createBridgeDiscovery({apiKey='',baseUrl='https://api.groq.com/o
     const allowed=new Set(candidates.map(item=>item.id)),rows=Array.isArray(data.results)?data.results:[];
     stats.judgeProviderSuccess++;if(activeJudgeConfig.provider==='groq')stats.judgeGroqSuccess++;if(activeJudgeConfig.provider==='openai')stats.judgeOpenaiSuccess++;
     const seenResultIds=new Set();
-    const accepted=rows.filter(row=>{const id=String(row.id);if(!allowed.has(id)||seenResultIds.has(id))return false;seenResultIds.add(id);if(row.relevant!==true||clamp(row.score)<0.72||clean(row.reason).length<10)return false;const item=candidates[Number(id)],text=compact[Number(id)]?.sourceText??'',quote=typeof row.evidenceQuote==='string'?row.evidenceQuote:'';if(separateJudge&&(quote.length<12||!text.includes(quote)))return false;return !hasSemanticConflict(item.interestA,text)&&(!item.interestB||!hasSemanticConflict(item.interestB,text))&&!isLocalOfferLocationMismatch(item.location,{primarySourceText:text});})
-     .map(row=>{const item=candidates[Number(row.id)];return{...item.candidate,pairId:item.pairId,bridge:item.bridge,bridgeScore:clamp(row.score),bridgeMode:activeJudgeConfig.provider,bridgeReason:clean(row.reason).slice(0,400),...(separateJudge?{bridgeEvidenceQuote:row.evidenceQuote}:{})};});
+    const acceptedRows=rows.filter(row=>{const id=String(row.id);if(!allowed.has(id)||seenResultIds.has(id))return false;seenResultIds.add(id);if(row.relevant!==true||clamp(row.score)<0.72||clean(row.reason).length<10)return false;const item=candidates[Number(id)],text=compact[Number(id)]?.sourceText??'',quote=typeof row.evidenceQuote==='string'?row.evidenceQuote:'';if(separateJudge&&(quote.length<12||!text.includes(quote)))return false;return !hasSemanticConflict(item.interestA,text)&&(!item.interestB||!hasSemanticConflict(item.interestB,text))&&!isLocalOfferLocationMismatch(item.location,{primarySourceText:text});});
+    const acceptedIds=new Set(acceptedRows.map(row=>String(row.id))),decisionDetailsById=new Map();
+    const accepted=acceptedRows.map(row=>{const item=candidates[Number(row.id)];return{...item.candidate,pairId:item.pairId,bridge:item.bridge,bridgeScore:clamp(row.score),bridgeMode:activeJudgeConfig.provider,bridgeReason:clean(row.reason).slice(0,400),...(separateJudge?{bridgeEvidenceQuote:row.evidenceQuote}:{})};});
+    for(const candidate of candidates){
+     const row=rows.find(value=>String(value.id)===candidate.id),text=compact[Number(candidate.id)]?.sourceText??'',quote=typeof row?.evidenceQuote==='string'?row.evidenceQuote:'';
+     const quoteMatchesSource=separateJudge?Boolean(quote.length>=12&&text.includes(quote)):null,acceptedCandidate=acceptedIds.has(candidate.id);
+     let reasonCode='accepted';
+     if(!acceptedCandidate){
+      if(!row)reasonCode='missing_judge_result';
+      else if(row.relevant!==true)reasonCode='judge_rejected';
+      else if(clamp(row.score)<0.72)reasonCode='score_below_threshold';
+      else if(clean(row.reason).length<10)reasonCode='missing_judge_reason';
+      else if(separateJudge&&!quoteMatchesSource)reasonCode='quote_mismatch';
+      else if(hasSemanticConflict(candidate.interestA,text)||Boolean(candidate.interestB&&hasSemanticConflict(candidate.interestB,text)))reasonCode='semantic_conflict';
+      else if(isLocalOfferLocationMismatch(candidate.location,{primarySourceText:text}))reasonCode='location_mismatch';
+      else reasonCode='not_accepted';
+     }
+     const decision={sourceUrl:String(candidate.candidate.url??candidate.candidate.canonicalUrl??''),relevant:typeof row?.relevant==='boolean'?row.relevant:null,score:row&&Number.isFinite(Number(row.score))?clamp(row.score):null,quoteMatchesSource,accepted:acceptedCandidate,reasonCode};
+     decisionDetailsById.set(candidate.id,decision);
+     try{onDecision?.(decision);}catch{}
+    }
     if(typeof decisionLogger==='function'){
-     const acceptedUrls=new Set(accepted.map(item=>{try{return new URL(item.url??item.canonicalUrl).toString().replace(/\/$/,'');}catch{return'';}}));
      for(const candidate of candidates){
-      const row=rows.find(value=>String(value.id)===candidate.id),sourceUrl=String(candidate.candidate.url??candidate.candidate.canonicalUrl??'');
-      const text=compact[Number(candidate.id)]?.sourceText??'',quote=typeof row?.evidenceQuote==='string'?row.evidenceQuote:'';
-      let canonical='';try{canonical=new URL(sourceUrl).toString().replace(/\/$/,'');}catch{}
-      try{decisionLogger({sourceUrl:canonical,relevant:row?.relevant===true,score:row?clamp(row.score):null,accepted:acceptedUrls.has(canonical),quoteMatchesSource:!separateJudge||Boolean(quote.length>=12&&text.includes(quote)),reason:clean(row?.reason).slice(0,200)});}catch{}
+      try{decisionLogger(decisionDetailsById.get(candidate.id));}catch{}
      }
     }
     stats.judgeCandidatesEvaluated+=candidates.length;stats.judgeCandidatesAccepted+=accepted.length;

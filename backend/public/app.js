@@ -1,3 +1,4 @@
+import {formatFeedStatus} from './feed-status.mjs';
 (() => {
   const $ = (selector) => document.querySelector(selector);
   const state = { apiBase: location.origin, token: sessionStorage.getItem('nexus.accessToken') || '', context: null, intentions: [], feed: null, search: null, tab: 'opportunities' };
@@ -107,8 +108,8 @@
       $('#city').value = context.savedLocation?.city || context.location?.city || '';
       $('#use-location').checked = context.privacy?.useLocation === true;
       $('#learn-profile').checked = context.privacy?.allowProfileLearning === true;
-      setConnected(true); setMessage('Контекст загружен. Возможности и находки обновлены.'); render();
-      $('#feed-status').textContent = `Лента обновлена: ${feed.items?.length ?? 0} находок, ${feed.opportunities?.length ?? 0} возможностей.`;
+      setConnected(true); setMessage('Контекст загружен. Отчёт последнего Worker-запуска показан в ленте.'); render();
+      $('#feed-status').textContent = formatFeedStatus(feed);
     } catch (error) {
       $('#feed-status').textContent = 'Не удалось обновить персональную ленту. Проверь подключение и нажми «Обновить».';
       throw error;

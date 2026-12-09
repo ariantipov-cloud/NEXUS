@@ -57,5 +57,14 @@ export function createPostgresRepositories(db){
    FROM nexus_opportunity_feedback f JOIN nexus_opportunities o ON o.user_id=f.user_id AND o.id=f.opportunity_id
    WHERE f.user_id=$1 ORDER BY f.created_at DESC LIMIT $2`,[userId,Math.max(1,Math.min(1000,limit))]);return r.rows.map(x=>({...x,features:parse(x.features)}));}
  };
- return {profiles,intentions,observations,matches,feedback,opportunities};
+ const workerRuns={async latestCompleted(){
+  try{
+   const row=one(await db.query(`SELECT status,started_at,finished_at,details->>'bridgeAcceptedAI' AS accepted_by_ai
+    FROM nexus_worker_runs WHERE finished_at IS NOT NULL ORDER BY finished_at DESC,id DESC LIMIT 1`));
+   if(!row)return null;
+   const count=row.accepted_by_ai===null?null:Number(row.accepted_by_ai);
+   return {status:String(row.status),startedAt:row.started_at,finishedAt:row.finished_at,acceptedByAI:Number.isSafeInteger(count)&&count>=0?count:null};
+  }catch(error){if(error?.code==='42P01')return null;throw error;}
+ }};
+ return {profiles,intentions,observations,matches,feedback,opportunities,workerRuns};
 }

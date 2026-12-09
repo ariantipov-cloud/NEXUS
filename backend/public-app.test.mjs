@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {runInNewContext} from 'node:vm';
+import {formatFeedStatus} from './public/feed-status.mjs';
 
 test('PWA discovery cards render exact quotes from both OpenAI evaluation paths',async()=>{
  const source=await readFile(new URL('./public/app.js',import.meta.url),'utf8');
@@ -33,7 +34,8 @@ test('PWA discovery cards render exact quotes from both OpenAI evaluation paths'
   assert.ok(payload,'unexpected PWA request '+key);
   return{ok:true,status:200,json:async()=>payload};
  };
- runInNewContext(source,{document,location:{origin:'http://nexus.test',protocol:'http:'},sessionStorage,navigator:{},fetch,URL,Date,Math,Number,String,Array,Object,JSON,Promise,console});
+ const vmSource=source.replace(/^import \{formatFeedStatus\} from '\.\/feed-status\.mjs';\s*/,'');
+ runInNewContext(vmSource,{document,location:{origin:'http://nexus.test',protocol:'http:'},sessionStorage,navigator:{},fetch,URL,Date,Math,Number,String,Array,Object,JSON,Promise,console,formatFeedStatus});
  element('#api-credential').value='local-test-login-secret';
  await listeners.get('#connection-form:submit')({preventDefault(){}});
  const rendered=element('#discoveries-list').innerHTML;

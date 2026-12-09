@@ -1,4 +1,5 @@
 import pg from 'pg';
+import {createHash} from 'node:crypto';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createBridgeDiscovery} from './bridge-discovery.mjs';
@@ -10,7 +11,7 @@ import {normalizeObservation,resolveContentLanguage} from './information-model.m
 import {extractVerifiedKnowledge,createOpenAICompatibleKnowledgeExtractor} from './knowledge-extraction.mjs';
 import {createPostgresKnowledgeRepository} from './postgres-knowledge-repository.mjs';
 import {createPostgresRepositories} from './postgres-repositories.mjs';
-import {AI_GLOBAL_DAILY_BUDGET_LIMIT_MICRO_USD,createPostgresProviderBudgetStore} from './postgres-provider-budget.mjs';
+import {AI_GLOBAL_DAILY_BUDGET_LIMIT_MICRO_USD,AI_GLOBAL_MONTHLY_BUDGET_LIMIT_MICRO_USD,createPostgresProviderBudgetStore} from './postgres-provider-budget.mjs';
 import {checkPostgresBackupTools,runDailyPostgresBackup} from './postgres-backup.mjs';
 import {createOpportunityEngine} from './opportunity-engine.mjs';
 import {postgresPoolOptions} from './postgres-ssl.mjs';
@@ -27,9 +28,15 @@ const KNOWLEDGE_MONTHLY_BUDGET_UNITS=Number(process.env.NEXUS_KNOWLEDGE_MONTHLY_
 const KNOWLEDGE_ESTIMATED_BATCH_UNITS=Number(process.env.NEXUS_KNOWLEDGE_ESTIMATED_BATCH_MICRO_USD??0);
 const KNOWLEDGE_INPUT_RATE=Number(process.env.NEXUS_KNOWLEDGE_INPUT_MICRO_USD_PER_1K_TOKENS??0);
 const KNOWLEDGE_OUTPUT_RATE=Number(process.env.NEXUS_KNOWLEDGE_OUTPUT_MICRO_USD_PER_1K_TOKENS??0);
-const AI_DAILY_BUDGET_UNITS=Number(process.env.NEXUS_AI_DAILY_BUDGET_MICRO_USD??250000);
-const AI_GLOBAL_DAILY_BUDGET_UNITS=Math.min(Number(process.env.NEXUS_AI_GLOBAL_DAILY_BUDGET_MICRO_USD??AI_GLOBAL_DAILY_BUDGET_LIMIT_MICRO_USD),AI_GLOBAL_DAILY_BUDGET_LIMIT_MICRO_USD);
-const AI_MONTHLY_BUDGET_UNITS=Number(process.env.NEXUS_AI_MONTHLY_BUDGET_MICRO_USD??5000000);
+export function resolveWorkerAiBudgetLimits(env=process.env){
+ const globalDaily=Math.min(Number(env.NEXUS_AI_GLOBAL_DAILY_BUDGET_MICRO_USD??AI_GLOBAL_DAILY_BUDGET_LIMIT_MICRO_USD),AI_GLOBAL_DAILY_BUDGET_LIMIT_MICRO_USD);
+ return{
+  daily:Math.min(Number(env.NEXUS_AI_DAILY_BUDGET_MICRO_USD??globalDaily),globalDaily),
+  globalDaily,
+  monthly:Math.min(Number(env.NEXUS_AI_MONTHLY_BUDGET_MICRO_USD??AI_GLOBAL_MONTHLY_BUDGET_LIMIT_MICRO_USD),AI_GLOBAL_MONTHLY_BUDGET_LIMIT_MICRO_USD)
+ };
+}
+const {daily:AI_DAILY_BUDGET_UNITS,globalDaily:AI_GLOBAL_DAILY_BUDGET_UNITS,monthly:AI_MONTHLY_BUDGET_UNITS}=resolveWorkerAiBudgetLimits();
 const AI_ESTIMATED_CALL_UNITS=Number(process.env.NEXUS_AI_ESTIMATED_CALL_MICRO_USD??10000);
 const AI_INPUT_RATE=Number(process.env.NEXUS_AI_XAI_INPUT_MICRO_USD_PER_1K_TOKENS??0);
 const AI_OUTPUT_RATE=Number(process.env.NEXUS_AI_XAI_OUTPUT_MICRO_USD_PER_1K_TOKENS??0);
@@ -55,7 +62,7 @@ const MAX_PAIRS=Number(process.env.NEXUS_WORKER_MAX_PAIRS??6);
 const pool=new Pool({...postgresPoolOptions(process.env,DATABASE_URL),max:2,connectionTimeoutMillis:10000,idleTimeoutMillis:10000});
 const aiBudgetStore=AI_BUDGET_CONFIGURED?createPostgresProviderBudgetStore(pool,{dailyLimitUnits:AI_DAILY_BUDGET_UNITS,globalDailyLimitUnits:AI_GLOBAL_DAILY_BUDGET_UNITS,monthlyLimitUnits:AI_MONTHLY_BUDGET_UNITS}):null;
 const OPENAI_BRIDGE_JUDGE_CONFIGURED=Boolean(OPENAI_JUDGE_API_KEY&&OPENAI_JUDGE_MODEL&&aiBudgetStore&&Number.isSafeInteger(OPENAI_JUDGE_INPUT_RATE)&&OPENAI_JUDGE_INPUT_RATE>0&&Number.isSafeInteger(OPENAI_JUDGE_OUTPUT_RATE)&&OPENAI_JUDGE_OUTPUT_RATE>0);
-const bridgeDiscovery=createBridgeDiscovery({apiKey:INTELLIGENCE_API_KEY,baseUrl:INTELLIGENCE_BASE_URL,model:INTELLIGENCE_MODEL,provider:INTELLIGENCE_PROVIDER,judgeProviderConfig:{provider:'openai',apiKey:OPENAI_JUDGE_API_KEY,baseUrl:process.env.OPENAI_BASE_URL??'https://api.openai.com/v1',model:OPENAI_JUDGE_MODEL,reasoningEffort:process.env.OPENAI_REASONING_EFFORT||undefined,estimatedCallUnits:OPENAI_JUDGE_ESTIMATED_CALL_UNITS,inputMicroUsdPer1kTokens:OPENAI_JUDGE_INPUT_RATE,outputMicroUsdPer1kTokens:OPENAI_JUDGE_OUTPUT_RATE,maxOutputTokens:Number(process.env.NEXUS_AI_MAX_OUTPUT_TOKENS??4096)},maxOutputTokens:Number(process.env.NEXUS_AI_MAX_OUTPUT_TOKENS??4096),maxCallsPerRun:Number(process.env.NEXUS_AI_MAX_CALLS_PER_RUN??4),timeoutMs:Number(process.env.NEXUS_AI_TIMEOUT_MS??45000),budgetStore:aiBudgetStore,estimatedCallUnits:AI_ESTIMATED_CALL_UNITS,inputMicroUsdPer1kTokens:AI_INPUT_RATE,outputMicroUsdPer1kTokens:AI_OUTPUT_RATE,decisionLogger:process.env.NEXUS_DEBUG_JUDGE_DECISIONS==='true'?decision=>console.log('NEXUS_AI_JUDGE_DECISION '+JSON.stringify(decision)):null,providerErrorLogger:process.env.NEXUS_DEBUG_PROVIDER_ERRORS==='true'?error=>console.log('NEXUS_PROVIDER_ERROR '+JSON.stringify(error)):null});
+const bridgeDiscovery=createBridgeDiscovery({apiKey:INTELLIGENCE_API_KEY,baseUrl:INTELLIGENCE_BASE_URL,model:INTELLIGENCE_MODEL,provider:INTELLIGENCE_PROVIDER,judgeProviderConfig:{provider:'openai',apiKey:OPENAI_JUDGE_API_KEY,baseUrl:process.env.OPENAI_BASE_URL??'https://api.openai.com/v1',model:OPENAI_JUDGE_MODEL,reasoningEffort:process.env.OPENAI_REASONING_EFFORT||undefined,estimatedCallUnits:OPENAI_JUDGE_ESTIMATED_CALL_UNITS,inputMicroUsdPer1kTokens:OPENAI_JUDGE_INPUT_RATE,outputMicroUsdPer1kTokens:OPENAI_JUDGE_OUTPUT_RATE,maxOutputTokens:Number(process.env.NEXUS_AI_MAX_OUTPUT_TOKENS??4096)},maxOutputTokens:Number(process.env.NEXUS_AI_MAX_OUTPUT_TOKENS??4096),maxCallsPerRun:Number(process.env.NEXUS_AI_MAX_CALLS_PER_RUN??4),timeoutMs:Number(process.env.NEXUS_AI_TIMEOUT_MS??45000),budgetStore:aiBudgetStore,estimatedCallUnits:AI_ESTIMATED_CALL_UNITS,inputMicroUsdPer1kTokens:AI_INPUT_RATE,outputMicroUsdPer1kTokens:AI_OUTPUT_RATE,decisionLogger:process.env.NEXUS_DEBUG_JUDGE_DECISIONS==='true'?decision=>{const line=formatSafeJudgeDecisionLog(decision);if(line)console.log(line);}:null,providerErrorLogger:process.env.NEXUS_DEBUG_PROVIDER_ERRORS==='true'?error=>console.log('NEXUS_PROVIDER_ERROR '+JSON.stringify(error)):null});
 const knowledgeBudgetStore=KNOWLEDGE_EXTRACTION_ENABLED?createPostgresProviderBudgetStore(pool,{dailyLimitUnits:KNOWLEDGE_DAILY_BUDGET_UNITS,globalDailyLimitUnits:AI_GLOBAL_DAILY_BUDGET_UNITS,monthlyLimitUnits:KNOWLEDGE_MONTHLY_BUDGET_UNITS}):null;
 
 const tokens=value=>normalizedTokens(value);
@@ -307,6 +314,23 @@ export function buildOpportunitySignalBatch(rows=[],{limit=150}={}){
 function canonicalUrl(raw){
  try{const u=new URL(raw);if(!['http:','https:'].includes(u.protocol))return null;u.hash='';u.hostname=u.hostname.toLowerCase().replace(/^www\./,'');if((u.protocol==='https:'&&u.port==='443')||(u.protocol==='http:'&&u.port==='80'))u.port='';for(const k of [...u.searchParams.keys()])if(/^(utm_|fbclid|gclid|ref$)/i.test(k))u.searchParams.delete(k);u.searchParams.sort();return u.toString().replace(/\/$/,'');}catch{return null;}
 }
+const RUN_JUDGE_DECISION_LIMIT=6;
+const RUN_JUDGE_REASON_CODES=new Set(['accepted','judge_rejected','score_below_threshold','missing_judge_reason','quote_mismatch','semantic_conflict','location_mismatch','missing_judge_result','not_accepted']);
+export function appendRunJudgeDecision(target,decision){
+ if(!Array.isArray(target)||target.length>=RUN_JUDGE_DECISION_LIMIT)return false;
+ const url=canonicalUrl(decision?.sourceUrl);let sourceHost=null;
+ if(url){try{sourceHost=new URL(url).hostname.toLowerCase().replace(/^www\./,'');}catch{}}
+ const numericScore=decision?.score===null||decision?.score===undefined?NaN:Number(decision.score),score=Number.isFinite(numericScore)?Number(Math.max(0,Math.min(1,numericScore)).toFixed(3)):null;
+ const reasonCode=RUN_JUDGE_REASON_CODES.has(decision?.reasonCode)?decision.reasonCode:'not_accepted';
+ target.push({candidateHash:url?createHash('sha256').update(url).digest('hex').slice(0,16):null,sourceHost,relevant:typeof decision?.relevant==='boolean'?decision.relevant:null,score,quoteMatchesSource:typeof decision?.quoteMatchesSource==='boolean'?decision.quoteMatchesSource:null,accepted:decision?.accepted===true,outcome:decision?.accepted===true?'accepted':'rejected',reasonCode});
+ return true;
+}
+export function formatSafeJudgeDecisionLog(decision){
+ const safe=[];
+ if(!appendRunJudgeDecision(safe,decision))return null;
+ const {candidateHash,sourceHost,relevant,score,quoteMatchesSource,accepted,reasonCode}=safe[0];
+ return 'NEXUS_AI_JUDGE_DECISION '+JSON.stringify({candidateHash,sourceHost,relevant,score,quoteMatchesSource,accepted,reasonCode});
+}
 export function createRetrievalFlowDiagnostics(){
  const providers=new Map();
  const searchApiProviders=new Map();
@@ -432,6 +456,7 @@ export async function run(){
  const client=await pool.connect();
  let runId=null;
  const retrievalDiagnostics=createRetrievalFlowDiagnostics();
+ const judgeDecisionDiagnostics=[];
  try{
   const lock=await client.query("SELECT pg_try_advisory_lock(hashtext('nexus-background-worker')) AS locked");
   if(!lock.rows[0]?.locked){console.log('NEXUS_WORKER skipped: another run holds the lock');return;}
@@ -568,7 +593,7 @@ export async function run(){
    }
    retrievalDiagnostics.recordEligible(groups);
    const evaluatedBefore=bridgeDiscovery.getStats().judgeCandidatesEvaluated;
-   const verified=!searchClient.circuitOpen&&groups.length?await bridgeDiscovery.judgeBatch(groups,{userId:String(user.id),onCandidatesSubmitted:candidates=>retrievalDiagnostics.recordSent(candidates)}):[];
+   const verified=!searchClient.circuitOpen&&groups.length?await bridgeDiscovery.judgeBatch(groups,{userId:String(user.id),onCandidatesSubmitted:candidates=>retrievalDiagnostics.recordSent(candidates),onDecision:decision=>appendRunJudgeDecision(judgeDecisionDiagnostics,decision)}):[];
    retrievalDiagnostics.recordAccepted(verified);
    bridgeJudged+=bridgeDiscovery.getStats().judgeCandidatesEvaluated-evaluatedBefore;
    for(const item of verified){
@@ -630,6 +655,7 @@ export async function run(){
   const backupConfiguration={databaseConfigured:Boolean(DATABASE_URL),r2Configured:['R2_ACCOUNT_ID','R2_ACCESS_KEY_ID','R2_SECRET_ACCESS_KEY','R2_BUCKET_NAME','R2_ENDPOINT'].every(name=>Boolean(process.env[name])),toolchain:backupToolchain,execution:backupExecution,backupExecuted:['uploaded_and_verified','existing_backup_verified','already_backed_up_verified'].includes(backupExecution.status)};
   const retrievalDebugEnabled=isStagingRetrievalDebugEnabled(process.env);
   const details={searchApiCircuitOpen:searchClient.circuitOpen,searchApiCircuitReason:searchClient.circuitReason,backup:backupConfiguration,users:userCount,interests:interestCount,bridgeProvider:INTELLIGENCE_PROVIDER,bridgeModel:INTELLIGENCE_MODEL,bridgeJudgeProvider:'openai',bridgeOpenaiJudgeConfigured:OPENAI_BRIDGE_JUDGE_CONFIGURED,bridgeCallCap:Number(process.env.NEXUS_AI_MAX_CALLS_PER_RUN??4),aiBudgetConfigured:AI_BUDGET_CONFIGURED,aiDailyBudgetMicroUsd:AI_DAILY_BUDGET_UNITS,aiGlobalDailyBudgetMicroUsd:AI_GLOBAL_DAILY_BUDGET_UNITS,aiMonthlyBudgetMicroUsd:AI_MONTHLY_BUDGET_UNITS,skippedInterests,knowledgeExtractionEnabled:KNOWLEDGE_EXTRACTION_ENABLED,knowledgeBudgetConfigured:KNOWLEDGE_BUDGET_CONFIGURED,knowledgeSchemaAvailable,knowledgeExtractionBatches,knowledgeBudgetExhausted,knowledgeObservations,knowledgeEntities,knowledgeRelationships,knowledgeExtractionErrors:knowledgeExtractionErrors.slice(0,10),opportunityEngine:{persistenceAvailable:Boolean(schemaRow.opportunities&&schemaRow.opportunity_evidence),persistenceSchema:{opportunities:Boolean(schemaRow.opportunities),evidence:Boolean(schemaRow.opportunity_evidence)},knowledgeGraphAvailable,runs:opportunityRuns,signalsScanned:opportunitySignalsScanned,candidates:opportunityCandidates,opportunities:opportunityItems,persisted:opportunityPersisted,validated:opportunityValidated,actionable:opportunityActionable,samples:opportunitySamples,errors:opportunityErrors.slice(0,10)},individualQueries,individualResults,searchEvaluationWrites,searchEvaluationRejected,searchEvaluationErrors:searchEvaluationErrors.slice(0,10),synergyQueries,synergyResults,bridgePlans,bridgeCandidatesPrepared,bridgeJudged,bridgeAccepted,bridgeAcceptedAI,bridgeAcceptedFallback,bridgeAcceptedSamples,bridgeEvaluationWrites,bridgeEvaluationRejected,bridgeEvaluationErrors:bridgeEvaluationErrors.slice(0,10),coreObservationAvailable,coreObservationWrites,coreObservationErrors:coreObservationErrors.slice(0,10),bridgeStats:bridgeDiscovery.getStats(),pairDiagnostics:pairDiagnostics.slice(0,MAX_PAIRS),...(isStagingSearchProviderDiagnosticsEnabled(process.env)?{searchApiProviders:retrievalDiagnostics.searchApiProviderSummary()}:{}),...(retrievalDebugEnabled?{retrievalFlow:retrievalDiagnostics.snapshot()}:{}),saved,errors:errors.slice(0,30)};
+  details.judgeDecisionDiagnostics=judgeDecisionDiagnostics;
   await client.query("UPDATE nexus_worker_runs SET status=$2,finished_at=NOW(),details=$3 WHERE id=$1",[runId,errors.length?'partial':'success',JSON.stringify(details)]);
   console.log('NEXUS_WORKER completed '+JSON.stringify(details));
  }catch(error){
