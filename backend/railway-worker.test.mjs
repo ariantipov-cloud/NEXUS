@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {extractOpportunitySignals} from './opportunity-gap-detector.mjs';
-import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildCompactInterestQuery,buildSingleInterestJudgeGroups,buildPerInterestJudgeGroups,matchesWorkerInterest,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,buildBridgeEvidenceSnippet,saveCoreObservation,saveOpenAIBridgeEvaluation,saveOpenAISearchEvaluation,ensureSchema,extractAndPersistKnowledge,buildProfileInterestRows,resolveProfileLocation,buildOpportunitySignalBatch,buildSearchApiUrl,createSearchApiClient,createRetrievalFlowDiagnostics,isStagingRetrievalDebugEnabled} from './railway-worker.mjs';
+import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildCompactInterestQuery,buildSingleInterestJudgeGroups,buildPerInterestJudgeGroups,matchesWorkerInterest,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,buildBridgeEvidenceSnippet,saveCoreObservation,saveOpenAIBridgeEvaluation,saveOpenAISearchEvaluation,ensureSchema,extractAndPersistKnowledge,buildProfileInterestRows,resolveProfileLocation,buildOpportunitySignalBatch,buildSearchApiUrl,createSearchApiClient,createRetrievalFlowDiagnostics,isStagingRetrievalDebugEnabled,isStagingSearchProviderDiagnosticsEnabled} from './railway-worker.mjs';
 import {createBridgeDiscovery} from './bridge-discovery.mjs';
 
 test('overlap requires evidence from the actual interest terms',()=>{
@@ -405,4 +405,30 @@ test('worker opens a search API circuit after a 5xx and does not repeat the fail
  assert.equal(client.circuitReason,'http_502');
  assert.deepEqual(await client.search('second query'),[]);
  assert.equal(calls,1);
+});
+
+test('staging search logs aggregate providerRuns without copying queries or error messages',async()=>{
+ assert.equal(isStagingSearchProviderDiagnosticsEnabled({RAILWAY_ENVIRONMENT_NAME:'staging'}),true);
+ assert.equal(isStagingSearchProviderDiagnosticsEnabled({RAILWAY_ENVIRONMENT_NAME:'production'}),false);
+ assert.equal(isStagingSearchProviderDiagnosticsEnabled({}),false);
+ const diagnostics=createRetrievalFlowDiagnostics();
+ const payload={
+  results:[{provider:'github',url:'https://github.com/example/issues/1',title:'Public result'}],
+  diagnostics:{providerRuns:[
+   {provider:'github',query:'private search prompt',count:2,durationMs:30,error:null,url:'https://private.example/secret'},
+   {provider:'github',query:'another private query',count:1,durationMs:10,error:null},
+   {provider:'hackernews',query:'private search prompt',count:0,durationMs:120,error:{name:'ProviderError',message:'HTTP 429 private prompt https://secret.example/token',status:429},snippet:'private source text'},
+   {provider:'gdelt',query:'private search prompt',count:0,durationMs:50,error:{name:'AbortError',message:'request timeout with private text',status:null},title:'private title'}
+  ]}
+ };
+ const client=createSearchApiClient({apiUrl:'https://nexus.example',token:'internal-secret',fetchImpl:async()=>new Response(JSON.stringify(payload),{status:200,headers:{'content-type':'application/json'}})});
+ const rows=await client.search('private search prompt',{onProviderRuns:runs=>diagnostics.recordProviderRuns(runs)});
+ assert.equal(rows.length,1);
+ assert.deepEqual(diagnostics.searchApiProviderSummary(),[
+  {provider:'gdelt',calls:1,results:0,durationMs:50,errorCount:1,errorCodes:[{code:'timeout',count:1}]},
+  {provider:'github',calls:2,results:3,durationMs:40,errorCount:0,errorCodes:[]},
+  {provider:'hackernews',calls:1,results:0,durationMs:120,errorCount:1,errorCodes:[{code:'http_429',count:1}]}
+ ]);
+ const safeLog=JSON.stringify(diagnostics.searchApiProviderSummary());
+ assert.doesNotMatch(safeLog,/private|secret|https?:|prompt|snippet|title|source text/i);
 });

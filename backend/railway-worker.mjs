@@ -309,6 +309,7 @@ function canonicalUrl(raw){
 }
 export function createRetrievalFlowDiagnostics(){
  const providers=new Map();
+ const searchApiProviders=new Map();
  const providerFor=item=>{
   const raw=String(item?.provider??item?.source??'unknown').toLocaleLowerCase();
   return /^[a-z][a-z0-9_-]{0,31}$/.test(raw)?raw:'other';
@@ -324,6 +325,18 @@ export function createRetrievalFlowDiagnostics(){
    ensure(providerFor(item))[stage].add(url);
   }
  };
+ const providerRunErrorCode=error=>{
+  if(!error)return null;
+  const status=Number(error.status);
+  if(Number.isInteger(status)&&status>=100&&status<=599)return`http_${status}`;
+  const text=[error.name,error.message].filter(value=>typeof value==='string').join(' ').toLocaleLowerCase();
+  if(/timeout|timed[ _-]?out/.test(text))return'timeout';
+  if(/abort|cancel/.test(text))return'aborted';
+  if(/enotfound|eai_again|econn|network|fetch failed|socket/.test(text))return'network_error';
+  if(/invalid|parse|json/.test(text))return'invalid_response';
+  return'provider_error';
+ };
+ const boundedMetric=(value,max)=>Number.isSafeInteger(Number(value))?Math.max(0,Math.min(max,Number(value))):0;
  return{
   recordFetched(rows=[]){
    for(const item of Array.isArray(rows)?rows:[]){
@@ -335,9 +348,22 @@ export function createRetrievalFlowDiagnostics(){
   recordEligible(groups=[]){addCandidates('eligibleAfterPrefilter',(Array.isArray(groups)?groups:[]).flatMap(group=>Array.isArray(group?.candidates)?group.candidates:[]));},
   recordSent(candidates=[]){addCandidates('sentToJudge',candidates);},
   recordAccepted(candidates=[]){addCandidates('accepted',candidates);},
+  recordProviderRuns(runs=[]){
+   for(const run of Array.isArray(runs)?runs:[]){
+    const rawProvider=String(run?.provider??'').toLocaleLowerCase(),provider=/^[a-z][a-z0-9_-]{0,31}$/.test(rawProvider)?rawProvider:'other';
+    if(!searchApiProviders.has(provider))searchApiProviders.set(provider,{provider,calls:0,results:0,durationMs:0,errorCounts:new Map()});
+    const entry=searchApiProviders.get(provider),errorCode=providerRunErrorCode(run?.error);
+    entry.calls++;
+    entry.results=Math.min(1000000000,entry.results+boundedMetric(run?.count,1000000));
+    entry.durationMs=Math.min(60000000,entry.durationMs+boundedMetric(run?.durationMs,600000));
+    if(errorCode)entry.errorCounts.set(errorCode,(entry.errorCounts.get(errorCode)??0)+1);
+   }
+  },
+  searchApiProviderSummary(){return[...searchApiProviders.values()].map(entry=>({provider:entry.provider,calls:entry.calls,results:entry.results,durationMs:entry.durationMs,errorCount:[...entry.errorCounts.values()].reduce((sum,count)=>sum+count,0),errorCodes:[...entry.errorCounts.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([code,count])=>({code,count}))})).sort((a,b)=>a.provider.localeCompare(b.provider));},
   snapshot(){return[...providers.values()].map(entry=>({provider:entry.provider,fetched:entry.fetched,hasPrimarySourceText:entry.hasPrimarySourceText,uniqueCandidates:entry.urls.size,eligibleAfterPrefilter:entry.eligibleAfterPrefilter.size,sentToJudge:entry.sentToJudge.size,accepted:entry.accepted.size})).sort((a,b)=>a.provider.localeCompare(b.provider));}
  };
 }
+export function isStagingSearchProviderDiagnosticsEnabled(env=process.env){return env?.RAILWAY_ENVIRONMENT_NAME==='staging';}
 export function isStagingRetrievalDebugEnabled(env=process.env){
  return env?.NEXUS_DEBUG_RETRIEVAL_FLOW==='true'&&env?.RAILWAY_ENVIRONMENT_NAME==='staging';
 }
@@ -356,7 +382,7 @@ export function createSearchApiClient({apiUrl,token,fetchImpl=fetch,timeoutMs=45
  return {
   get circuitOpen(){return circuitOpen;},
   get circuitReason(){return circuitReason;},
-  async search(query){
+  async search(query,{onProviderRuns=null}={}){
    if(circuitOpen)return [];
    const url=buildSearchApiUrl(apiUrl,query);
    let response;
@@ -378,6 +404,7 @@ export function createSearchApiClient({apiUrl,token,fetchImpl=fetch,timeoutMs=45
     throw new Error('search_api_http_'+response.status+(detail?' '+detail:''));
    }
    const data=await response.json();
+   if(typeof onProviderRuns==='function')onProviderRuns(data?.diagnostics?.providerRuns);
    const results=Array.isArray(data.results)?data.results:[];
    return results.map(row=>({...row,url:row.url??row.canonicalUrl??row.link??row.href??row.sourceUrl??''}));
   }
@@ -386,7 +413,7 @@ export function createSearchApiClient({apiUrl,token,fetchImpl=fetch,timeoutMs=45
 let searchShapeLogged=false;
 const searchClient=createSearchApiClient({apiUrl:API_URL,token:INTERNAL_TOKEN});
 async function search(query,retrievalDiagnostics=null){
- const results=await searchClient.search(query);
+ const results=await searchClient.search(query,{onProviderRuns:runs=>retrievalDiagnostics?.recordProviderRuns(runs)});
  retrievalDiagnostics?.recordFetched(results);
  if(results.length&&!searchShapeLogged){
   searchShapeLogged=true;
@@ -602,7 +629,7 @@ export async function run(){
   catch(error){backupExecution={status:'failed',error:String(error?.message??error).slice(0,240)};}
   const backupConfiguration={databaseConfigured:Boolean(DATABASE_URL),r2Configured:['R2_ACCOUNT_ID','R2_ACCESS_KEY_ID','R2_SECRET_ACCESS_KEY','R2_BUCKET_NAME','R2_ENDPOINT'].every(name=>Boolean(process.env[name])),toolchain:backupToolchain,execution:backupExecution,backupExecuted:['uploaded_and_verified','existing_backup_verified','already_backed_up_verified'].includes(backupExecution.status)};
   const retrievalDebugEnabled=isStagingRetrievalDebugEnabled(process.env);
-  const details={searchApiCircuitOpen:searchClient.circuitOpen,searchApiCircuitReason:searchClient.circuitReason,backup:backupConfiguration,users:userCount,interests:interestCount,bridgeProvider:INTELLIGENCE_PROVIDER,bridgeModel:INTELLIGENCE_MODEL,bridgeJudgeProvider:'openai',bridgeOpenaiJudgeConfigured:OPENAI_BRIDGE_JUDGE_CONFIGURED,bridgeCallCap:Number(process.env.NEXUS_AI_MAX_CALLS_PER_RUN??4),aiBudgetConfigured:AI_BUDGET_CONFIGURED,aiDailyBudgetMicroUsd:AI_DAILY_BUDGET_UNITS,aiGlobalDailyBudgetMicroUsd:AI_GLOBAL_DAILY_BUDGET_UNITS,aiMonthlyBudgetMicroUsd:AI_MONTHLY_BUDGET_UNITS,skippedInterests,knowledgeExtractionEnabled:KNOWLEDGE_EXTRACTION_ENABLED,knowledgeBudgetConfigured:KNOWLEDGE_BUDGET_CONFIGURED,knowledgeSchemaAvailable,knowledgeExtractionBatches,knowledgeBudgetExhausted,knowledgeObservations,knowledgeEntities,knowledgeRelationships,knowledgeExtractionErrors:knowledgeExtractionErrors.slice(0,10),opportunityEngine:{persistenceAvailable:Boolean(schemaRow.opportunities&&schemaRow.opportunity_evidence),persistenceSchema:{opportunities:Boolean(schemaRow.opportunities),evidence:Boolean(schemaRow.opportunity_evidence)},knowledgeGraphAvailable,runs:opportunityRuns,signalsScanned:opportunitySignalsScanned,candidates:opportunityCandidates,opportunities:opportunityItems,persisted:opportunityPersisted,validated:opportunityValidated,actionable:opportunityActionable,samples:opportunitySamples,errors:opportunityErrors.slice(0,10)},individualQueries,individualResults,searchEvaluationWrites,searchEvaluationRejected,searchEvaluationErrors:searchEvaluationErrors.slice(0,10),synergyQueries,synergyResults,bridgePlans,bridgeCandidatesPrepared,bridgeJudged,bridgeAccepted,bridgeAcceptedAI,bridgeAcceptedFallback,bridgeAcceptedSamples,bridgeEvaluationWrites,bridgeEvaluationRejected,bridgeEvaluationErrors:bridgeEvaluationErrors.slice(0,10),coreObservationAvailable,coreObservationWrites,coreObservationErrors:coreObservationErrors.slice(0,10),bridgeStats:bridgeDiscovery.getStats(),pairDiagnostics:pairDiagnostics.slice(0,MAX_PAIRS),...(retrievalDebugEnabled?{retrievalFlow:retrievalDiagnostics.snapshot()}:{}),saved,errors:errors.slice(0,30)};
+  const details={searchApiCircuitOpen:searchClient.circuitOpen,searchApiCircuitReason:searchClient.circuitReason,backup:backupConfiguration,users:userCount,interests:interestCount,bridgeProvider:INTELLIGENCE_PROVIDER,bridgeModel:INTELLIGENCE_MODEL,bridgeJudgeProvider:'openai',bridgeOpenaiJudgeConfigured:OPENAI_BRIDGE_JUDGE_CONFIGURED,bridgeCallCap:Number(process.env.NEXUS_AI_MAX_CALLS_PER_RUN??4),aiBudgetConfigured:AI_BUDGET_CONFIGURED,aiDailyBudgetMicroUsd:AI_DAILY_BUDGET_UNITS,aiGlobalDailyBudgetMicroUsd:AI_GLOBAL_DAILY_BUDGET_UNITS,aiMonthlyBudgetMicroUsd:AI_MONTHLY_BUDGET_UNITS,skippedInterests,knowledgeExtractionEnabled:KNOWLEDGE_EXTRACTION_ENABLED,knowledgeBudgetConfigured:KNOWLEDGE_BUDGET_CONFIGURED,knowledgeSchemaAvailable,knowledgeExtractionBatches,knowledgeBudgetExhausted,knowledgeObservations,knowledgeEntities,knowledgeRelationships,knowledgeExtractionErrors:knowledgeExtractionErrors.slice(0,10),opportunityEngine:{persistenceAvailable:Boolean(schemaRow.opportunities&&schemaRow.opportunity_evidence),persistenceSchema:{opportunities:Boolean(schemaRow.opportunities),evidence:Boolean(schemaRow.opportunity_evidence)},knowledgeGraphAvailable,runs:opportunityRuns,signalsScanned:opportunitySignalsScanned,candidates:opportunityCandidates,opportunities:opportunityItems,persisted:opportunityPersisted,validated:opportunityValidated,actionable:opportunityActionable,samples:opportunitySamples,errors:opportunityErrors.slice(0,10)},individualQueries,individualResults,searchEvaluationWrites,searchEvaluationRejected,searchEvaluationErrors:searchEvaluationErrors.slice(0,10),synergyQueries,synergyResults,bridgePlans,bridgeCandidatesPrepared,bridgeJudged,bridgeAccepted,bridgeAcceptedAI,bridgeAcceptedFallback,bridgeAcceptedSamples,bridgeEvaluationWrites,bridgeEvaluationRejected,bridgeEvaluationErrors:bridgeEvaluationErrors.slice(0,10),coreObservationAvailable,coreObservationWrites,coreObservationErrors:coreObservationErrors.slice(0,10),bridgeStats:bridgeDiscovery.getStats(),pairDiagnostics:pairDiagnostics.slice(0,MAX_PAIRS),...(isStagingSearchProviderDiagnosticsEnabled(process.env)?{searchApiProviders:retrievalDiagnostics.searchApiProviderSummary()}:{}),...(retrievalDebugEnabled?{retrievalFlow:retrievalDiagnostics.snapshot()}:{}),saved,errors:errors.slice(0,30)};
   await client.query("UPDATE nexus_worker_runs SET status=$2,finished_at=NOW(),details=$3 WHERE id=$1",[runId,errors.length?'partial':'success',JSON.stringify(details)]);
   console.log('NEXUS_WORKER completed '+JSON.stringify(details));
  }catch(error){
