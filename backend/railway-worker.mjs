@@ -13,7 +13,7 @@ import {createPostgresRepositories} from './postgres-repositories.mjs';
 import {createPostgresProviderBudgetStore} from './postgres-provider-budget.mjs';
 import {checkPostgresBackupTools,runDailyPostgresBackup} from './postgres-backup.mjs';
 import {createOpportunityEngine} from './opportunity-engine.mjs';
-import {postgresSslOptions} from './postgres-ssl.mjs';
+import {postgresPoolOptions} from './postgres-ssl.mjs';
 
 const {Pool}=pg;
 const isMainModule=Boolean(process.argv[1])&&resolve(fileURLToPath(import.meta.url))===resolve(process.argv[1]);
@@ -51,7 +51,7 @@ const knowledgeExtractor=KNOWLEDGE_EXTRACTION_ENABLED?createOpenAICompatibleKnow
 const MAX_USERS=Number(process.env.NEXUS_WORKER_MAX_USERS??100);
 const MAX_INTERESTS=8;
 const MAX_PAIRS=Number(process.env.NEXUS_WORKER_MAX_PAIRS??6);
-const pool=new Pool({connectionString:DATABASE_URL,ssl:postgresSslOptions(process.env,DATABASE_URL),max:2,connectionTimeoutMillis:10000,idleTimeoutMillis:10000});
+const pool=new Pool({...postgresPoolOptions(process.env,DATABASE_URL),max:2,connectionTimeoutMillis:10000,idleTimeoutMillis:10000});
 const aiBudgetStore=AI_BUDGET_CONFIGURED?createPostgresProviderBudgetStore(pool,{dailyLimitUnits:AI_DAILY_BUDGET_UNITS,monthlyLimitUnits:AI_MONTHLY_BUDGET_UNITS}):null;
 const OPENAI_BRIDGE_JUDGE_CONFIGURED=Boolean(OPENAI_JUDGE_API_KEY&&OPENAI_JUDGE_MODEL&&aiBudgetStore&&Number.isSafeInteger(OPENAI_JUDGE_INPUT_RATE)&&OPENAI_JUDGE_INPUT_RATE>0&&Number.isSafeInteger(OPENAI_JUDGE_OUTPUT_RATE)&&OPENAI_JUDGE_OUTPUT_RATE>0);
 const bridgeDiscovery=createBridgeDiscovery({apiKey:INTELLIGENCE_API_KEY,baseUrl:INTELLIGENCE_BASE_URL,model:INTELLIGENCE_MODEL,provider:INTELLIGENCE_PROVIDER,judgeProviderConfig:{provider:'openai',apiKey:OPENAI_JUDGE_API_KEY,baseUrl:process.env.OPENAI_BASE_URL??'https://api.openai.com/v1',model:OPENAI_JUDGE_MODEL,reasoningEffort:process.env.OPENAI_REASONING_EFFORT||undefined,estimatedCallUnits:OPENAI_JUDGE_ESTIMATED_CALL_UNITS,inputMicroUsdPer1kTokens:OPENAI_JUDGE_INPUT_RATE,outputMicroUsdPer1kTokens:OPENAI_JUDGE_OUTPUT_RATE,maxOutputTokens:Number(process.env.NEXUS_AI_MAX_OUTPUT_TOKENS??4096)},maxOutputTokens:Number(process.env.NEXUS_AI_MAX_OUTPUT_TOKENS??4096),maxCallsPerRun:Number(process.env.NEXUS_AI_MAX_CALLS_PER_RUN??4),timeoutMs:Number(process.env.NEXUS_AI_TIMEOUT_MS??45000),budgetStore:aiBudgetStore,estimatedCallUnits:AI_ESTIMATED_CALL_UNITS,inputMicroUsdPer1kTokens:AI_INPUT_RATE,outputMicroUsdPer1kTokens:AI_OUTPUT_RATE,decisionLogger:process.env.NEXUS_DEBUG_JUDGE_DECISIONS==='true'?decision=>console.log('NEXUS_AI_JUDGE_DECISION '+JSON.stringify(decision)):null,providerErrorLogger:process.env.NEXUS_DEBUG_PROVIDER_ERRORS==='true'?error=>console.log('NEXUS_PROVIDER_ERROR '+JSON.stringify(error)):null});

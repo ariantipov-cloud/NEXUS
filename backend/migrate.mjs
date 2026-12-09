@@ -3,7 +3,7 @@ import {readdir,readFile} from 'node:fs/promises';
 import {dirname,join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import pg from 'pg';
-import {postgresSslOptions} from './postgres-ssl.mjs';
+import {postgresPoolOptions} from './postgres-ssl.mjs';
 
 const {Pool}=pg;
 const LOCK_NAME='nexus-schema-migrations';
@@ -87,7 +87,7 @@ async function main(){
  if(!databaseUrl)throw new Error('DATABASE_URL is required.');
  const apply=process.argv.includes('--apply');
  if(apply&&process.env.NEXUS_APPLY_MIGRATIONS!=='true')throw new Error('Refusing to apply migrations: set NEXUS_APPLY_MIGRATIONS=true explicitly.');
- const pool=new Pool({connectionString:databaseUrl,ssl:postgresSslOptions(process.env,databaseUrl),max:1,connectionTimeoutMillis:10000});
+ const pool=new Pool({...postgresPoolOptions(process.env,databaseUrl),max:1,connectionTimeoutMillis:10000});
  const client=await pool.connect();
  try{
   const migrations=await loadMigrations();

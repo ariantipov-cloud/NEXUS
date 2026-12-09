@@ -7,7 +7,7 @@ import pg from 'pg';
 import {createNexusProviderStack} from './provider-stack.mjs';
 import {createTelegramProvider} from './providers.mjs';
 import {createNexusProductionServer} from './server-app.mjs';
-import {postgresSslOptions} from './postgres-ssl.mjs';
+import {postgresPoolOptions} from './postgres-ssl.mjs';
 
 const {Pool}=pg;
 const isMainModule=Boolean(process.argv[1])&&resolve(fileURLToPath(import.meta.url))===resolve(process.argv[1]);
@@ -109,7 +109,7 @@ export async function createNexusRuntime({env=process.env,logger=console,fetchIm
  if(!env.DATABASE_URL)throw new Error('DATABASE_URL is required');
  if(!env.NEXUS_INTERNAL_TOKEN)throw new Error('NEXUS_INTERNAL_TOKEN is required');
  if(!env.NEXUS_AUTH_SECRET&&env.NEXUS_AUTH_MODE!=='jwks')throw new Error('NEXUS_AUTH_SECRET is required for HS256 auth');
- const db=new Pool({connectionString:env.DATABASE_URL,ssl:postgresSslOptions(env,env.DATABASE_URL),max:10,connectionTimeoutMillis:10000,idleTimeoutMillis:30000});
+ const db=new Pool({...postgresPoolOptions(env,env.DATABASE_URL),max:10,connectionTimeoutMillis:10000,idleTimeoutMillis:30000});
  try{
   const telegramProvider=createTelegramProviderFromEnv({env,fetchImpl});
   const stack=createNexusProviderStack({db,env,fetchImpl,freeProviders:telegramProvider?[telegramProvider]:[],logger});

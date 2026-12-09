@@ -1,6 +1,6 @@
 import {writeFile} from 'node:fs/promises';
 import {Pool} from 'pg';
-import {postgresSslOptions} from './postgres-ssl.mjs';
+import {postgresPoolOptions} from './postgres-ssl.mjs';
 
 const unique=a=>[...new Set((a??[]).filter(Boolean))];
 const hostOf=value=>{try{return new URL(String(value).includes('://')?value:'https://'+value).hostname.toLowerCase().replace(/^www\./,'');}catch{return null;}};
@@ -39,7 +39,7 @@ export async function exportTenantOpportunityDataset({databaseUrl,userId,outputP
  if(!databaseUrl)throw new TypeError('DATABASE_URL is required');
  if(!userId)throw new TypeError('NEXUS_EVAL_USER_ID is required');
  if(!outputPath)throw new TypeError('NEXUS_EVAL_OUTPUT is required');
- const cap=Math.max(1,Math.min(1000,Number(limit)||1000)),pool=new Pool({connectionString:databaseUrl,ssl:postgresSslOptions(process.env,databaseUrl),max:1,connectionTimeoutMillis:10000});
+ const cap=Math.max(1,Math.min(1000,Number(limit)||1000)),pool=new Pool({...postgresPoolOptions(process.env,databaseUrl),max:1,connectionTimeoutMillis:10000});
  const client=await pool.connect();
  try{
   await client.query('BEGIN READ ONLY');
