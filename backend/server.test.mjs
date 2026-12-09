@@ -87,14 +87,21 @@ test('serves the investor-ready PWA shell with restrictive same-origin security 
   const html=await response.text();
   assert.equal(response.status,200);
   assert.match(html,/NEXUS/);
+  assert.match(html,/id="feed-status"[^>]*>Подключись, чтобы загрузить персональную ленту\./);
   assert.match(response.headers.get('content-security-policy'),/default-src 'self'/);
   const js=await fetch('http://127.0.0.1:'+address.port+'/app.js');
   assert.equal(js.status,200);
   const script=await js.text();
+  assert.ok(script.includes("$('#feed-status').textContent = 'Обновляю персональную ленту…';"));
+  assert.ok(script.includes("$('#feed-status').textContent = `Лента обновлена: ${feed.items?.length ?? 0} находок, ${feed.opportunities?.length ?? 0} возможностей.`;"));
+  assert.ok(script.includes("$('#feed-status').textContent = 'Не удалось обновить персональную ленту. Проверь подключение и нажми «Обновить».';"));
   assert.match(script,/api\/v1\/discover/);
   assert.match(script,/parsedBase\.origin !== location\.origin/);
   assert.match(script,/savedLocation/);
   assert.match(script,/location:city/);
+  const sw=await fetch('http://127.0.0.1:'+address.port+'/sw.js');
+  assert.equal(sw.status,200);
+  assert.match(await sw.text(),/nexus-shell-v3/,'PWA shell cache changes so connected clients receive updated app.js');
   const traversal=await fetch('http://127.0.0.1:'+address.port+'/..%2Fserver.mjs');
   assert.equal(traversal.status,200); assert.equal(await traversal.text(),'api');
  }finally{await new Promise(resolve=>server.close(resolve));}

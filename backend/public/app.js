@@ -97,15 +97,22 @@
   const renderIntentions = () => { const labels={active:'Active',paused:'Paused',completed:'Completed',archived:'Archived'}; $('#intentions-list').innerHTML=state.intentions.length?state.intentions.map(item=>'<article class="intention-item"><div><strong>'+escapeHtml(item.title)+'</strong><span class="intention-status">'+escapeHtml(labels[item.status]||item.status)+'</span><p>'+escapeHtml(item.description||item.keywords?.join(', ')||'No description')+'</p></div><div class="actions"><button class="button ghost" data-edit-intention="'+escapeHtml(item.id)+'">Edit</button>'+(item.status==='active'||item.status==='paused'?'<button class="button ghost" data-set-intention-status="'+escapeHtml(item.id)+'" data-status="'+(item.status==='active'?'paused':'active')+'">'+(item.status==='active'?'Pause':'Resume')+'</button>':'')+'</div></article>').join(''):empty('Add an intention to personalize discovery.'); };
   const load = async () => {
     setMessage('Загружаю контекст и ленту…');
-    const [context, intentions, feed] = await Promise.all([api('/api/v1/me/context'), api('/api/v1/me/intentions'), api('/api/v1/discover?limit=30&opportunityLimit=20')]);
-    state.context = context; state.intentions = intentions.items || []; state.feed = feed; renderIntentions();
-    $('#interests').value = (context.interests || []).join('\n');
-    $('#exclusions').value = (context.exclusions || []).join('\n');
-    $('#language').value = context.language || 'ru';
-    $('#city').value = context.savedLocation?.city || context.location?.city || '';
-    $('#use-location').checked = context.privacy?.useLocation === true;
-    $('#learn-profile').checked = context.privacy?.allowProfileLearning === true;
-    setConnected(true); setMessage('Контекст загружен. Возможности и находки обновлены.'); render();
+    $('#feed-status').textContent = 'Обновляю персональную ленту…';
+    try {
+      const [context, intentions, feed] = await Promise.all([api('/api/v1/me/context'), api('/api/v1/me/intentions'), api('/api/v1/discover?limit=30&opportunityLimit=20')]);
+      state.context = context; state.intentions = intentions.items || []; state.feed = feed; renderIntentions();
+      $('#interests').value = (context.interests || []).join('\n');
+      $('#exclusions').value = (context.exclusions || []).join('\n');
+      $('#language').value = context.language || 'ru';
+      $('#city').value = context.savedLocation?.city || context.location?.city || '';
+      $('#use-location').checked = context.privacy?.useLocation === true;
+      $('#learn-profile').checked = context.privacy?.allowProfileLearning === true;
+      setConnected(true); setMessage('Контекст загружен. Возможности и находки обновлены.'); render();
+      $('#feed-status').textContent = `Лента обновлена: ${feed.items?.length ?? 0} находок, ${feed.opportunities?.length ?? 0} возможностей.`;
+    } catch (error) {
+      $('#feed-status').textContent = 'Не удалось обновить персональную ленту. Проверь подключение и нажми «Обновить».';
+      throw error;
+    }
   };
   $('#api-base').value = state.apiBase;
   $('#api-credential').value = '';
