@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {extractOpportunitySignals} from './opportunity-gap-detector.mjs';
-import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildCompactInterestQuery,selectExpandedBridgeQuery,buildSingleInterestJudgeGroups,buildPerInterestJudgeGroups,matchesWorkerInterest,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,buildBridgeEvidenceSnippet,saveCoreObservation,saveOpenAIBridgeEvaluation,saveOpenAISearchEvaluation,ensureSchema,extractAndPersistKnowledge,buildProfileInterestRows,resolveProfileLocation,buildOpportunitySignalBatch,buildSearchApiUrl,createSearchApiClient,createRetrievalFlowDiagnostics,appendRunJudgeDecision,formatSafeJudgeDecisionLog,formatStagingSearchQueryKindLog,isStagingRetrievalDebugEnabled,isStagingSearchProviderDiagnosticsEnabled,resolveWorkerAiBudgetLimits} from './railway-worker.mjs';
+import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildCompactInterestQuery,selectExpandedBridgeQuery,buildSingleInterestJudgeGroups,buildPerInterestJudgeGroups,matchesWorkerInterest,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,buildBridgeEvidenceSnippet,saveCoreObservation,saveOpenAIBridgeEvaluation,saveOpenAISearchEvaluation,ensureSchema,extractAndPersistKnowledge,buildProfileInterestRows,resolveProfileLocation,buildOpportunitySignalBatch,buildSearchApiUrl,createSearchApiClient,createRetrievalFlowDiagnostics,appendRunJudgeDecision,formatSafeJudgeDecisionLog,formatStagingSearchQueryKindLog,formatStagingWorkerCompletionLog,hashStagingProviderQuery,isStagingRetrievalDebugEnabled,isStagingSearchProviderDiagnosticsEnabled,resolveWorkerAiBudgetLimits} from './railway-worker.mjs';
 import {createBridgeDiscovery} from './bridge-discovery.mjs';
 
 test('worker AI per-user defaults match global caps and stricter overrides remain bounded',()=>{
@@ -44,6 +44,16 @@ test('judge decision logs use the safe run-level sanitizer and omit raw decision
  for(const forbidden of ['https://','private/path','token=secret','RAW JUDGE EXPLANATION','RAW SOURCE QUOTE','RAW PRIMARY SOURCE TEXT','private-user','private-key'])assert.equal(line.includes(forbidden),false,forbidden);
  for(const forbiddenKey of ['sourceUrl','reason','quote','sourceText','userId','apiKey'])assert.equal(Object.hasOwn(entry,forbiddenKey),false,forbiddenKey);
 });
+test('staging judge diagnostics retain only the evaluation fingerprint and cache outcome fields',()=>{
+ const evaluationFingerprint='c'.repeat(64),decisions=[];
+ assert.equal(appendRunJudgeDecision(decisions,{stagingDiagnostics:true,runId:73,pairOffset:2,pairCount:3,sourceUrl:'https://example.test/private-source',provider:'hackernews',sourceTextHash:'b'.repeat(64),evaluationFingerprint,cacheOutcome:'miss',relevant:false,score:.18,quoteMatchesSource:false,accepted:false,reasonCode:'judge_rejected',query:'PRIVATE QUERY',sourceText:'PRIVATE SOURCE TEXT',title:'PRIVATE TITLE',userId:'PRIVATE USER',apiKey:'PRIVATE SECRET'}),true);
+ assert.deepEqual(decisions[0],{candidateHash:decisions[0].candidateHash,sourceTextHash:'b'.repeat(64),sourceHost:'example.test',relevant:false,score:.18,quoteMatchesSource:false,accepted:false,outcome:'rejected',reasonCode:'judge_rejected',runId:'73',provider:'hackernews',evaluationDigest:evaluationFingerprint,cacheOutcome:'miss',pairOffset:2,pairCount:3});
+ const line=formatSafeJudgeDecisionLog({stagingDiagnostics:true,runId:73,pairOffset:2,pairCount:3,sourceUrl:'https://example.test/private-source',provider:'hackernews',sourceTextHash:'b'.repeat(64),evaluationFingerprint,cacheOutcome:'miss',relevant:false,score:.18,quoteMatchesSource:false,accepted:false,reasonCode:'judge_rejected',query:'PRIVATE QUERY',sourceText:'PRIVATE SOURCE TEXT',title:'PRIVATE TITLE',userId:'PRIVATE USER',apiKey:'PRIVATE SECRET'});
+ for(const forbidden of ['https://','private-source','PRIVATE QUERY','PRIVATE SOURCE TEXT','PRIVATE TITLE','PRIVATE USER','PRIVATE SECRET','apiKey','userId','evaluationFingerprint'])assert.equal(line.includes(forbidden),false,forbidden);
+ const logged=JSON.parse(line.slice('NEXUS_AI_JUDGE_DECISION '.length));
+ assert.equal(Object.hasOwn(logged,'evaluationDigest'),false,'new staging fields flow only through the staging run summary');
+ assert.equal(Object.hasOwn(logged,'cacheOutcome'),false);
+});
 test('retrieval flow diagnostics count each provider at the correct evidence stages',async()=>{
  assert.equal(isStagingRetrievalDebugEnabled({NEXUS_DEBUG_RETRIEVAL_FLOW:'true',RAILWAY_ENVIRONMENT_NAME:'staging'}),true);
  assert.equal(isStagingRetrievalDebugEnabled({NEXUS_DEBUG_RETRIEVAL_FLOW:'true',RAILWAY_ENVIRONMENT_NAME:'production'}),false);
@@ -72,34 +82,98 @@ test('retrieval flow diagnostics count each provider at the correct evidence sta
   {provider:'hackernews',fetched:1,hasPrimarySourceText:1,uniqueCandidates:1,eligibleAfterPrefilter:1,sentToJudge:1,accepted:1}
  ]);
 });
-test('staging search diagnostics attribute bounded raw and returned counts by query kind without logging source data',()=>{
- const diagnostics=createRetrievalFlowDiagnostics(),privateQuery='PRIVATE INTEREST QUERY',privateUrl='https://example.test/private-path',privateText='PRIVATE SOURCE BODY';
+test('staging search diagnostics log a stable keyed digest of actual Hacker News queries without source data',()=>{
+ const queryDigestKey='PRIVATE INTERNAL TOKEN',privateQuery='PRIVATE INTEREST QUERY',changedQuery='CHANGED PRIVATE QUERY',privateUrl='https://example.test/private-path',privateText='PRIVATE SOURCE BODY';
+ const diagnostics=createRetrievalFlowDiagnostics({includeQueryDigests:true,queryDigestKey});
  diagnostics.recordProviderRuns([
   {provider:'github',query:privateQuery,count:2,durationMs:12,error:null,url:privateUrl},
-  {provider:'hackernews',query:privateQuery,count:0,durationMs:8,error:{message:'PRIVATE ERROR '+privateUrl}}
+  {provider:'hackernews',query:privateQuery,count:0,durationMs:8,error:{message:'PRIVATE ERROR '+privateUrl}},
+  {provider:'hackernews',query:privateQuery,count:0,durationMs:8,error:null}
  ],'interest');
  diagnostics.recordFetched([
   {provider:'github',url:privateUrl,title:'PRIVATE TITLE',snippet:'PRIVATE SNIPPET',primarySourceText:privateText,userId:'PRIVATE USER'},
   {provider:'github',url:'https://example.test/no-text',title:'Second',primarySourceText:'  '}
  ],'interest');
- diagnostics.recordProviderRuns([{provider:'github',query:privateQuery,count:5}],'pair_primary');
+ diagnostics.recordProviderRuns([{provider:'github',query:privateQuery,count:5},{provider:'hackernews',query:changedQuery,count:1}],'pair_primary');
  diagnostics.recordFetched([{provider:'github',url:privateUrl,title:'PRIVATE TITLE',primarySourceText:privateText}],'pair_primary');
  diagnostics.recordProviderRuns([{provider:'github',query:privateQuery,count:8},{provider:'github',query:privateQuery,count:2000000}],'pair_expanded');
  const rows=diagnostics.searchApiQueryKindSummary();
  assert.deepEqual(rows,[
   {queryKind:'interest',provider:'github',calls:1,rawResults:2,returnedResults:2,returnedWithPrimarySourceText:1},
-  {queryKind:'interest',provider:'hackernews',calls:1,rawResults:0,returnedResults:0,returnedWithPrimarySourceText:0},
+  {queryKind:'interest',provider:'hackernews',calls:2,rawResults:0,returnedResults:0,returnedWithPrimarySourceText:0,queryDigests:[hashStagingProviderQuery(privateQuery,queryDigestKey),hashStagingProviderQuery(privateQuery,queryDigestKey)]},
   {queryKind:'pair_expanded',provider:'github',calls:2,rawResults:1000008,returnedResults:0,returnedWithPrimarySourceText:0},
-  {queryKind:'pair_primary',provider:'github',calls:1,rawResults:5,returnedResults:1,returnedWithPrimarySourceText:1}
+  {queryKind:'pair_primary',provider:'github',calls:1,rawResults:5,returnedResults:1,returnedWithPrimarySourceText:1},
+  {queryKind:'pair_primary',provider:'hackernews',calls:1,rawResults:1,returnedResults:0,returnedWithPrimarySourceText:0,queryDigests:[hashStagingProviderQuery(changedQuery,queryDigestKey)]}
  ]);
+ assert.equal(hashStagingProviderQuery(privateQuery,queryDigestKey),hashStagingProviderQuery(privateQuery,queryDigestKey));
+ assert.notEqual(hashStagingProviderQuery(privateQuery,queryDigestKey),hashStagingProviderQuery(changedQuery,queryDigestKey));
+ assert.notEqual(hashStagingProviderQuery(privateQuery,queryDigestKey),hashStagingProviderQuery(privateQuery,'DIFFERENT INTERNAL TOKEN'));
  const line=formatStagingSearchQueryKindLog(rows,{RAILWAY_ENVIRONMENT_NAME:'staging'});
  assert.match(line,/^NEXUS_SEARCH_QUERY_KIND /);
  const logged=JSON.parse(line.slice('NEXUS_SEARCH_QUERY_KIND '.length));
- assert.deepEqual(logged,rows);
+ assert.deepEqual(logged,rows.map(({queryDigests,...row})=>row));
  assert.equal(formatStagingSearchQueryKindLog(rows,{RAILWAY_ENVIRONMENT_NAME:'production'}),null);
  assert.equal(formatStagingSearchQueryKindLog(rows,{}),null);
- for(const forbidden of [privateQuery,privateUrl,privateText,'PRIVATE TITLE','PRIVATE SNIPPET','PRIVATE ERROR','PRIVATE USER','userId','primarySourceText','sourceText','snippet','title','url','error','durationMs'])assert.equal(line.includes(forbidden),false,forbidden);
- for(const entry of logged)assert.deepEqual(Object.keys(entry).sort(),['calls','provider','queryKind','rawResults','returnedResults','returnedWithPrimarySourceText'].sort());
+ for(const forbidden of [privateQuery,changedQuery,queryDigestKey,privateUrl,privateText,'PRIVATE TITLE','PRIVATE SNIPPET','PRIVATE ERROR','PRIVATE USER','userId','primarySourceText','sourceText','snippet','title','url','error','durationMs'])assert.equal(line.includes(forbidden),false,forbidden);
+ for(const entry of logged)assert.equal(Object.hasOwn(entry,'queryDigests'),false);
+ const withoutStagingKey=createRetrievalFlowDiagnostics({includeQueryDigests:true,queryDigestKey:''});
+ withoutStagingKey.recordProviderRuns([{provider:'hackernews',query:privateQuery,count:1}],'interest');
+ assert.deepEqual(withoutStagingKey.searchApiQueryKindSummary()[0].queryDigests,[]);
+});
+test('staging worker completion log emits only allowlisted counters and digests',()=>{
+ const privateQuery='PRIVATE SEARCH QUERY',privateKey='PRIVATE INTERNAL TOKEN',digest=hashStagingProviderQuery(privateQuery,privateKey),evaluationDigest='d'.repeat(64);
+ const line=formatStagingWorkerCompletionLog('73',{
+  status:'success',users:1,interests:3,individualQueries:3,individualResults:4,synergyQueries:2,synergyResults:1,bridgePlans:1,bridgeCandidatesPrepared:1,bridgeJudged:1,bridgeAccepted:0,errorCount:0,
+  pairDiagnostics:[{pairOffset:2,pairCount:3,selectedPairCount:1,candidateSources:{left:2,right:1,synergy:0,expanded:1},uniqueCandidates:1,ordinaryPrepared:0,prepared:1,pair:['PRIVATE INTEREST A','PRIVATE INTEREST B'],query:privateQuery,expandedQuery:privateQuery}],
+  searchApiProviders:[{provider:'hackernews',calls:1,results:1,durationMs:12,errorCount:0,errorCodes:[],query:privateQuery,url:'https://example.test/private'}],
+  searchApiQueryKinds:[{queryKind:'pair_primary',provider:'hackernews',calls:1,rawResults:1,returnedResults:1,returnedWithPrimarySourceText:1,queryDigests:[digest],query:privateQuery}],
+  judgeDecisionDiagnostics:[{provider:'hackernews',candidateHash:'a'.repeat(16),sourceTextHash:'b'.repeat(64),evaluationDigest,cacheOutcome:'miss',pairOffset:2,pairCount:3,relevant:false,score:.18,quoteMatchesSource:false,accepted:false,reasonCode:'judge_rejected',url:'https://example.test/private',title:'PRIVATE TITLE',sourceText:'PRIVATE SOURCE TEXT',query:privateQuery,userId:'PRIVATE USER',apiKey:privateKey}],
+  bridgeStats:{judgeRejectionCacheHits:0,judgeRejectionCacheMisses:1,judgeRejectionCacheStored:1,judgeRejectionCacheErrors:0},
+  errors:[{userId:'PRIVATE USER',query:privateQuery}],opportunityEngine:{samples:[{title:'PRIVATE TITLE'}]}
+ },{RAILWAY_ENVIRONMENT_NAME:'staging'});
+ assert.match(line,/^NEXUS_WORKER completed /);
+ const logged=JSON.parse(line.slice('NEXUS_WORKER completed '.length));
+ assert.equal(logged.runId,'73');
+ assert.deepEqual(logged.pairDiagnostics[0],{pairOffset:2,pairCount:3,selectedPairCount:1,candidateSources:{left:2,right:1,synergy:0,expanded:1},uniqueCandidates:1,ordinaryPrepared:0,prepared:1});
+ assert.equal(logged.searchApiQueryKinds[0].queryDigests[0],digest);
+ assert.equal(logged.judgeDecisionDiagnostics[0].evaluationDigest,evaluationDigest);
+ assert.equal(logged.judgeDecisionDiagnostics[0].cacheOutcome,'miss');
+ assert.equal(logged.cache.misses,1);
+ for(const forbidden of [privateQuery,privateKey,'PRIVATE INTEREST','PRIVATE TITLE','PRIVATE SOURCE TEXT','PRIVATE USER','https://','"userId":','"sourceText":','apiKey','expandedQuery'])assert.equal(line.includes(forbidden),false,forbidden);
+ assert.equal(formatStagingWorkerCompletionLog('73',{}, {RAILWAY_ENVIRONMENT_NAME:'production'}),null);
+});
+test('staging judge diagnostics correlate cache hits with the exact OpenAI evaluation fingerprint',async()=>{
+ const cacheEntries=new Set(),calls=[],decisions=[],reservations=[];
+ const cacheKey=({userId,fingerprint})=>String(userId)+'\0'+fingerprint;
+ const cache={
+  async hasRejected(input){return cacheEntries.has(cacheKey(input));},
+  async recordRejected(input){cacheEntries.add(cacheKey(input));return true;}
+ };
+ const budgetStore={
+  async reserve(input){reservations.push(input);return{id:'reservation-'+reservations.length};},
+  async settle(){return{settled:true,overBudget:false};},
+  async release(){return true;}
+ };
+ const fetchImpl=async(_url,init)=>{
+  calls.push(JSON.parse(init.body));
+  return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({results:[{id:'0',relevant:false,score:.18,reason:'The source does not directly support this interest.',evidenceQuote:''}]})}}],usage:{prompt_tokens:100,completion_tokens:20}}),{status:200,headers:{'content-type':'application/json'}});
+ };
+ const engine=createBridgeDiscovery({apiKey:'',judgeProviderConfig:{provider:'openai',apiKey:'FIXTURE OPENAI KEY',baseUrl:'https://judge.example/v1',model:'fixture-judge-model',maxOutputTokens:64,estimatedCallUnits:1000,inputMicroUsdPer1kTokens:100,outputMicroUsdPer1kTokens:200},judgeRejectionCache:cache,judgePolicyVersion:'fixture-policy-v1',maxCallsPerRun:8,fetchImpl,budgetStore});
+ const evaluate=async interestA=>engine.judgeBatch([{id:'rotating-pair',interestA,interestB:'founder operations',candidates:[{url:'https://example.test/private-source',provider:'hackernews',publishedAt:'2026-12-09T00:00:00.000Z',primarySourceText:'A stable primary source body for the candidate.'}]}],{userId:'fixture-tenant',stagingDiagnostics:true,onDecision:decision=>appendRunJudgeDecision(decisions,{...decision,stagingDiagnostics:true,runId:73,pairOffset:2,pairCount:3})});
+ await evaluate('small business automation');
+ await evaluate('small business automation');
+ await evaluate('founder workflow software');
+ assert.equal(calls.length,2,'the exact repeat is a cache hit; changing evaluation context calls the judge');
+ assert.equal(reservations.length,2,'the cache hit performs no second reservation');
+ assert.equal(decisions.length,3);
+ assert.match(decisions[0].evaluationDigest,/^[a-f0-9]{64}$/);
+ assert.equal(decisions[0].evaluationDigest,decisions[1].evaluationDigest);
+ assert.notEqual(decisions[0].evaluationDigest,decisions[2].evaluationDigest);
+ assert.deepEqual(decisions.map(row=>row.cacheOutcome),['miss','hit','miss']);
+ assert.deepEqual(decisions.map(row=>row.reasonCode),['judge_rejected','cached_rejection','judge_rejected']);
+ assert.ok(decisions.every(row=>row.runId==='73'&&row.pairOffset===2&&row.pairCount===3&&row.provider==='hackernews'));
+ const serialized=JSON.stringify(decisions);
+ for(const forbidden of ['https://','private-source','stable primary source body','small business automation','founder workflow software','fixture-tenant','FIXTURE OPENAI KEY','sourceUrl','userId','apiKey'])assert.equal(serialized.includes(forbidden),false,forbidden);
 });
 test('invalid and unsafe URLs are rejected',()=>{assert.equal(canonicalUrl('not a url'),null);assert.equal(canonicalUrl('javascript:alert(1)'),null);assert.equal(canonicalUrl('ftp://example.test/file'),null);assert.equal(canonicalUrl('https://WWW.Example.test:443/a/?utm_source=x#top'),'https://example.test/a');});
 test('synergy query explicitly combines two distinct interests without adding language bias',()=>{assert.equal(buildSynergyQuery('походы','фотография'),'походы фотография');assert.equal(buildSynergyQuery('cycling','cycling'),'');assert.equal(buildSynergyQuery('','photography'),'');});

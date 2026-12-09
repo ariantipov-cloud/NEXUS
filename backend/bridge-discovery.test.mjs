@@ -602,9 +602,9 @@ test('OpenAI rate limit cools down only OpenAI while Grok planning can continue'
 });
 
 function memoryJudgeRejectionCache(){
- const entries=new Set(),calls={reads:0,writes:0};
+ const entries=new Set(),calls={reads:0,writes:0,lookups:[],stores:[]};
  const key=({userId,fingerprint})=>String(userId)+'\0'+fingerprint;
- return{calls,async hasRejected(input){calls.reads++;return entries.has(key(input));},async recordRejected(input){calls.writes++;entries.add(key(input));return true;}};
+ return{calls,async hasRejected(input){calls.reads++;calls.lookups.push({...input});return entries.has(key(input));},async recordRejected(input){calls.writes++;calls.stores.push({...input});entries.add(key(input));return true;}};
 }
 function openAiRejectionResponse(body){
  const request=JSON.parse(body),payload=JSON.parse(request.messages.at(-1).content);
@@ -626,10 +626,12 @@ test('tenant-scoped OpenAI rejection cache skips an exact normalized evaluation 
  assert.deepEqual(await first.judgeBatch([openAiRejectionGroup()],{userId:'tenant-a'}),[]);
  assert.equal(fetchCalls,1,JSON.stringify(first.getStats()));
  assert.equal(JSON.parse(outbound[0].body.messages.at(-1).content).candidates[0].url,'https://WWW.example.test/reports/ai?utm_source=feed#top');
- assert.deepEqual(cache.calls,{reads:1,writes:1});
+ assert.equal(cache.calls.reads,1);
+ assert.equal(cache.calls.writes,1);
  const equivalent=openAiRejectionGroup({id:'different-group-id',candidate:{primarySourceText:'The startup uses AI automation for support and reduces manual work.',title:'Different display title'}});
  assert.deepEqual(await evaluate({group:equivalent}),[]);
  assert.equal(fetchCalls,1,'the exact request URL, normalized source text and stable judge context reuse the same tenant cache entry; group/index ids are excluded');
+ assert.equal(cache.calls.lookups[0].fingerprint,cache.calls.lookups[1].fingerprint,'an identical compact judge payload produces the exact same cache fingerprint');
  assert.equal(reservations.length,1,'a cache hit skips the OpenAI budget reservation and request');
  const changed=[
   {userId:'tenant-b'},
@@ -646,6 +648,13 @@ test('tenant-scoped OpenAI rejection cache skips an exact normalized evaluation 
   {provider:'grok'}
  ];
  for(const variant of changed){const before=fetchCalls;await evaluate(variant);assert.equal(fetchCalls,before+1,'changed tenant, source, exact request URL, judge context, model, endpoint, provider or policy must not be suppressed');if(variant.group?.candidates?.[0]?.url)assert.equal(JSON.parse(outbound.at(-1).body.messages.at(-1).content).candidates[0].url,variant.group.candidates[0].url);if(variant.baseUrl)assert.equal(outbound.at(-1).endpoint,'https://judge-proxy.example/v1/chat/completions');}
+ const lookups=cache.calls.lookups,baselineFingerprint=lookups[0].fingerprint;
+ assert.equal(lookups[2].userId,'tenant-b');
+ assert.equal(lookups[2].fingerprint,baselineFingerprint,'tenant isolation is carried by the tenant scope, while the exact evaluation fingerprint stays equal');
+ assert.notEqual(lookups[4].fingerprint,baselineFingerprint,'a changed intent changes the evaluation fingerprint');
+ assert.notEqual(lookups[9].fingerprint,baselineFingerprint,'a changed model changes the evaluation fingerprint');
+ assert.notEqual(lookups[10].fingerprint,baselineFingerprint,'a changed evaluator endpoint changes the evaluation fingerprint');
+ assert.notEqual(lookups[12].fingerprint,baselineFingerprint,'a changed policy version changes the evaluation fingerprint');
  assert.equal(fetchCalls,1+changed.length);
  assert.equal(reservations.length,fetchCalls);
  assert.equal(cache.calls.writes,changed.length,'each changed OpenAI evaluation is stored, while a non-OpenAI provider is never cached');

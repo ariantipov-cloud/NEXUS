@@ -176,7 +176,7 @@ export function createBridgeDiscovery({apiKey='',baseUrl='https://api.groq.com/o
     return plans;
    }catch(error){stats.queryFallback++;stats.queryFallbackReasons.push(String(error).slice(0,500));return pairs.map(fallback);}
   },
-  async judgeBatch(groups=[],{userId='nexus-worker',onCandidatesSubmitted=null,onDecision=null}={}){
+  async judgeBatch(groups=[],{userId='nexus-worker',onCandidatesSubmitted=null,onDecision=null,stagingDiagnostics=false}={}){
    const candidates=[],seen=new Set(),queues=groups.map(group=>(group.candidates??[]).map(candidate=>({group,candidate})));
    const maxDepth=Math.max(0,...queues.map(queue=>queue.length));
    // Round-robin keeps early interest pairs from monopolizing the bounded AI evidence budget.
@@ -208,22 +208,34 @@ export function createBridgeDiscovery({apiKey='',baseUrl='https://api.groq.com/o
    const fingerprintByCandidate=new Map(),fingerprintById=new Map();
    let candidatesToJudge=candidates.map((item,index)=>({...item,id:String(index)}));
    let compact=candidatesToJudge.map(toCompactInput);
+   let endpointIdentity=null;
+   if(separateJudge&&activeJudgeConfig.provider==='openai'&&(cacheEnabled||stagingDiagnostics)){
+    try{endpointIdentity=chatCompletionsUrl(activeJudgeConfig);}catch{}
+    if(endpointIdentity)for(const candidate of candidatesToJudge){
+     const evaluationInput=compact[Number(candidate.id)],fingerprint=fingerprintOpenAIBridgeEvaluation({evaluationInput,canonicalUrl:canonicalJudgeUrl(candidate.candidate.url??candidate.candidate.canonicalUrl),endpointIdentity,judgeProvider:activeJudgeConfig.provider,judgeModel:activeJudgeConfig.model,reasoningEffort:activeJudgeConfig.reasoningEffort,maxOutputTokens:activeJudgeConfig.maxOutputTokens,policyVersion:judgePolicyVersion});
+     if(fingerprint)fingerprintByCandidate.set(candidate.candidate,fingerprint);
+    }
+   }
    if(cacheEnabled){
     const cacheMisses=[];
-    let endpointIdentity=null;try{endpointIdentity=chatCompletionsUrl(activeJudgeConfig);}catch{}
     for(const candidate of candidatesToJudge){
-     const inputIndex=Number(candidate.id),evaluationInput=compact[inputIndex],fingerprint=fingerprintOpenAIBridgeEvaluation({evaluationInput,canonicalUrl:canonicalJudgeUrl(candidate.candidate.url??candidate.candidate.canonicalUrl),endpointIdentity,judgeProvider:activeJudgeConfig.provider,judgeModel:activeJudgeConfig.model,reasoningEffort:activeJudgeConfig.reasoningEffort,maxOutputTokens:activeJudgeConfig.maxOutputTokens,policyVersion:judgePolicyVersion});
+     const evaluationInput=compact[Number(candidate.id)],fingerprint=fingerprintByCandidate.get(candidate.candidate);
      if(!fingerprint){cacheMisses.push(candidate);continue;}
      let rejected;
      try{rejected=await judgeRejectionCache.hasRejected({userId:String(userId),fingerprint});}
      catch{stats.judgeRejectionCacheErrors++;stats.judgeFallback++;stats.judgeFallbackReasons.push('openai_judge_rejection_cache_unavailable');return fallback();}
-     if(rejected===true){stats.judgeRejectionCacheHits++;continue;}
-     stats.judgeRejectionCacheMisses++;fingerprintByCandidate.set(candidate,fingerprint);cacheMisses.push(candidate);
+     if(rejected===true){
+      stats.judgeRejectionCacheHits++;
+      if(stagingDiagnostics)try{onDecision?.({sourceUrl:String(candidate.candidate.url??candidate.candidate.canonicalUrl??''),sourceTextHash:hashPrimarySourceText(evaluationInput.sourceText),provider:candidate.candidate.provider??candidate.candidate.source??null,relevant:false,score:null,quoteMatchesSource:null,accepted:false,reasonCode:'cached_rejection',evaluationFingerprint:fingerprint,cacheOutcome:'hit',pairId:candidate.pairId});}catch{}
+      continue;
+     }
+     stats.judgeRejectionCacheMisses++;cacheMisses.push(candidate);
     }
     candidatesToJudge=cacheMisses.map((candidate,index)=>({...candidate,id:String(index)}));
-    candidatesToJudge.forEach((candidate,index)=>fingerprintById.set(candidate.id,fingerprintByCandidate.get(cacheMisses[index])));
+    candidatesToJudge.forEach((candidate,index)=>fingerprintById.set(candidate.id,fingerprintByCandidate.get(cacheMisses[index].candidate)??null));
     compact=candidatesToJudge.map(toCompactInput);
    }
+   for(const candidate of candidatesToJudge)if(!fingerprintById.has(candidate.id))fingerprintById.set(candidate.id,fingerprintByCandidate.get(candidate.candidate)??null);
    if(!candidatesToJudge.length){stats.judgeNoCandidates++;return [];}
    stats.judgeCandidatesSubmitted+=candidatesToJudge.length;
    try{
@@ -253,7 +265,8 @@ export function createBridgeDiscovery({apiKey='',baseUrl='https://api.groq.com/o
      }
      const decision={sourceUrl:String(candidate.candidate.url??candidate.candidate.canonicalUrl??''),sourceTextHash:hashPrimarySourceText(text),relevant:typeof row?.relevant==='boolean'?row.relevant:null,score:row&&Number.isFinite(Number(row.score))?clamp(row.score):null,quoteMatchesSource,accepted:acceptedCandidate,reasonCode};
      decisionDetailsById.set(candidate.id,decision);
-     try{onDecision?.(decision);}catch{}
+     const diagnosticDecision=stagingDiagnostics?{...decision,provider:candidate.candidate.provider??candidate.candidate.source??null,evaluationFingerprint:fingerprintById.get(candidate.id)??null,cacheOutcome:cacheEnabled?'miss':'disabled',pairId:candidate.pairId}:decision;
+     try{onDecision?.(diagnosticDecision);}catch{}
      const score=row?.score;
      if(cacheEnabled&&fingerprintById.get(candidate.id)&&matchingRows.length===1&&row?.relevant===false&&typeof score==='number'&&Number.isFinite(score)&&score>=0&&score<=1&&typeof row.reason==='string'&&clean(row.reason).length>=10){
       try{await judgeRejectionCache.recordRejected({userId:String(userId),fingerprint:fingerprintById.get(candidate.id)});stats.judgeRejectionCacheStored++;}

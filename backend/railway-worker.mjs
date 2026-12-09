@@ -1,5 +1,5 @@
 import pg from 'pg';
-import {createHash} from 'node:crypto';
+import {createHash,createHmac} from 'node:crypto';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createBridgeDiscovery} from './bridge-discovery.mjs';
@@ -323,7 +323,11 @@ function canonicalUrl(raw){
  try{const u=new URL(raw);if(!['http:','https:'].includes(u.protocol))return null;u.hash='';u.hostname=u.hostname.toLowerCase().replace(/^www\./,'');if((u.protocol==='https:'&&u.port==='443')||(u.protocol==='http:'&&u.port==='80'))u.port='';for(const k of [...u.searchParams.keys()])if(/^(utm_|fbclid|gclid|ref$)/i.test(k))u.searchParams.delete(k);u.searchParams.sort();return u.toString().replace(/\/$/,'');}catch{return null;}
 }
 const RUN_JUDGE_DECISION_LIMIT=6;
-const RUN_JUDGE_REASON_CODES=new Set(['accepted','judge_rejected','score_below_threshold','missing_judge_reason','quote_mismatch','semantic_conflict','location_mismatch','missing_judge_result','not_accepted']);
+const RUN_JUDGE_REASON_CODES=new Set(['accepted','judge_rejected','cached_rejection','score_below_threshold','missing_judge_reason','quote_mismatch','semantic_conflict','location_mismatch','missing_judge_result','not_accepted']);
+export function hashStagingProviderQuery(value,key=INTERNAL_TOKEN){
+ if(typeof value!=='string'||!value||typeof key!=='string'||!key)return null;
+ return createHmac('sha256',key).update(String(value).slice(0,180)).digest('hex');
+}
 export function appendRunJudgeDecision(target,decision){
  if(!Array.isArray(target)||target.length>=RUN_JUDGE_DECISION_LIMIT)return false;
  const url=canonicalUrl(decision?.sourceUrl);let sourceHost=null;
@@ -331,7 +335,17 @@ export function appendRunJudgeDecision(target,decision){
  const numericScore=decision?.score===null||decision?.score===undefined?NaN:Number(decision.score),score=Number.isFinite(numericScore)?Number(Math.max(0,Math.min(1,numericScore)).toFixed(3)):null;
  const reasonCode=RUN_JUDGE_REASON_CODES.has(decision?.reasonCode)?decision.reasonCode:'not_accepted';
  const sourceTextHash=typeof decision?.sourceTextHash==='string'&&/^[a-f0-9]{64}$/.test(decision.sourceTextHash)?decision.sourceTextHash:null;
- target.push({candidateHash:url?createHash('sha256').update(url).digest('hex').slice(0,16):null,sourceTextHash,sourceHost,relevant:typeof decision?.relevant==='boolean'?decision.relevant:null,score,quoteMatchesSource:typeof decision?.quoteMatchesSource==='boolean'?decision.quoteMatchesSource:null,accepted:decision?.accepted===true,outcome:decision?.accepted===true?'accepted':'rejected',reasonCode});
+ const entry={candidateHash:url?createHash('sha256').update(url).digest('hex').slice(0,16):null,sourceTextHash,sourceHost,relevant:typeof decision?.relevant==='boolean'?decision.relevant:null,score,quoteMatchesSource:typeof decision?.quoteMatchesSource==='boolean'?decision.quoteMatchesSource:null,accepted:decision?.accepted===true,outcome:decision?.accepted===true?'accepted':'rejected',reasonCode};
+ if(decision?.stagingDiagnostics===true){
+  const evaluationDigest=typeof decision.evaluationFingerprint==='string'&&/^[a-f0-9]{64}$/i.test(decision.evaluationFingerprint)?decision.evaluationFingerprint.toLowerCase():null;
+  const provider=String(decision.provider??'').toLocaleLowerCase();
+  const cacheOutcome=['hit','miss','disabled'].includes(decision.cacheOutcome)?decision.cacheOutcome:'unknown';
+  const safeRunId=/^\d{1,20}$/.test(String(decision.runId??''))?String(decision.runId):null;
+  const pairOffset=Number.isSafeInteger(decision.pairOffset)&&decision.pairOffset>=0?decision.pairOffset:null;
+  const pairCount=Number.isSafeInteger(decision.pairCount)&&decision.pairCount>=0?decision.pairCount:null;
+  Object.assign(entry,{runId:safeRunId,provider:/^[a-z][a-z0-9_-]{0,31}$/.test(provider)?provider:'other',evaluationDigest,cacheOutcome,pairOffset,pairCount});
+ }
+ target.push(entry);
  return true;
 }
 export function formatSafeJudgeDecisionLog(decision){
@@ -341,7 +355,7 @@ export function formatSafeJudgeDecisionLog(decision){
  return 'NEXUS_AI_JUDGE_DECISION '+JSON.stringify({candidateHash,sourceTextHash,sourceHost,relevant,score,quoteMatchesSource,accepted,reasonCode});
 }
 const SEARCH_DIAGNOSTIC_QUERY_KINDS=new Set(['interest','pair_primary','pair_expanded']);
-export function createRetrievalFlowDiagnostics(){
+export function createRetrievalFlowDiagnostics({includeQueryDigests=false,queryDigestKey=INTERNAL_TOKEN}={}){
  const providers=new Map();
  const searchApiProviders=new Map();
  const searchApiQueryKindProviders=new Map();
@@ -352,7 +366,7 @@ export function createRetrievalFlowDiagnostics(){
  const queryKindProviderEntry=(queryKind,provider)=>{
   if(!SEARCH_DIAGNOSTIC_QUERY_KINDS.has(queryKind))return null;
   const key=queryKind+'\\0'+providerName(provider);
-  if(!searchApiQueryKindProviders.has(key))searchApiQueryKindProviders.set(key,{queryKind,provider:providerName(provider),calls:0,rawResults:0,returnedResults:0,returnedWithPrimarySourceText:0});
+  if(!searchApiQueryKindProviders.has(key))searchApiQueryKindProviders.set(key,{queryKind,provider:providerName(provider),calls:0,rawResults:0,returnedResults:0,returnedWithPrimarySourceText:0,...(includeQueryDigests&&providerName(provider)==='hackernews'?{queryDigests:[]}:{})});
   return searchApiQueryKindProviders.get(key);
  };
  const addBounded=(entry,field,value=1)=>{entry[field]=Math.min(1000000000,entry[field]+Math.max(0,Math.floor(Number(value)||0)));};
@@ -402,7 +416,13 @@ export function createRetrievalFlowDiagnostics(){
     entry.durationMs=Math.min(60000000,entry.durationMs+boundedMetric(run?.durationMs,600000));
     if(errorCode)entry.errorCounts.set(errorCode,(entry.errorCounts.get(errorCode)??0)+1);
     const byQueryKind=queryKindProviderEntry(queryKind,provider);
-    if(byQueryKind){addBounded(byQueryKind,'calls');addBounded(byQueryKind,'rawResults',boundedMetric(run?.count,1000000));}
+    if(byQueryKind){
+     addBounded(byQueryKind,'calls');addBounded(byQueryKind,'rawResults',boundedMetric(run?.count,1000000));
+     if(includeQueryDigests&&provider==='hackernews'&&Array.isArray(byQueryKind.queryDigests)&&byQueryKind.queryDigests.length<64&&typeof run?.query==='string'){
+      const digest=hashStagingProviderQuery(run.query,queryDigestKey);
+      if(digest)byQueryKind.queryDigests.push(digest);
+     }
+    }
    }
   },
   searchApiProviderSummary(){return[...searchApiProviders.values()].map(entry=>({provider:entry.provider,calls:entry.calls,results:entry.results,durationMs:entry.durationMs,errorCount:[...entry.errorCounts.values()].reduce((sum,count)=>sum+count,0),errorCodes:[...entry.errorCounts.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([code,count])=>({code,count}))})).sort((a,b)=>a.provider.localeCompare(b.provider));},
@@ -420,6 +440,23 @@ export function formatStagingSearchQueryKindLog(entries=[],env=process.env){
   return[{queryKind,provider,calls:safeCount(entry.calls),rawResults:safeCount(entry.rawResults),returnedResults:safeCount(entry.returnedResults),returnedWithPrimarySourceText:safeCount(entry.returnedWithPrimarySourceText)}];
  });
  return rows.length?'NEXUS_SEARCH_QUERY_KIND '+JSON.stringify(rows):null;
+}
+export function formatStagingWorkerCompletionLog(runId,details={},env=process.env){
+ if(!isStagingSearchProviderDiagnosticsEnabled(env))return null;
+ const safeCount=value=>Number.isSafeInteger(Number(value))?Math.max(0,Math.min(1000000000,Number(value))):0;
+ const safeRunId=/^\d{1,20}$/.test(String(runId??''))?String(runId):null;
+ const safeProvider=value=>{const name=String(value??'').toLocaleLowerCase();return /^[a-z][a-z0-9_-]{0,31}$/.test(name)?name:'other';};
+ const safePairs=(Array.isArray(details.pairDiagnostics)?details.pairDiagnostics:[]).slice(0,6).map(row=>({pairOffset:safeCount(row?.pairOffset),pairCount:safeCount(row?.pairCount),selectedPairCount:safeCount(row?.selectedPairCount),candidateSources:Object.fromEntries(['left','right','synergy','expanded'].map(key=>[key,safeCount(row?.candidateSources?.[key])])),uniqueCandidates:safeCount(row?.uniqueCandidates),ordinaryPrepared:safeCount(row?.ordinaryPrepared),prepared:safeCount(row?.prepared)}));
+ const safeProviders=(Array.isArray(details.searchApiProviders)?details.searchApiProviders:[]).slice(0,16).map(row=>({provider:safeProvider(row?.provider),calls:safeCount(row?.calls),results:safeCount(row?.results),durationMs:safeCount(row?.durationMs),errorCount:safeCount(row?.errorCount),errorCodes:(Array.isArray(row?.errorCodes)?row.errorCodes:[]).slice(0,8).map(error=>({code:/^[a-z0-9_-]{1,32}$/.test(String(error?.code??''))?String(error.code):'provider_error',count:safeCount(error?.count)}))}));
+ const queryKindLine=formatStagingSearchQueryKindLog(details.searchApiQueryKinds,env),safeQueryKinds=queryKindLine?JSON.parse(queryKindLine.slice('NEXUS_SEARCH_QUERY_KIND '.length)):[];
+ for(const row of safeQueryKinds){
+  row.runId=safeRunId;
+  const original=(Array.isArray(details.searchApiQueryKinds)?details.searchApiQueryKinds:[]).find(entry=>entry?.queryKind===row.queryKind&&entry?.provider===row.provider);
+  if(row.provider==='hackernews'&&Array.isArray(original?.queryDigests))row.queryDigests=original.queryDigests.slice(0,64).filter(value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value));
+ }
+ const safeDecisions=(Array.isArray(details.judgeDecisionDiagnostics)?details.judgeDecisionDiagnostics:[]).slice(0,RUN_JUDGE_DECISION_LIMIT).map(row=>({runId:safeRunId,provider:safeProvider(row?.provider),candidateHash:typeof row?.candidateHash==='string'&&/^[a-f0-9]{16}$/.test(row.candidateHash)?row.candidateHash:null,sourceTextHash:typeof row?.sourceTextHash==='string'&&/^[a-f0-9]{64}$/.test(row.sourceTextHash)?row.sourceTextHash:null,evaluationDigest:typeof row?.evaluationDigest==='string'&&/^[a-f0-9]{64}$/i.test(row.evaluationDigest)?row.evaluationDigest.toLowerCase():null,cacheOutcome:['hit','miss','disabled','unknown'].includes(row?.cacheOutcome)?row.cacheOutcome:'unknown',pairOffset:Number.isSafeInteger(row?.pairOffset)&&row.pairOffset>=0?row.pairOffset:null,pairCount:Number.isSafeInteger(row?.pairCount)&&row.pairCount>=0?row.pairCount:null,relevant:typeof row?.relevant==='boolean'?row.relevant:null,score:row?.score===null||row?.score===undefined?null:Number.isFinite(Number(row.score))?Number(Math.max(0,Math.min(1,Number(row.score))).toFixed(3)):null,quoteMatchesSource:typeof row?.quoteMatchesSource==='boolean'?row.quoteMatchesSource:null,accepted:row?.accepted===true,reasonCode:RUN_JUDGE_REASON_CODES.has(row?.reasonCode)?row.reasonCode:'not_accepted'}));
+ const stats=details.bridgeStats??{};
+ return 'NEXUS_WORKER completed '+JSON.stringify({runId:safeRunId,status:details.status==='partial'?'partial':'success',users:safeCount(details.users),interests:safeCount(details.interests),individualQueries:safeCount(details.individualQueries),individualResults:safeCount(details.individualResults),synergyQueries:safeCount(details.synergyQueries),synergyResults:safeCount(details.synergyResults),bridgePlans:safeCount(details.bridgePlans),bridgeCandidatesPrepared:safeCount(details.bridgeCandidatesPrepared),bridgeJudged:safeCount(details.bridgeJudged),bridgeAccepted:safeCount(details.bridgeAccepted),pairDiagnostics:safePairs,searchApiProviders:safeProviders,searchApiQueryKinds:safeQueryKinds,judgeDecisionDiagnostics:safeDecisions,cache:{hits:safeCount(stats.judgeRejectionCacheHits),misses:safeCount(stats.judgeRejectionCacheMisses),stored:safeCount(stats.judgeRejectionCacheStored),errors:safeCount(stats.judgeRejectionCacheErrors)},errorCount:safeCount(details.errorCount)});
 }
 export function isStagingRetrievalDebugEnabled(env=process.env){
  return env?.NEXUS_DEBUG_RETRIEVAL_FLOW==='true'&&env?.RAILWAY_ENVIRONMENT_NAME==='staging';
@@ -488,7 +525,7 @@ async function saveDiscovery(client,{userId,interestId=null,url,title,snippet,pr
 export async function run(){
  const client=await pool.connect();
  let runId=null;
- const retrievalDiagnostics=createRetrievalFlowDiagnostics();
+ const retrievalDiagnostics=createRetrievalFlowDiagnostics({includeQueryDigests:isStagingSearchProviderDiagnosticsEnabled(process.env),queryDigestKey:INTERNAL_TOKEN});
  const judgeDecisionDiagnostics=[];
  try{
   const lock=await client.query("SELECT pg_try_advisory_lock(hashtext('nexus-background-worker')) AS locked");
@@ -621,12 +658,17 @@ export async function run(){
     }
     const prepared=candidateGroups.length;
     bridgeCandidatesPrepared+=prepared;
-    pairDiagnostics.push({pair:[left.topic,right.topic],mode:'dedicated_cross_interest_query',query:synergyQuery,expandedQuery:expandedQueryAttempted?expandedQuery:null,candidateSources:{left:leftRows.length,right:rightRows.length,synergy:synergyRows.length,expanded:expandedResults},uniqueCandidates:candidates.length,ordinaryPrepared:groups.filter(group=>String(group.id).startsWith('ordinary-')).length,prepared});
+    pairDiagnostics.push({pairOffset:(pairOffset+index)%pairs.length,pairCount:pairs.length,selectedPairCount:selectedPairs.length,mode:'dedicated_cross_interest_query',candidateSources:{left:leftRows.length,right:rightRows.length,synergy:synergyRows.length,expanded:expandedResults},uniqueCandidates:candidates.length,ordinaryPrepared:groups.filter(group=>String(group.id).startsWith('ordinary-')).length,prepared});
     groups.push(...candidateGroups);
    }
    retrievalDiagnostics.recordEligible(groups);
    const evaluatedBefore=bridgeDiscovery.getStats().judgeCandidatesEvaluated;
-   const verified=!searchClient.circuitOpen&&groups.length?await bridgeDiscovery.judgeBatch(groups,{userId:String(user.id),onCandidatesSubmitted:candidates=>retrievalDiagnostics.recordSent(candidates),onDecision:decision=>appendRunJudgeDecision(judgeDecisionDiagnostics,decision)}):[];
+   const stagingDiagnostics=isStagingSearchProviderDiagnosticsEnabled(process.env);
+   const verified=!searchClient.circuitOpen&&groups.length?await bridgeDiscovery.judgeBatch(groups,{userId:String(user.id),stagingDiagnostics,onCandidatesSubmitted:candidates=>retrievalDiagnostics.recordSent(candidates),onDecision:decision=>{
+    const pairGroup=/^(\d+)(?:-|$)/.exec(String(decision?.pairId??'')),selectedPairIndex=pairGroup?Number(pairGroup[1]):null;
+    const pairSelected=selectedPairIndex!==null&&Number.isSafeInteger(selectedPairIndex)&&selectedPairIndex>=0&&selectedPairIndex<selectedPairs.length;
+    appendRunJudgeDecision(judgeDecisionDiagnostics,{...decision,stagingDiagnostics,runId:stagingDiagnostics?runId:null,pairOffset:stagingDiagnostics&&pairSelected&&pairs.length?(pairOffset+selectedPairIndex)%pairs.length:null,pairCount:stagingDiagnostics&&pairSelected?pairs.length:null});
+   }}):[];
    retrievalDiagnostics.recordAccepted(verified);
    bridgeJudged+=bridgeDiscovery.getStats().judgeCandidatesEvaluated-evaluatedBefore;
    for(const item of verified){
@@ -692,7 +734,8 @@ export async function run(){
   details.judgeDecisionDiagnostics=judgeDecisionDiagnostics;
   await client.query("UPDATE nexus_worker_runs SET status=$2,finished_at=NOW(),details=$3 WHERE id=$1",[runId,errors.length?'partial':'success',JSON.stringify(details)]);
   const queryKindLog=formatStagingSearchQueryKindLog(details.searchApiQueryKinds,process.env);if(queryKindLog)console.log(queryKindLog);
-  console.log('NEXUS_WORKER completed '+JSON.stringify(details));
+  const safeWorkerLog=formatStagingWorkerCompletionLog(runId,{...details,status:errors.length?'partial':'success',errorCount:errors.length},process.env);
+  console.log(safeWorkerLog??('NEXUS_WORKER completed '+JSON.stringify(details)));
  }catch(error){
   if(runId!==null)await client.query("UPDATE nexus_worker_runs SET status='failed',finished_at=NOW(),error=$2 WHERE id=$1",[runId,String(error).slice(0,1000)]).catch(()=>{});
   console.error('NEXUS_WORKER failed',error);process.exitCode=1;
