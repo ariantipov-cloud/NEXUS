@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {extractOpportunitySignals} from './opportunity-gap-detector.mjs';
-import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildCompactInterestQuery,buildSingleInterestJudgeGroups,buildPerInterestJudgeGroups,matchesWorkerInterest,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,buildBridgeEvidenceSnippet,saveCoreObservation,saveOpenAIBridgeEvaluation,saveOpenAISearchEvaluation,ensureSchema,extractAndPersistKnowledge,buildProfileInterestRows,resolveProfileLocation,buildOpportunitySignalBatch,buildSearchApiUrl,createSearchApiClient} from './railway-worker.mjs';
+import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildCompactInterestQuery,buildSingleInterestJudgeGroups,buildPerInterestJudgeGroups,matchesWorkerInterest,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,buildBridgeEvidenceSnippet,saveCoreObservation,saveOpenAIBridgeEvaluation,saveOpenAISearchEvaluation,ensureSchema,extractAndPersistKnowledge,buildProfileInterestRows,resolveProfileLocation,buildOpportunitySignalBatch,buildSearchApiUrl,createSearchApiClient,createRetrievalFlowDiagnostics,isStagingRetrievalDebugEnabled} from './railway-worker.mjs';
+import {createBridgeDiscovery} from './bridge-discovery.mjs';
 
 test('overlap requires evidence from the actual interest terms',()=>{
  assert.equal(overlap('photography','Photography workshop for beginners').coverage,1);
@@ -11,6 +12,34 @@ test('overlap requires evidence from the actual interest terms',()=>{
 });
 test('canonical URLs remove tracking parameters and fragments',()=>{
  assert.equal(canonicalUrl('https://EXAMPLE.com/event?utm_source=x&id=7#top'),'https://example.com/event?id=7');
+});
+test('retrieval flow diagnostics count each provider at the correct evidence stages',async()=>{
+ assert.equal(isStagingRetrievalDebugEnabled({NEXUS_DEBUG_RETRIEVAL_FLOW:'true',RAILWAY_ENVIRONMENT_NAME:'staging'}),true);
+ assert.equal(isStagingRetrievalDebugEnabled({NEXUS_DEBUG_RETRIEVAL_FLOW:'true',RAILWAY_ENVIRONMENT_NAME:'production'}),false);
+ assert.equal(isStagingRetrievalDebugEnabled({NEXUS_DEBUG_RETRIEVAL_FLOW:'true'}),false);
+ const github={provider:'github',url:'https://github.com/example/issues/1',title:'Issue',primarySourceText:'Issue source text is available.'};
+ const hackernews={provider:'hackernews',url:'https://news.ycombinator.com/item?id=42',title:'Story',primarySourceText:'Hacker News source text supports the selected interest.'};
+ const gdelt={provider:'gdelt',url:'https://example.test/news',title:'Article',snippet:'Only a short search summary.'};
+ const diagnostics=createRetrievalFlowDiagnostics();
+ diagnostics.recordFetched([github,{...github,url:github.url+'?utm_source=duplicate'},hackernews,gdelt]);
+ const groups=[{candidates:[github]},{candidates:[hackernews]}];diagnostics.recordEligible(groups);
+ const order=[],budgetStore={reserve:async()=>{order.push('reserve');return{id:'test-reservation'};},settle:async()=>{order.push('settle');},release:async()=>{order.push('release');}};
+ const engine=createBridgeDiscovery({apiKey:'unused',budgetStore,judgeProviderConfig:{provider:'openai',apiKey:'test-only',model:'test-model',inputMicroUsdPer1kTokens:10,outputMicroUsdPer1kTokens:10,maxOutputTokens:64},fetchImpl:async(_url,init)=>{
+  order.push('fetch');const request=JSON.parse(init.body),submitted=JSON.parse(request.messages.at(-1).content).candidates;
+  assert.deepEqual(submitted.map(item=>item.provider),['github','hackernews']);
+  return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({results:[
+   {id:'0',relevant:false,score:.12,reason:'The issue does not support the selected interest.',evidenceQuote:''},
+   {id:'1',relevant:true,score:.91,reason:'The primary source directly supports the selected interest.',evidenceQuote:'Hacker News source text supports the selected interest.'}
+  ]})}}],usage:{prompt_tokens:1,completion_tokens:1}}),{status:200,headers:{'content-type':'application/json'}});
+ }});
+ const accepted=await engine.judgeBatch(groups,{onCandidatesSubmitted:candidates=>{order.push('submitted');diagnostics.recordSent(candidates);}});
+ diagnostics.recordAccepted(accepted.filter(item=>item.bridgeMode==='openai'));
+ assert.deepEqual(order,['reserve','submitted','fetch','settle']);
+ assert.deepEqual(diagnostics.snapshot(),[
+  {provider:'gdelt',fetched:1,hasPrimarySourceText:0,uniqueCandidates:1,eligibleAfterPrefilter:0,sentToJudge:0,accepted:0},
+  {provider:'github',fetched:2,hasPrimarySourceText:2,uniqueCandidates:1,eligibleAfterPrefilter:1,sentToJudge:1,accepted:0},
+  {provider:'hackernews',fetched:1,hasPrimarySourceText:1,uniqueCandidates:1,eligibleAfterPrefilter:1,sentToJudge:1,accepted:1}
+ ]);
 });
 test('invalid and unsafe URLs are rejected',()=>{assert.equal(canonicalUrl('not a url'),null);assert.equal(canonicalUrl('javascript:alert(1)'),null);assert.equal(canonicalUrl('ftp://example.test/file'),null);assert.equal(canonicalUrl('https://WWW.Example.test:443/a/?utm_source=x#top'),'https://example.test/a');});
 test('synergy query explicitly combines two distinct interests without adding language bias',()=>{assert.equal(buildSynergyQuery('походы','фотография'),'походы фотография');assert.equal(buildSynergyQuery('cycling','cycling'),'');assert.equal(buildSynergyQuery('','photography'),'');});
