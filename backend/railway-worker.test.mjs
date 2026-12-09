@@ -401,6 +401,18 @@ test('pair candidate selection promotes a cross-interest result over higher-rank
  assert.equal(selected[0].url,'https://example.test/cross');
 });
 
+test('pair selection does not spend its judgeable slots on results without primary source text',()=>{
+ const intent={title:'AI assistants for research and coding',keywords:['AI research','AI coding','AI assistant','website monitoring'],status:'active'};
+ const topic=[intent.title,...intent.keywords].join(' ');
+ const textless={title:'AI assistant research',url:'https://example.test/textless',relevance:1};
+ const judgeable={title:'AI assistant research',url:'https://example.test/judgeable',relevance:.5,primarySourceText:'An AI assistant can support research.'};
+ const selected=selectPairCandidates([textless,judgeable],[],1,[], '', '', {requirePrimarySourceText:true});
+ const groups=buildSingleInterestJudgeGroups(selected,[intent]);
+ assert.deepEqual(selected.map(row=>row.url),['https://example.test/judgeable']);
+ assert.equal(groups.length,1);
+ assert.equal(groups[0].interestA,topic);
+});
+
 test('a location-only overlap cannot suppress semantic expansion for a multi-token interest',()=>{
  assert.equal(hasCrossInterestEvidence('Горы Нячанг','Рассветы',[
   {title:'Рассветы над Нячангом',url:'https://example.test/sunrise'}

@@ -170,13 +170,13 @@ export function selectExpandedBridgeQuery(plannerQuery,compactQuery,primaryQuery
  if(compact&&key(compact)!==primary)return compact;
  return '';
 }
-export function selectPairCandidates(leftRows=[],rightRows=[],perSide=2,synergyRows=[],leftInterest='',rightInterest=''){
+export function selectPairCandidates(leftRows=[],rightRows=[],perSide=2,synergyRows=[],leftInterest='',rightInterest='',{requirePrimarySourceText=false}={}){
  const isCross=row=>{
   if(!leftInterest||!rightInterest)return false;
   const text=[row.title,row.snippet,row.body].filter(Boolean).join(' ');
   return interestBridgeEvidence(leftInterest,rightInterest,[row.title,row.snippet,row.body].filter(Boolean)).matched;
  };
- const select=rows=>{const seen=new Set();return [...rows].sort((a,b)=>(Number(isCross(b))-Number(isCross(a)))||Number(b.relevance??0)-Number(a.relevance??0)).filter(row=>{const url=canonicalUrl(row.url??row.canonicalUrl);if(!url||seen.has(url))return false;seen.add(url);return true;}).slice(0,Math.max(1,perSide));};
+ const select=rows=>{const seen=new Set();return [...rows].filter(row=>!requirePrimarySourceText||Boolean(String(row?.primarySourceText??'').trim())).sort((a,b)=>(Number(isCross(b))-Number(isCross(a)))||Number(b.relevance??0)-Number(a.relevance??0)).filter(row=>{const url=canonicalUrl(row.url??row.canonicalUrl);if(!url||seen.has(url))return false;seen.add(url);return true;}).slice(0,Math.max(1,perSide));};
  const merged=new Map();
  for(const row of [...select(synergyRows),...select(leftRows),...select(rightRows)]){const url=canonicalUrl(row.url??row.canonicalUrl);if(url&&!merged.has(url))merged.set(url,{...row,url,queryOrigin:synergyRows.includes(row)?'cross_interest':'single_interest'});}
  return [...merged.values()].sort((a,b)=>(Number(isCross(b))-Number(isCross(a)))||Number(b.relevance??0)-Number(a.relevance??0)).slice(0,Math.max(1,perSide)*2);
@@ -650,7 +650,7 @@ export async function run(){
      try{synergyRows=await search(synergyQuery,retrievalDiagnostics,'pair_primary');synergyResults+=synergyRows.length;opportunityBatch.push(...synergyRows);}
      catch(error){errors.push({userId:user.id,synergy:[left.topic,right.topic],query:synergyQuery,error:String(error).slice(0,180)});}
     }
-    let candidates=selectPairCandidates(leftRows,rightRows,2,synergyRows,left.topic,right.topic);
+    let candidates=selectPairCandidates(leftRows,rightRows,2,synergyRows,left.topic,right.topic,{requirePrimarySourceText:true});
     // Expand only if the actual candidate budget contains no result spanning both interests.
     if(!searchClient.circuitOpen&&!hasCrossInterestEvidence(left.topic,right.topic,candidates)&&expandedQuery&&expandedQuery!==synergyQuery){
      expandedQueryAttempted=true;
@@ -664,7 +664,7 @@ export async function run(){
        if(!prior||Number(row.relevance??0)>Number(prior.relevance??0))merged.set(url,{...row,url});
       }
       synergyRows=[...merged.values()];
-      candidates=selectPairCandidates(leftRows,rightRows,2,synergyRows,left.topic,right.topic);
+      candidates=selectPairCandidates(leftRows,rightRows,2,synergyRows,left.topic,right.topic,{requirePrimarySourceText:true});
      }catch(error){errors.push({userId:user.id,synergy:[left.topic,right.topic],query:expandedQuery,error:String(error).slice(0,180)});}
     }
     const location=resolveProfileLocation(user.profile),pairGroups=user.intentions?.length
