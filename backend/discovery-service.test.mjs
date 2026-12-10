@@ -93,19 +93,22 @@ test('discovery service learns ranking from feedback only when profile learning 
  assert.equal(out.diagnostics.personalizedRanking,true);
 });
 
-test('profile learning opt-out prevents feedback retrieval and model training',async()=>{
- let feedbackReads=0,modelSeen='not-called';
+test('profile learning opt-out keeps saved feedback visible without using it for ranking',async()=>{
+ let feedbackReads=0,modelSeen='not-called',feedbackWeightsSeen=null;
  const service=createDiscoveryService({
   profiles:{get:async()=>({interests:[],privacy:{allowProfileLearning:false}}),upsert:async()=>({})},
   intentions:{list:async()=>[],get:async()=>null,insert:async()=>({}),update:async()=>({})},
-  observations:{listRecent:async()=>[]},
+  observations:{listRecent:async()=>[{id:'obs-private',title:'Saved discovery'}]},
   matches:{upsert:async()=>({id:'m'}),getForUser:async()=>null},
-  feedback:{insert:async()=>({}),listForUser:async()=>{feedbackReads++;return[];}},
-  engine:{discover:async(input)=>{modelSeen=input.rankingModel??null;return{items:[],diagnostics:{}};}}
+  feedback:{insert:async()=>({}),listForUser:async()=>{feedbackReads++;return[{candidateId:'obs-private',type:'useful',confidence:'strong',createdAt:'2026-12-08T08:00:00.000Z'}];}},
+  engine:{discover:async(input)=>{modelSeen=input.rankingModel??null;feedbackWeightsSeen=input.feedbackByCandidate;return{items:[{id:'obs-private',title:'Saved discovery',score:.8,match:{score:.8,explanations:[]},evidence:[{id:'obs-private'}]}],diagnostics:{}};}}
  });
  const out=await service.discover('privacy-user');
- assert.equal(feedbackReads,0);
+ assert.equal(feedbackReads,1,'the owner-scoped event is read to restore the visible feedback state');
  assert.equal(modelSeen,null);
+ assert.deepEqual(feedbackWeightsSeen,{},'opt-out feedback is not passed to ranking');
+ assert.equal(out.items[0].feedback.type,'useful');
+ assert.equal(out.diagnostics.feedbackEventsUsed,0);
  assert.equal(out.diagnostics.personalizedRanking,false);
 });
 

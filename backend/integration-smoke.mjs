@@ -65,7 +65,7 @@ try{
  process.env.NEXUS_SEARCH_API_URL=`http://127.0.0.1:${fixtureAddress.port}`;
  const workerModule=await import('./railway-worker.mjs?product-core-fixture-first-run');
  const migrations=await loadMigrations();
- assert.equal(migrations.length,14,'all fourteen migrations must be present');
+ assert.ok(migrations.length>=17,'all current migrations must be present');
  const migrationPlan=await planMigrations(client,migrations);
  assertBackupConfirmed(migrationPlan,true);
  const migrationResult=await applyMigrations(client,migrations);

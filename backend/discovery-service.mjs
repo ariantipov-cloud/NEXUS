@@ -6,6 +6,7 @@ import {normalizeFeedback} from './feedback.mjs';
 function requireUser(userId){if(typeof userId!=='string'||!userId.trim())throw new TypeError('Authenticated userId is required');return userId;}
 const OPPORTUNITY_FEEDBACK=new Set(['useful','not_relevant','already_seen','save','dismiss','validated','actionable','invalidated']);
 const OPPORTUNITY_FEEDBACK_REASONS=new Set(['demand','buyer','evidence','feasibility','timing','novelty','market','commercial','risk','competition']);
+const DISCOVERY_FEEDBACK_STATES=new Set(['useful','not_relevant','already_seen','outdated','hide_source','save','dismiss']);
 function isStaleHackerNewsObservation(candidate,now=Date.now()){
  const provider=String(candidate?.sourceType??candidate?.source_type??candidate?.provider??candidate?.source??'').toLocaleLowerCase();
  if(provider!=='hackernews')return false;
@@ -50,19 +51,27 @@ export function createDiscoveryService({profiles,intentions,observations,matches
    const [activeIntentions,allRecent,knowledgeGraph,feedbackEvents,opportunityFeedback,previousOpportunities,suppressedIds]=await Promise.all([
     intentions.list(userId,{status:'active'}),observations.listRecent({limit:500}),
     knowledge?.listGraph?knowledge.listGraph(userId,{entityLimit:500,relationshipLimit:1000}):Promise.resolve({entities:[],relationships:[]}),
-    !learningAllowed||!feedback.listForUser?Promise.resolve([]):feedback.listForUser(userId,{limit:500}),
+    feedback.listForUser?feedback.listForUser(userId,{limit:500}):Promise.resolve([]),
     !learningAllowed||!opportunities?.listFeedback?Promise.resolve([]):opportunities.listFeedback(userId,{limit:500}),
     opportunities?.listForUser?opportunities.listForUser(userId,{limit:100}):Promise.resolve([]),feedback.listSuppressed?feedback.listSuppressed(userId,{limit:1000}):Promise.resolve([])
    ]);
    const suppressedSet=new Set(suppressedIds.map(String)),feedbackFiltered=allRecent.filter(candidate=>!suppressedSet.has(String(candidate.id))),recent=feedbackFiltered.filter(candidate=>!isStaleHackerNewsObservation(candidate)),staleHackerNewsCount=feedbackFiltered.length-recent.length;
+   const feedbackForLearning=learningAllowed?feedbackEvents:[];
    const feedbackWeights={useful:.12,save:.18,not_relevant:-.2,already_seen:-.08,dismiss:-.1,hide_source:-.15},feedbackByCandidate={};
-   for(const event of feedbackEvents)feedbackByCandidate[event.candidateId]=(feedbackByCandidate[event.candidateId]??0)+(feedbackWeights[event.type]??0)*(event.confidence==='strong'?1.5:1);
-   const rankingModel=learningAllowed&&feedbackEvents.length?learnRankingWeights(feedbackEvents):null;
+   for(const event of feedbackForLearning)feedbackByCandidate[event.candidateId]=(feedbackByCandidate[event.candidateId]??0)+(feedbackWeights[event.type]??0)*(event.confidence==='strong'?1.5:1);
+   const latestFeedbackByCandidate=new Map();
+   for(const event of feedbackEvents){
+    if(!DISCOVERY_FEEDBACK_STATES.has(event.type))continue;
+    const candidateId=String(event.candidateId??'');if(!candidateId)continue;
+    const prior=latestFeedbackByCandidate.get(candidateId),createdAt=Date.parse(event.createdAt??''),priorCreatedAt=Date.parse(prior?.createdAt??'');
+    if(!prior||Number.isFinite(createdAt)&&(!Number.isFinite(priorCreatedAt)||createdAt>priorCreatedAt))latestFeedbackByCandidate.set(candidateId,event);
+   }
+   const rankingModel=feedbackForLearning.length?learnRankingWeights(feedbackForLearning):null;
    const previousLifecycleStates=Object.fromEntries(previousOpportunities.filter(x=>x.fingerprint&&x.dimensions?.lifecycle?.state).map(x=>[x.fingerprint,x.dimensions.lifecycle.state]));
    const discoveryProfile={...(profile??{}),location:profile?.privacy?.useLocation===true?profile.location:null};
    const result=await engine.discover({candidates:recent,profile:discoveryProfile,intentions:activeIntentions,knowledgeGraph,feedbackByCandidate,rankingModel,previousLifecycleStates,priorOpportunities:previousOpportunities,limit});
    const byId=new Map(recent.map(candidate=>[String(candidate.id),candidate])),persisted=[];
-   for(const item of result.items){const candidateId=item.id??item.evidence.find(x=>x.id)?.id;const row=await matches.upsert(userId,candidateId,item.score,item.match.explanations);persisted.push({...item,match:{...item.match,explanations:Array.isArray(row.explanation)?row.explanation:item.match.explanations},candidate:byId.get(String(candidateId))??null,matchRecordId:row.id});}
+   for(const item of result.items){const candidateId=item.id??item.evidence.find(x=>x.id)?.id;const row=await matches.upsert(userId,candidateId,item.score,item.match.explanations),feedbackState=latestFeedbackByCandidate.get(String(candidateId));persisted.push({...item,match:{...item.match,explanations:Array.isArray(row.explanation)?row.explanation:item.match.explanations},candidate:byId.get(String(candidateId))??null,matchRecordId:row.id,...(feedbackState?{feedback:{type:feedbackState.type}}:{})});}
    // Opportunity discovery scans the full recent pool that matches at least one user interest or active intention,
    // not only the top-N representative clusters returned by the feed. This preserves weak cross-domain signals.
    const opportunitySignalMap=new Map();
@@ -86,7 +95,7 @@ export function createDiscoveryService({profiles,intentions,observations,matches
    const expiredOpportunities=opportunities?.expireStale?await opportunities.expireStale(userId,{staleDays:45}):0;
    const completedWorkerRun=workerRuns?.latestCompleted?await workerRuns.latestCompleted():null;
    const latestWorkerRun=completedWorkerRun?{status:completedWorkerRun.status,startedAt:completedWorkerRun.startedAt,finishedAt:completedWorkerRun.finishedAt,acceptedByAI:completedWorkerRun.acceptedByAI??null}:null;
-   return {items:persisted,opportunities:savedOpportunities,scanned:recent.length,matched:persisted.length,latestWorkerRun,diagnostics:{...result.diagnostics,feedbackEventsUsed:feedbackEvents.length,suppressedCount:allRecent.length-feedbackFiltered.length,staleHackerNewsCount,personalizedRanking:!!rankingModel,opportunityEngine:opportunityResult.diagnostics,opportunityCandidatePool:opportunitySignals.length,opportunityFeedbackEventsUsed:opportunityFeedback.length,opportunityLearning:learningAllowed&&opportunityFeedback.length>0,expiredOpportunities}};
+   return {items:persisted,opportunities:savedOpportunities,scanned:recent.length,matched:persisted.length,latestWorkerRun,diagnostics:{...result.diagnostics,feedbackEventsUsed:feedbackForLearning.length,suppressedCount:allRecent.length-feedbackFiltered.length,staleHackerNewsCount,personalizedRanking:!!rankingModel,opportunityEngine:opportunityResult.diagnostics,opportunityCandidatePool:opportunitySignals.length,opportunityFeedbackEventsUsed:opportunityFeedback.length,opportunityLearning:learningAllowed&&opportunityFeedback.length>0,expiredOpportunities}};
   },
   async recordFeedback(userId,input){requireUser(userId);const event=normalizeFeedback({...input,userId});const owned=await matches.getForUser(userId,event.candidateId);if(!owned)throw new Error('Candidate not found for this user');return feedback.insert(userId,{...event,candidateId:owned.id});},
   async recordOpportunityFeedback(userId,input){

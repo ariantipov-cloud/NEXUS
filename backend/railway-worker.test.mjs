@@ -53,6 +53,26 @@ test('worker loads only allowlisted users from demo, profile, and intention sour
  assert.equal(calls.some(call=>call.params[0]===outsider||(Array.isArray(call.params[0])&&call.params[0].includes(outsider))),false);
 });
 
+test('worker selects only active, unexpired intentions for user discovery',async()=>{
+ const now=Date.now(),rows=[
+  {user_id:'current-user',title:'Current interest',keywords:['fresh'],status:'active',expires_at:new Date(now+60_000).toISOString(),updated_at:new Date().toISOString()},
+  {user_id:'expired-user',title:'Expired interest',keywords:['stale'],status:'active',expires_at:new Date(now-60_000).toISOString(),updated_at:new Date().toISOString()}
+ ],queries=[];
+ const client={query:async(sql,params=[])=>{
+  queries.push(sql);
+  assert.match(sql,/status='active'/);
+  assert.match(sql,/expires_at IS NULL OR expires_at>now\(\)/);
+  const current=rows.filter(row=>row.status==='active'&&(!row.expires_at||Date.parse(row.expires_at)>Date.now()));
+  if(sql.includes('SELECT user_id FROM nexus_intentions'))return{rows:[...new Set(current.map(row=>row.user_id))].filter(userId=>params[0].includes(userId)).map(user_id=>({user_id}))};
+  if(sql.includes('SELECT title,keywords,status FROM nexus_intentions'))return{rows:current.filter(row=>row.user_id===params[0]).map(({title,keywords,status})=>({title,keywords,status}))};
+  throw new Error(`unexpected worker intention query: ${sql}`);
+ }};
+ const users=await loadWorkerUsers(client,{hasDemoUsers:false,hasProfiles:false,hasIntentions:true},10,parseWorkerUserIds('current-user,expired-user'));
+ assert.deepEqual(users.map(user=>user.id),['current-user']);
+ assert.deepEqual(users[0].intentions.map(item=>item.title),['Current interest']);
+ assert.equal(queries.length,2);
+});
+
 test('empty or invalid worker user allowlist returns no users without querying profile data',async()=>{
  for(const value of ['', ' , ', 'valid-user,,other-user', 'bad user']){
   let queries=0;
