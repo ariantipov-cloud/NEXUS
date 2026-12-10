@@ -654,6 +654,38 @@ test('Worker sends each source once with the best available pair or ordinary con
  assert.equal(capped.sent.filter(r=>r.interestB==='').length,5);
 });
 
+test('regular English plurals resolve duplicate source contexts without promoting partial or split evidence',async()=>{
+ const examples=[
+  ['whale songs','seismic imaging','The songs of fin whales can be used for seismic imaging of the oceanic crust',true],
+  ['turbine blade','vibration monitoring','Vibration monitoring detects faults in the blades of turbines.',true],
+  ['city maps','flood planning','Flood planning uses maps of cities.',true],
+  ['valves','pressure testing','Pressure testing reveals a defect in this valve.',true],
+  ['glass boxes','museum lighting','Museum lighting reflects off glass boxes.',true],
+  ['turbine blade','vibration monitoring','Vibration monitoring detects faults in turbines.',false],
+  ['city maps','flood planning','The atlas contains maps of cities. Flood planning uses separate records.',false],
+  ['valves','pressure testing','Pressure testing detects valvelet damage.',false],
+  ['city maps','flood planning','Flood planning uses cityscapes and maps.',false],
+  ['whale songs','seismic imaging','Seismic imaging of the oceanic crust.',false]
+ ];
+ const submitted=[];
+ for(const [left,right,text] of examples){
+  const candidate={title:right,url:'https://fixture.invalid/item',primarySourceText:text};
+  const intentions=[{title:right,status:'active'}],ordinary=buildPerInterestJudgeGroups([{id:'b',topic:right}],new Map([['b',[candidate]]]),intentions,{idPrefix:'ordinary'});
+  assert.equal(ordinary.length,1);
+  const candidates=selectPairCandidates([], [candidate],2,[candidate],left,right,{requirePrimarySourceText:true});
+  const groups=buildWorkerJudgeGroups(ordinary,[{id:'0',interestA:left,interestB:right,candidates}],{intentions});
+  const judge=createBridgeDiscovery({judgeProviderConfig:{provider:'openai',model:'fixture',apiKey:'fixture',baseUrl:'https://judge.invalid/v1',inputMicroUsdPer1kTokens:1,outputMicroUsdPer1kTokens:1},
+   budgetStore:{reserve:async()=>({id:'fixture'}),settle:async()=>({settled:true}),release:async()=>{}},fetchImpl:async(_,init)=>{
+    const rows=JSON.parse(JSON.parse(init.body).messages.at(-1).content).candidates;
+    assert.equal(rows.length,1);assert.equal(rows[0].sourceText,text);
+    submitted.push([rows[0].interestA,rows[0].interestB]);
+    return Response.json({choices:[{message:{content:'{"results":[]}'}}]});
+   }});
+  assert.deepEqual(await judge.judgeBatch(groups),[]);
+ }
+ assert.deepEqual(submitted,examples.map(([left,right,,paired])=>paired?[left,right]:[right,'']));
+});
+
 test('profile interest pool deduplicates repeated topics and respects the bounded worker limit',()=>{
  const rows=buildProfileInterestRows({interests:['cycling','cycling','photography','hiking','climbing','running','swimming','skiing','camping']},[]);
  assert.equal(rows.length,8);

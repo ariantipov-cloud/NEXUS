@@ -238,6 +238,24 @@ export function hasCrossInterestEvidence(left,right,rows=[]){
   return interestBridgeEvidence(left,right,[row.title,row.snippet,row.body].filter(Boolean)).matched;
  });
 }
+// Break ties between proposed contexts using whole words from the exact passage sent to the judge.
+function coversRegularPluralsInStatement(left,right,text){
+ const words=value=>String(value??'').normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu)??[];
+ const plural=word=>{
+  if(!/^[a-z]{4,}$/.test(word))return null;
+  if(/[^aeiou]y$/.test(word))return word.slice(0,-1)+'ies';
+  return word+(/(?:s|x|z|ch|sh)$/.test(word)?'es':'s');
+ };
+ const a=words(left),b=words(right);
+ if(!a.some(word=>word.length>=2)||!b.some(word=>word.length>=2))return false;
+ const terms=[...new Set([...a,...b])];
+ return text.split(/[.!?;\n\r。！？]+/u).some(statement=>{
+  const found=new Set(words(statement)),missing=terms.filter(term=>!found.has(term));
+  if(!missing.length)return false;
+  const plurals=new Set([...found].map(plural).filter(Boolean));
+  return missing.every(term=>found.has(plural(term))||plurals.has(term));
+ });
+}
 export function buildWorkerJudgeGroups(ordinaryGroups,pairs,{intentions=[],location=null,excludedUrls=new Set()}={}){
  const owners=new Map(),pairGroups=[],singles=[...ordinaryGroups];
  function offer(group,item,priority){
@@ -249,10 +267,10 @@ export function buildWorkerJudgeGroups(ordinaryGroups,pairs,{intentions=[],locat
   const group={id,interestA,interestB,bridge,location,candidates:[]},individual=[];
   pairGroups.push(group);
   for(const candidate of candidates){
-   const supported=interestBridgeEvidence(interestA,interestB,[sourceTextFor(candidate)]).matched;
+   const text=sourceTextFor(candidate),supported=interestBridgeEvidence(interestA,interestB,[text]).matched;
    // Use lexical evidence only to choose among competing contexts, never as a judge verdict.
    if(supported)offer(group,candidate,3);
-   else if(candidate.queryOrigin==='cross_interest'||!intentions?.length)offer(group,candidate,1);
+   else if(candidate.queryOrigin==='cross_interest'||!intentions?.length)offer(group,candidate,coversRegularPluralsInStatement(interestA,interestB,text)?3:1);
    else individual.push(candidate);
   }
   singles.push(...buildSingleInterestJudgeGroups(individual,intentions,{idPrefix:'ordinary-pair-'+id,location}));
