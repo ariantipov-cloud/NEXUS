@@ -1,0 +1,46 @@
+name: Verify Worker with disposable PostgreSQL
+on:
+  push:
+    branches: [nexus/verify-worker-postgres-9f252a7]
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [baseline, judge-context]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: nexus
+          POSTGRES_PASSWORD: disposable_fixture
+          POSTGRES_DB: nexus_test_worker
+        ports:
+          - '127.0.0.1:5432:5432'
+        options: >-
+          --health-cmd "pg_isready -U nexus -d nexus_test_worker"
+          --health-interval 2s --health-timeout 3s --health-retries 15
+    env:
+      DATABASE_URL: postgresql://nexus:disposable_fixture@127.0.0.1:5432/nexus_test_worker
+      NEXUS_TEST_DATABASE_URL: postgresql://nexus:disposable_fixture@127.0.0.1:5432/nexus_test_worker
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --ignore-scripts --no-audit --no-fund --no-package-lock
+      - if: matrix.mode == 'baseline'
+        run: node integration-smoke.mjs
+      - if: matrix.mode == 'judge-context'
+        run: node integration-smoke.mjs --judge-context

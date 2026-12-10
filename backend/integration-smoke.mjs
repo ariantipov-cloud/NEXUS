@@ -16,6 +16,12 @@ import {loadMigrations,planMigrations,assertBackupConfirmed,applyMigrations} fro
 import {buildTypedKnowledgeGraph,findEvidencePaths} from './knowledge-graph-engine.mjs';
 
 const {Pool}=pg;
+const loopbackFetch=globalThis.fetch;
+globalThis.fetch=(input,init)=>{
+ const target=new URL(input instanceof Request?input.url:input);
+ assert.ok(target.protocol==='http:'&&target.hostname==='127.0.0.1'&&target.port,'smoke HTTP is restricted to loopback');
+ return loopbackFetch(input,{...init,redirect:'error'});
+};
 const databaseUrl=process.env.NEXUS_TEST_DATABASE_URL;
 if(!databaseUrl)throw new Error('NEXUS_TEST_DATABASE_URL is required for integration smoke test');
 let parsedDatabaseUrl;
@@ -248,6 +254,93 @@ try{
  const feedbackRow=await opportunityRepo.recordFeedback('ci-opportunity-user',stored.id,{type:'useful',features:['market_gap'],note:'integration'});
  assert.ok(feedbackRow.id);
  assert.equal((await opportunityRepo.listFeedback('ci-opportunity-user')).length,1);
+
+ // With no flag the original two-run smoke is unchanged. --judge-context adds two isolated runs.
+ if(process.argv.includes('--judge-context'))await checkJudgeContexts();
+ async function checkJudgeContexts(){
+  // Fictional sources and evaluator responses for this disposable integration test.
+  const sources=[
+   {url:'https://observatory.test/garden',title:'Orchard shade and water storage',primarySourceText:'In the toy garden, orchard shade keeps water storage tanks cool during the afternoon.'},
+   {url:'https://studio.test/supplies',title:'Paper marbling supplies',primarySourceText:'The imaginary studio offers paper marbling kits with three pigments.'}
+  ].map(item=>({...item,snippet:item.primarySourceText,provider:'fixture'}));
+  const quotes=['orchard shade keeps water storage tanks cool','paper marbling kits with three pigments'];
+  const rejected={url:'https://catalogue.test/loan-calendar',title:'Paper marbling loan calendar',primarySourceText:'Staff process incoming loan applications on Thursdays.',provider:'fixture'};
+  const subject='ci-judge-context',topics=['orchard shade','water storage','paper marbling'];
+  tokens.set(subject,signHs256ForTest({sub:subject,iss:issuer,aud:audience,iat:nowSeconds,exp:nowSeconds+3600},authSecret));
+  for(const title of topics)assert.equal((await apiRequest(subject,'/api/v1/me/intentions','POST',{title,priority:5})).status,201);
+  const requests=[],nativeFetch=globalThis.fetch,settings={NEXUS_WORKER_USER_IDS:subject,RAILWAY_ENVIRONMENT_NAME:'staging',OPENAI_API_KEY:'local-fixture-only',OPENAI_MODEL:'fixture',OPENAI_BASE_URL:'https://judge.invalid/v1',NEXUS_AI_XAI_INPUT_MICRO_USD_PER_1K_TOKENS:'1',NEXUS_AI_XAI_OUTPUT_MICRO_USD_PER_1K_TOKENS:'1',NEXUS_AI_OPENAI_INPUT_MICRO_USD_PER_1K_TOKENS:'1',NEXUS_AI_OPENAI_OUTPUT_MICRO_USD_PER_1K_TOKENS:'1'};
+  const previous=new Map(Object.keys(settings).map(key=>[key,process.env[key]]));
+  try{
+   Object.assign(process.env,settings);
+   globalThis.fetch=async(input,init)=>{
+    const url=new URL(input);
+    if(url.origin===process.env.NEXUS_SEARCH_API_URL&&url.pathname==='/api/search'){
+     const q=url.searchParams.get('q'),results=topics.slice(0,2).includes(q)||topics.slice(0,2).every(t=>q.includes(t))?[sources[0]]:q===topics[2]?[sources[1],rejected]:[];
+     return Response.json({results});
+    }
+    assert.equal(url.href,'https://judge.invalid/v1/chat/completions');
+    const candidates=JSON.parse(JSON.parse(init.body).messages.at(-1).content).candidates;requests.push(candidates);
+    const results=candidates.map(c=>{
+     if(c.url===rejected.url)return {id:c.id,relevant:false,score:.1,reason:'The passage only describes a loan schedule.',evidenceQuote:''};
+     const i=sources.findIndex(s=>workerModule.canonicalUrl(s.url)===c.url);assert.ok(i>=0,'unexpected fixture source');
+     return {id:c.id,relevant:true,score:.92,reason:'The supplied primary passage directly supports the specified context.',evidenceQuote:quotes[i]};
+    });
+    return Response.json({choices:[{message:{content:JSON.stringify({results})}}],usage:{prompt_tokens:90,completion_tokens:35}});
+   };
+   const latest=async()=>(await pool.query('SELECT id,status,details FROM nexus_worker_runs ORDER BY id DESC LIMIT 1')).rows[0];
+   const readFeed=async()=>{
+    const response=await apiRequest(subject,'/api/v1/discover?limit=50');assert.equal(response.status,200);
+    const {items}=await response.json();
+    for(const card of items.filter(x=>workerModule.canonicalUrl(x.candidate?.url)===rejected.url)){
+     assert.ok(!card.match.explanations.some(e=>e.evaluator==='openai'),'a deterministic card must not present the rejected source as AI-approved');
+    }
+    return sources.map((s,i)=>{
+     const matches=items.filter(x=>workerModule.canonicalUrl(x.candidate?.canonicalUrl??x.candidate?.url)===workerModule.canonicalUrl(s.url));
+     assert.equal(matches.length,1,'exactly one feed card per accepted observation');
+     const [item]=matches;assert.ok(item.evidence?.some(e=>workerModule.canonicalUrl(e.url)===workerModule.canonicalUrl(s.url)));
+     const evaluations=item.match.explanations.filter(x=>x.evaluator==='openai');
+     assert.deepEqual(evaluations.map(x=>x.code),[i===0?'openai_bridge_evaluation':'openai_search_evaluation']);
+     assert.equal(evaluations[0].quote,quotes[i]);assert.equal(evaluations[0].sourceUrl,workerModule.canonicalUrl(s.url));return item.matchRecordId;
+    });
+   };
+   const storedMatches=()=>pool.query(`SELECT m.id,m.observation_id,o.canonical_url,m.explanation FROM nexus_candidate_matches m
+    JOIN nexus_observations o ON o.id=m.observation_id WHERE m.user_id=$1 AND o.canonical_url=ANY($2::text[])`,
+    [subject,[...sources,rejected].map(s=>workerModule.canonicalUrl(s.url))]);
+   assert.equal((await storedMatches()).rowCount,0);
+   const fresh=await import('./railway-worker.mjs?judge-context-fresh');await fresh.run();
+   assert.equal(requests.length,1);assert.equal(requests[0].length,3);
+   assert.ok(requests[0].some(c=>c.url===rejected.url&&c.sourceText===rejected.primarySourceText&&c.interestA===topics[2]&&!c.interestB));
+   for(const [i,s] of sources.entries()){
+    const sent=requests[0].find(c=>c.url===workerModule.canonicalUrl(s.url));assert.ok(sent);assert.equal(sent.sourceText,s.primarySourceText);
+    assert.deepEqual([sent.interestA,sent.interestB].filter(Boolean).sort(),i===0?topics.slice(0,2).sort():[topics[2]]);
+   }
+   const first=await latest();assert.equal(first.status,'success');assert.equal(first.details.users,1);
+   const summary=JSON.parse(fresh.formatStagingWorkerCompletionLog(first.id,first.details).slice('NEXUS_WORKER completed '.length));
+   assert.deepEqual(summary.judgeDecisionDiagnostics.map(d=>[d.pairOffset!==null,d.cacheOutcome,d.accepted,d.reasonCode,d.quoteMatchesSource]).sort(),[[false,'miss',false,'judge_rejected',false],[false,'miss',true,'accepted',true],[true,'miss',true,'accepted',true]]);
+   // GET /discover also upserts matches. Establish their identity and origin before the first GET.
+   const persisted=await storedMatches();
+   assert.equal(persisted.rowCount,2);
+   const ids=sources.map((s,i)=>{
+    const row=persisted.rows.find(r=>r.canonical_url===workerModule.canonicalUrl(s.url));assert.ok(row?.id);
+    const evidence=row.explanation.filter(e=>e.evaluator==='openai');
+    assert.deepEqual(evidence.map(e=>[e.code,e.quote,e.sourceUrl]),[[i===0?'openai_bridge_evaluation':'openai_search_evaluation',quotes[i],row.canonical_url]]);
+    return row.id;
+   });
+   assert.equal(new Set(ids).size,2);
+   const again=await import('./railway-worker.mjs?judge-context-repeat');await again.run();
+   const repeat=await latest();assert.notEqual(repeat.id,first.id,'a skipped startup must not count as a replay');
+   assert.equal(repeat.status,'success');assert.equal(repeat.details.users,1);assert.equal(requests.length,1,'replay must not submit another judge request');
+   assert.deepEqual(repeat.details.judgeDecisionDiagnostics.map(d=>[d.reasonCode,d.cacheOutcome,d.accepted,d.candidateHash]),
+    [['cached_rejection','hit',false,summary.judgeDecisionDiagnostics.find(d=>!d.accepted).candidateHash]]);
+   const ordered=rows=>[...rows].sort((a,b)=>a.id.localeCompare(b.id));
+   assert.deepEqual(ordered((await storedMatches()).rows),ordered(persisted.rows),'both persisted matches must survive replay before GET');
+   assert.deepEqual(await readFeed(),ids,'the repeated Worker run must preserve both kinds of match');
+   console.log('Judge context smoke passed: 2 quoted approvals persisted before GET, 1 rejected control cached, same match and observation IDs after replay, 1 intercepted judge request.');
+  }finally{
+   globalThis.fetch=nativeFetch;
+   for(const [key,value] of previous)if(value===undefined)delete process.env[key];else process.env[key]=value;
+  }
+ }
  await new Promise(resolve=>fixtureServer.close(resolve));fixtureServer=null;
 }finally{if(fixtureServer)await new Promise(resolve=>fixtureServer.close(resolve));client.release();await pool.end();}
 
