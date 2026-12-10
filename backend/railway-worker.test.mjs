@@ -596,6 +596,26 @@ test('per-interest judge groups preserve both result pools before pair clipping 
  assert.ok(!urls.includes('https://already.test/accepted'));
 });
 
+test('accepted URLs belong to one user and do not occupy fresh pair or ordinary slots',()=>{
+ const left='field recording',right='sound design',intentions=[{title:left,status:'active'}];
+ const make=(id,suffix='')=>({url:'https://example.test/'+id+suffix,title:'Field recording for sound design',primarySourceText:'Field recording provides samples for sound design.'});
+ const old=[make('old-1','?utm_source=feed'),make('old-2','#prior')],history=new Set(old.map(x=>canonicalUrl(x.url)));
+ const pool=name=>[...old,make(name+'1'),make(name+'1','#copy'),make(name+'2'),make(name+'3')];
+ const choose=(l,r,s,excludedUrls)=>selectPairCandidates(l,r,2,s,left,right,{requirePrimarySourceText:true,excludedUrls}).map(x=>x.url);
+ const urls=(...ids)=>ids.map(id=>make(id).url);
+ for(const side of [0,1,2]){
+  const pools=[[],[],[]];pools[side]=pool('new');
+  assert.deepEqual(choose(...pools,history),urls('new1','new2'));
+  assert.deepEqual(choose(...pools,new Set()),urls('old-1','old-2'));
+  assert.deepEqual(choose(...pools,new Set(pools[side].map(x=>canonicalUrl(x.url)))),[]);
+ }
+ const combined=choose(pool('left'),pool('right'),pool('pair'),history);
+ assert.deepEqual(combined,urls('pair1','pair2','left1','left2'));
+ const ordinary=excludedUrls=>buildPerInterestJudgeGroups([{id:'l',topic:left}],new Map([['l',[...old,make('new1'),make('new2')]]]),intentions,{excludedUrls:[...excludedUrls]}).map(g=>g.candidates[0].url);
+ assert.deepEqual(ordinary(history),urls('new1','new2'));assert.deepEqual(ordinary(new Set()),urls('old-1','old-2'));
+ assert.deepEqual([...history],urls('old-1','old-2'));
+});
+
 test('Worker sends each source once with the best available pair or ordinary context to the independent judge',async()=>{
  const interestA='photography',intentions=[{title:interestA,status:'active'}],interest={id:'a',topic:interestA};
  const row=(path,text)=>({url:'https://example.test/'+path,title:text,primarySourceText:text,provider:'github'});

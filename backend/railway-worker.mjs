@@ -171,13 +171,13 @@ export function selectExpandedBridgeQuery(plannerQuery,compactQuery,primaryQuery
  if(compact&&key(compact)!==primary)return compact;
  return '';
 }
-export function selectPairCandidates(leftRows=[],rightRows=[],perSide=2,synergyRows=[],leftInterest='',rightInterest='',{requirePrimarySourceText=false}={}){
+export function selectPairCandidates(leftRows=[],rightRows=[],perSide=2,synergyRows=[],leftInterest='',rightInterest='',{requirePrimarySourceText=false,excludedUrls}={}){
  const isCross=row=>{
   if(!leftInterest||!rightInterest)return false;
   const text=[row.title,row.snippet,row.body].filter(Boolean).join(' ');
   return interestBridgeEvidence(leftInterest,rightInterest,[row.title,row.snippet,row.body].filter(Boolean)).matched;
  };
- const select=rows=>{const seen=new Set();return [...rows].filter(row=>!requirePrimarySourceText||Boolean(String(row?.primarySourceText??'').trim())).sort((a,b)=>(Number(isCross(b))-Number(isCross(a)))||Number(b.relevance??0)-Number(a.relevance??0)).filter(row=>{const url=canonicalUrl(row.url??row.canonicalUrl);if(!url||seen.has(url))return false;seen.add(url);return true;}).slice(0,Math.max(1,perSide));};
+ const select=rows=>{const seen=new Set();return [...rows].filter(row=>!requirePrimarySourceText||Boolean(String(row?.primarySourceText??'').trim())).sort((a,b)=>(Number(isCross(b))-Number(isCross(a)))||Number(b.relevance??0)-Number(a.relevance??0)).filter(row=>{const url=canonicalUrl(row.url??row.canonicalUrl);if(!url||excludedUrls?.has(url)||seen.has(url))return false;seen.add(url);return true;}).slice(0,Math.max(1,perSide));};
  const merged=new Map();
  for(const row of [...select(synergyRows),...select(leftRows),...select(rightRows)]){const url=canonicalUrl(row.url??row.canonicalUrl);if(url&&!merged.has(url))merged.set(url,{...row,url,queryOrigin:synergyRows.includes(row)?'cross_interest':'single_interest'});}
  return [...merged.values()].sort((a,b)=>(Number(isCross(b))-Number(isCross(a)))||Number(b.relevance??0)-Number(a.relevance??0)).slice(0,Math.max(1,perSide)*2);
@@ -702,7 +702,7 @@ export async function run(){
    const rotatedPairs=pairs.length?[...pairs.slice(pairOffset),...pairs.slice(0,pairOffset)]:[];
    const selectedPairs=searchClient.circuitOpen?[]:rotatedPairs.slice(0,MAX_PAIRS);
    let previouslyAcceptedUrls=new Set();
-   if(user.intentions?.length){
+   if(user.intentions?.length||selectedPairs.length){
     try{
      const prior=await client.query(`SELECT o.canonical_url FROM nexus_candidate_matches m JOIN nexus_observations o ON o.id=m.observation_id WHERE m.user_id=$1 AND (m.explanation @> '[{"code":"openai_bridge_evaluation"}]'::jsonb OR m.explanation @> '[{"code":"openai_search_evaluation","scope":"single_interest"}]'::jsonb)`,[String(user.id)]);
      previouslyAcceptedUrls=new Set(prior.rows.map(row=>canonicalUrl(row.canonical_url)).filter(Boolean));
@@ -726,7 +726,8 @@ export async function run(){
      try{synergyRows=await search(synergyQuery,retrievalDiagnostics,'pair_primary');synergyResults+=synergyRows.length;opportunityBatch.push(...synergyRows);}
      catch(error){errors.push({userId:user.id,synergy:[left.topic,right.topic],query:synergyQuery,error:String(error).slice(0,180)});}
     }
-    let candidates=selectPairCandidates(leftRows,rightRows,2,synergyRows,left.topic,right.topic,{requirePrimarySourceText:true});
+    const selection={requirePrimarySourceText:true,excludedUrls:previouslyAcceptedUrls};
+    let candidates=selectPairCandidates(leftRows,rightRows,2,synergyRows,left.topic,right.topic,selection);
     // Expand only if the actual candidate budget contains no result spanning both interests.
     if(!searchClient.circuitOpen&&!hasCrossInterestEvidence(left.topic,right.topic,candidates)&&expandedQuery&&expandedQuery!==synergyQuery){
      expandedQueryAttempted=true;
@@ -740,7 +741,7 @@ export async function run(){
        if(!prior||Number(row.relevance??0)>Number(prior.relevance??0))merged.set(url,{...row,url});
       }
       synergyRows=[...merged.values()];
-      candidates=selectPairCandidates(leftRows,rightRows,2,synergyRows,left.topic,right.topic,{requirePrimarySourceText:true});
+      candidates=selectPairCandidates(leftRows,rightRows,2,synergyRows,left.topic,right.topic,selection);
      }catch(error){errors.push({userId:user.id,synergy:[left.topic,right.topic],query:expandedQuery,error:String(error).slice(0,180)});}
     }
     pairInputs.push({id:String(index),interestA:left.topic,interestB:right.topic,bridge:plan?.bridge??'Interest intersection',candidates});
