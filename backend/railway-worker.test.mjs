@@ -708,6 +708,43 @@ test('regular English plurals resolve duplicate source contexts without promotin
  for(const [origin,rows] of Object.entries(submitted))assert.deepEqual(rows,expected,origin);
 });
 
+test('a duplicate URL uses both interests throughout one judge-visible statement, without widening fallback acceptance',async()=>{
+ const [a,b]=buildProfileInterestRows({interests:[{topic:'tidal currents'},{label:'sediment transport'}]});
+ const left=a.topic,right=b.topic, url='https://fixture.invalid/transect';
+ assert.deepEqual([left,right],['tidal currents','sediment transport']);
+ assert.equal(buildProfileInterestRows({interests:[{name:'ocean '.repeat(41)+'floor'}]})[0].topic,'ocean '.repeat(40).trimEnd());
+ const at=position=>left+' '+'along '.repeat(Math.ceil(position/6)).slice(0,position-left.length-2).trimEnd()+' ';
+ const early=at(140)+right,late=at(310)+right;
+ const cases=[
+  ['early',early,true],['late',late,true],['late inflection',at(320)+'sediment transported',true],
+  ['late unrelated mention',at(310)+'and '+right+' are separate agenda items.',true],
+  ['topics also occur separately',right+'. '+late,true],
+  ['last visible term',left+' '+('x'.repeat(1600-left.length-right.length-2))+' '+right,true],
+  ['outside',at(1620)+right,false],['next sentence',at(310)+'. '+right,false],
+  ['next line',at(310)+'\n'+right,false],['other field only',left+' affect water flow.',false],
+  ['second domain','Кольца деревьев '+('в ходе наблюдений '.repeat(18))+'сопоставили с осадками.',true,['кольца деревьев','осадки']]
+ ];
+ const contexts=[];
+ for(const [label,primarySourceText,,[first,second]=[left,right]] of cases){
+  const row={url,title:first,snippet:second,primarySourceText},intentions=[{title:first,status:'active'}];
+  const ordinary=buildPerInterestJudgeGroups([{...a,topic:first}],new Map([[a.id,[row]]]),intentions,{idPrefix:'ordinary'});
+  assert.equal(ordinary.length,1);
+  const candidates=selectPairCandidates([row],[],2,[row],first,second,{requirePrimarySourceText:true});
+  const groups=buildWorkerJudgeGroups(ordinary,[{id:'0',interestA:first,interestB:second,candidates}],{intentions});
+  const judge=createBridgeDiscovery({judgeProviderConfig:{provider:'openai',apiKey:'fixture',baseUrl:'https://judge.invalid/v1',model:'fixture',inputMicroUsdPer1kTokens:1,outputMicroUsdPer1kTokens:1},
+   budgetStore:{reserve:async()=>({id:'fixture'}),settle:async()=>({})},fetchImpl:async(_,init)=>{
+    const rows=JSON.parse(JSON.parse(init.body).messages.at(-1).content).candidates;
+    assert.equal(rows.length,1);const [r]=rows;assert.equal(r.url,url);assert.equal(r.interestA,first);
+    assert.equal(r.sourceText,primarySourceText.replace(/\s+/g,' ').trim().slice(0,1600));contexts.push([label,r.interestB]);
+    return Response.json({choices:[{message:{content:JSON.stringify({results:[{id:r.id,relevant:true,score:0.98,reason:'Fixture answer with an unsupported quote.',evidenceQuote:'A sentence absent from the source.'}]})}}]});
+   }});
+  assert.deepEqual(await judge.judgeBatch(groups),[],label+' invented quote');
+  const offline=await createBridgeDiscovery().judgeBatch(groups);
+  assert.equal(offline.length,label==='early'?1:0,label+' fallback');
+ }
+ assert.deepEqual(contexts,cases.map(([label,,paired,pair])=>[label,paired?(pair?.[1]??right):'']));
+});
+
 test('profile interest pool deduplicates repeated topics and respects the bounded worker limit',()=>{
  const rows=buildProfileInterestRows({interests:['cycling','cycling','photography','hiking','climbing','running','swimming','skiing','camping']},[]);
  assert.equal(rows.length,8);
