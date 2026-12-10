@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {runNexusSearch} from './pipeline.mjs';
 import {createFreeIntelligence} from './ai-config.mjs';
 import {createOpenAICompatibleIntelligence} from './ai-runtime.mjs';
+import {RANK_CANDIDATE_REJECTION_CODES} from './query-planner.mjs';
 test('free deterministic intelligence is identified as a fallback, not an AI evaluation',async()=>{
  const intelligence=createFreeIntelligence(),providers=[{name:'fixture',search:async()=>[{title:'Cycling club weekly rides',body:'Community cycling meetup',url:'https://fixture.test/cycling'}]}];
  const out=await runNexusSearch({query:'cycling club',intelligence,providers});
@@ -15,6 +16,23 @@ test('free deterministic intelligence is identified as a fallback, not an AI eva
  const providers=[{name:'web',search:async()=>[{title:'Cycling club Nha Trang',body:'Group rides',url:'https://x.test/1',location:'Nha Trang'},{title:'Cycling club Hanoi',body:'Group rides',url:'https://x.test/2',location:'Hanoi'}]}];
  const out=await runNexusSearch({query:'cycling club Nha Trang',intelligence,providers});
  assert.equal(out.results.length,1); assert.equal(out.results[0].url,'https://x.test/1'); assert.equal(calls[0],1); assert.equal(out.discoveryAngles[0],'beginner rides');
+});
+
+test('pair-query ranking returns a cross-interest GitHub item and filters an unrelated control',async()=>{
+ const {createGitHubProvider}=await import('./providers.mjs');
+ const {buildSynergyQuery}=await import('./railway-worker.mjs');
+ const pairQuery=buildSynergyQuery('AI research assistants','coding tools');
+ assert.equal(pairQuery,'AI research assistants coding tools');
+ const relevant={title:'Open-source AI research assistant for coding tools',body:'This GitHub project combines AI research assistants with developer coding tools: it summarizes papers, writes code, and runs experiments.',html_url:'https://github.com/example/research-coding/issues/1',created_at:'2026-12-09T10:00:00Z'};
+ const unrelated={title:'Teacher training funding question',body:'A public education grant supports classroom training and school procurement.',html_url:'https://github.com/example/education/issues/2',created_at:'2026-12-09T10:00:00Z'};
+ const github=createGitHubProvider({fetchImpl:async()=>({ok:true,json:async()=>({items:[relevant,unrelated]})})});
+ const intelligence={model:'deterministic-test',understandQuery:async()=>({data:{category:'general',sourceScope:'all',dateFilter:'none',location:null,locations:[],mustHave:[],mustNotHave:[],discoveryAngles:[]}}),rerankCandidates:async()=>({ranked:[]})};
+ const out=await runNexusSearch({query:pairQuery,intelligence,providers:[github],limit:10});
+ assert.equal(out.diagnostics.retrieved,2,'the mocked GitHub adapter should return both source items');
+ assert.equal(out.diagnostics.deterministicEligible,1,'only the cross-interest item should pass existing ranking');
+ assert.equal(out.results.length,1,'the relevant item must survive to the Search API response');
+ assert.equal(out.results[0].url,relevant.html_url);
+ assert.equal(out.results[0].body,relevant.body);
 });
 
 test('pipeline forwards detected language to providers and preserves partial results on provider failure',async()=>{
@@ -140,4 +158,26 @@ test('a direct candidate with a fabricated OpenAI quote is not restored as a det
  const out=await runNexusSearch({query:'battery diagnostics',intelligence,providers});
  assert.equal(out.results.length,0);
  assert.equal(out.diagnostics.rankingMode,'ai_rejected');
+});
+
+test('pipeline reports fixed rank rejection counts while preserving candidate selection',async()=>{
+ const rows=[
+  {title:'Battery storage deployment report',body:'Battery storage deployment is described in the project.',url:'https://example.test/1'},
+  {title:'Battery storage deployment report',body:'Battery storage deployment is described in the project.',url:'https://example.test/1?utm_source=worker'},
+  ...Array.from({length:40},(_,index)=>({title:`Battery storage deployment update ${index}`,body:'Battery storage deployment is described in the project.',url:`https://example.test/eligible-${index}`})),
+  {title:'Teacher training workshop',body:'A deployment for teachers and schools.',url:'https://example.test/weak-topic'},
+  {title:'Battery storage report',body:'The battery storage report describes an experiment.',url:'https://example.test/missing-constraint'}
+ ];
+ const intelligence={model:'test',understandQuery:async()=>({data:{category:'general',sourceScope:'all',dateFilter:'none',location:null,mustHave:['deployment'],discoveryAngles:[]}}),rerankCandidates:async()=>({ranked:[]})};
+ const providers=[{name:'fixture',search:async()=>rows}];
+ const out=await runNexusSearch({query:'battery storage',intelligence,providers,limit:100});
+ assert.equal(out.diagnostics.deterministicEligible,40);
+ assert.equal(out.results.length,40);
+ assert.equal(out.results[0].url,'https://example.test/1');
+ assert.deepEqual(Object.keys(out.diagnostics.rankRejectionCounts).sort(),[...RANK_CANDIDATE_REJECTION_CODES].sort());
+ assert.equal(out.diagnostics.rankRejectionCounts.constraint_must_have_missing,1);
+ assert.equal(out.diagnostics.rankRejectionCounts.score_insufficient_topic_evidence,1);
+ assert.equal(out.diagnostics.rankRejectionCounts.rank_limit_exceeded,1);
+ assert.ok(Object.values(out.diagnostics.rankRejectionCounts).every(value=>Number.isSafeInteger(value)&&value>=0));
+ assert.doesNotMatch(JSON.stringify(out.diagnostics.rankRejectionCounts),/deployment|example\.test|Battery/i);
 });

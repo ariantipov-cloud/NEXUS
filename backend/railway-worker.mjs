@@ -6,6 +6,7 @@ import {createBridgeDiscovery} from './bridge-discovery.mjs';
 import {normalizedTokens} from './text-normalization.mjs';
 import {normalizeInterest} from './profile-model.mjs';
 import {matchCandidate} from './matching.mjs';
+import {RANK_CANDIDATE_REJECTION_CODES} from './query-planner.mjs';
 import {interestCoverage,interestBridgeEvidence} from './interest-semantics.mjs';
 import {normalizeObservation,resolveContentLanguage} from './information-model.mjs';
 import {extractVerifiedKnowledge,createOpenAICompatibleKnowledgeExtractor} from './knowledge-extraction.mjs';
@@ -438,13 +439,14 @@ export function createRetrievalFlowDiagnostics({includeQueryDigests=false,queryD
   recordSearchApiStages(diagnostics={},queryKind=null){
    if(!SEARCH_DIAGNOSTIC_QUERY_KINDS.has(queryKind))return;
    const key=queryKind;
-   if(!searchApiStageByQueryKind.has(key))searchApiStageByQueryKind.set(key,{queryKind,retrieved:0,rejectedInvalidUrl:0,rejectedByIntent:0,deterministicEligible:0,semanticRetrieved:0,semanticEligible:0,finalCount:0});
+   if(!searchApiStageByQueryKind.has(key))searchApiStageByQueryKind.set(key,{queryKind,retrieved:0,rejectedInvalidUrl:0,rejectedByIntent:0,rankRejectionCounts:Object.fromEntries(RANK_CANDIDATE_REJECTION_CODES.map(code=>[code,0])),deterministicEligible:0,semanticRetrieved:0,semanticEligible:0,finalCount:0});
    const entry=searchApiStageByQueryKind.get(key);
    for(const field of ['retrieved','rejectedInvalidUrl','rejectedByIntent','deterministicEligible','semanticRetrieved','semanticEligible','finalCount'])addBounded(entry,field,boundedMetric(diagnostics?.[field],1000000));
+   for(const code of RANK_CANDIDATE_REJECTION_CODES)addBounded(entry.rankRejectionCounts,code,boundedMetric(diagnostics?.rankRejectionCounts?.[code],1000000));
   },
   searchApiProviderSummary(){return[...searchApiProviders.values()].map(entry=>({provider:entry.provider,calls:entry.calls,results:entry.results,durationMs:entry.durationMs,errorCount:[...entry.errorCounts.values()].reduce((sum,count)=>sum+count,0),errorCodes:[...entry.errorCounts.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([code,count])=>({code,count}))})).sort((a,b)=>a.provider.localeCompare(b.provider));},
   searchApiQueryKindSummary(){return[...searchApiQueryKindProviders.values()].map(entry=>({...entry})).sort((a,b)=>a.queryKind.localeCompare(b.queryKind)||a.provider.localeCompare(b.provider));},
-  searchApiStageSummary(){return[...searchApiStageByQueryKind.values()].sort((a,b)=>a.queryKind.localeCompare(b.queryKind)).map(entry=>({...entry}));},
+  searchApiStageSummary(){return[...searchApiStageByQueryKind.values()].sort((a,b)=>a.queryKind.localeCompare(b.queryKind)).map(entry=>({...entry,rankRejectionCounts:{...entry.rankRejectionCounts}}));},
   snapshot(){return[...providers.values()].map(entry=>({provider:entry.provider,fetched:entry.fetched,hasPrimarySourceText:entry.hasPrimarySourceText,uniqueCandidates:entry.urls.size,eligibleAfterPrefilter:entry.eligibleAfterPrefilter.size,sentToJudge:entry.sentToJudge.size,accepted:entry.accepted.size})).sort((a,b)=>a.provider.localeCompare(b.provider));}
  };
 }
@@ -469,7 +471,8 @@ export function formatStagingWorkerCompletionLog(runId,details={},env=process.en
  const safeSearchApiStages=(Array.isArray(details.searchApiStages)?details.searchApiStages:[]).slice(0,3).flatMap(row=>{
   const queryKind=String(row?.queryKind??'');
   if(!SEARCH_DIAGNOSTIC_QUERY_KINDS.has(queryKind))return[];
-  return[{queryKind,...Object.fromEntries(['retrieved','rejectedInvalidUrl','rejectedByIntent','deterministicEligible','semanticRetrieved','semanticEligible','finalCount'].map(field=>[field,safeCount(row?.[field])]))}];
+  const rankRejectionCounts=Object.fromEntries(RANK_CANDIDATE_REJECTION_CODES.map(code=>[code,safeCount(row?.rankRejectionCounts?.[code])]).filter(([,count])=>count>0));
+  return[{queryKind,...Object.fromEntries(['retrieved','rejectedInvalidUrl','rejectedByIntent','deterministicEligible','semanticRetrieved','semanticEligible','finalCount'].map(field=>[field,safeCount(row?.[field])])),...(Object.keys(rankRejectionCounts).length?{rankRejectionCounts}:{})}];
  });
  const queryKindLine=formatStagingSearchQueryKindLog(details.searchApiQueryKinds,env),safeQueryKinds=queryKindLine?JSON.parse(queryKindLine.slice('NEXUS_SEARCH_QUERY_KIND '.length)):[];
  for(const row of safeQueryKinds){

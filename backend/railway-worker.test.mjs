@@ -179,6 +179,24 @@ test('staging search diagnostics log a stable keyed digest of actual Hacker News
  withoutStagingKey.recordProviderRuns([{provider:'hackernews',query:privateQuery,count:1}],'interest');
  assert.deepEqual(withoutStagingKey.searchApiQueryKindSummary()[0].queryDigests,[]);
 });
+test('staging Search API rank rejection summaries contain only bounded allowlisted reason counts',()=>{
+ const diagnostics=createRetrievalFlowDiagnostics(),privateReason='PRIVATE SEARCH INTENT';
+ diagnostics.recordSearchApiStages({
+  rankRejectionCounts:{constraint_must_have_missing:3,score_insufficient_topic_evidence:2,score_weak_overall_match:1,[privateReason]:900,[`constraint_must_have_missing:${privateReason}`]:800},
+  query:privateReason,url:'https://example.test/private',primarySourceText:privateReason
+ },'pair_expanded');
+ const summary=diagnostics.searchApiStageSummary();
+ assert.equal(summary[0].rankRejectionCounts.constraint_must_have_missing,3);
+ assert.equal(summary[0].rankRejectionCounts.score_insufficient_topic_evidence,2);
+ assert.equal(summary[0].rankRejectionCounts.score_weak_overall_match,1);
+ assert.equal(Object.hasOwn(summary[0].rankRejectionCounts,privateReason),false);
+ const line=formatStagingWorkerCompletionLog('74',{searchApiStages:summary},{RAILWAY_ENVIRONMENT_NAME:'staging'});
+ assert.ok(line);
+ const logged=JSON.parse(line.slice('NEXUS_WORKER completed '.length));
+ assert.deepEqual(logged.searchApiStages[0].rankRejectionCounts,{constraint_must_have_missing:3,score_insufficient_topic_evidence:2,score_weak_overall_match:1});
+ for(const forbidden of [privateReason,'https://example.test/private','primarySourceText','PRIVATE SEARCH INTENT'])assert.equal(line.includes(forbidden),false,forbidden);
+ assert.equal(formatStagingWorkerCompletionLog('74',{searchApiStages:summary},{RAILWAY_ENVIRONMENT_NAME:'production'}),null);
+});
 test('staging worker completion log emits only allowlisted counters and digests',()=>{
  const privateQuery='PRIVATE SEARCH QUERY',privateKey='PRIVATE INTERNAL TOKEN',digest=hashStagingProviderQuery(privateQuery,privateKey),evaluationDigest='d'.repeat(64);
  const line=formatStagingWorkerCompletionLog('73',{

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buildQueryPlan,scoreCandidate,evaluateCandidateConstraints} from './query-planner.mjs';
+import {buildQueryPlan,scoreCandidate,evaluateCandidateConstraints,rankCandidates} from './query-planner.mjs';
 
 test('Russian adjective and case forms retain location and topic anchors',()=>{
  const plan=buildQueryPlan('велосипеды горы нячанг');
@@ -36,4 +36,19 @@ test('official-only intent rejects unknown publisher domains',()=>{
  const plan=buildQueryPlan('battery regulation',{intent:{sourceScope:'official'}});
  assert.equal(evaluateCandidateConstraints(plan,{provider:'hackernews',url:'https://example.test/story',title:'Battery regulation update'}).accepted,false);
  assert.equal(evaluateCandidateConstraints(plan,{provider:'web',url:'https://energy.gov/story',title:'Battery regulation update'}).accepted,true);
+});
+
+test('rankCandidates reports dedupe and limit gates without changing selected rows',()=>{
+ const plan=buildQueryPlan('battery storage'),rejections=[];
+ const candidate={title:'Battery storage report',body:'The battery storage report describes a new project.',url:'https://example.test/report'};
+ const selected=rankCandidates(plan,[candidate,{...candidate,url:'https://example.test/report?utm_source=worker'},{...candidate,url:'https://example.test/second'}],{limit:1,onReject:code=>rejections.push(code)});
+ assert.deepEqual(selected.map(row=>row.url),['https://example.test/report']);
+ assert.deepEqual(rejections,['duplicate_candidate','rank_limit_exceeded']);
+});
+
+test('rankCandidates reports a fixed score-threshold reason after anchor gates pass',()=>{
+ const rejections=[],plan=buildQueryPlan('battery storage market startup tools');
+ const selected=rankCandidates(plan,[{title:'Battery overview',body:'Storage market',url:'https://example.test/weak-score'}],{onReject:code=>rejections.push(code)});
+ assert.equal(selected.length,0);
+ assert.deepEqual(rejections,['score_weak_overall_match']);
 });

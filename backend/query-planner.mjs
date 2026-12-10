@@ -157,10 +157,28 @@ export function evaluateCandidateConstraints(plan,candidate={},now=Date.now()){
  }
  return {accepted:reasons.length===0,source,date,category,reasons};
 }
-export function rankCandidates(plan,candidates=[],{limit=30}={}){
+export const RANK_CANDIDATE_REJECTION_CODES=Object.freeze([
+ 'constraint_must_have_missing','constraint_must_not_have_present','constraint_source_scope_mismatch','constraint_official_source_unverified',
+ 'constraint_required_location_missing','constraint_date_window_mismatch','constraint_date_unverified','constraint_category_mismatch','constraint_other',
+ 'score_empty_query','score_required_location_missing','score_insufficient_topic_evidence','score_missing_context_anchors','score_topic_not_visible_in_title','score_weak_overall_match','score_other',
+ 'duplicate_candidate','rank_limit_exceeded'
+]);
+const rankCandidateRejectionCodeSet=new Set(RANK_CANDIDATE_REJECTION_CODES);
+function constraintRejectionCode(reason){
+ const name=String(reason??'').split(':',1)[0],code=`constraint_${name}`;
+ return rankCandidateRejectionCodeSet.has(code)?code:'constraint_other';
+}
+function reportRankRejection(onReject,code){if(typeof onReject==='function'&&rankCandidateRejectionCodeSet.has(code))onReject(code);}
+export function rankCandidates(plan,candidates=[],{limit=30,onReject=null}={}){
  const seen=new Set();
- return candidates.map(candidate=>({...candidate,constraints:evaluateCandidateConstraints(plan,candidate),match:scoreCandidate(plan,candidate)}))
-  .filter(x=>x.constraints.accepted&&x.match.accepted).sort((a,b)=>b.match.score-a.match.score)
-  .filter(x=>{const key=String(x.canonicalUrl??x.url??`${x.title}|${x.body}`).split('#')[0].replace(/[?&](utm_[^=]+|ref|fbclid)=[^&]*/gi,'').toLowerCase();if(seen.has(key))return false;seen.add(key);return true;})
-  .slice(0,limit);
+ const eligible=candidates.map(candidate=>({...candidate,constraints:evaluateCandidateConstraints(plan,candidate),match:scoreCandidate(plan,candidate)}))
+  .filter(x=>{
+   if(!x.constraints.accepted){reportRankRejection(onReject,constraintRejectionCode(x.constraints.reasons[0]));return false;}
+   if(!x.match.accepted){const code=`score_${x.match.reason}`;reportRankRejection(onReject,rankCandidateRejectionCodeSet.has(code)?code:'score_other');return false;}
+   return true;
+  }).sort((a,b)=>b.match.score-a.match.score)
+  .filter(x=>{const key=String(x.canonicalUrl??x.url??`${x.title}|${x.body}`).split('#')[0].replace(/[?&](utm_[^=]+|ref|fbclid)=[^&]*/gi,'').toLowerCase();if(seen.has(key)){reportRankRejection(onReject,'duplicate_candidate');return false;}seen.add(key);return true;});
+ const selected=eligible.slice(0,limit);
+ for(const _candidate of eligible.slice(limit))reportRankRejection(onReject,'rank_limit_exceeded');
+ return selected;
 }

@@ -1,4 +1,4 @@
-import {buildQueryPlan,rankCandidates,evaluateCandidateConstraints} from './query-planner.mjs';
+import {buildQueryPlan,rankCandidates,evaluateCandidateConstraints,RANK_CANDIDATE_REJECTION_CODES} from './query-planner.mjs';
 import {searchProviders} from './providers.mjs';
 import {matchCandidate} from './matching.mjs';
 import {normalizeObservation} from './information-model.mjs';
@@ -42,7 +42,8 @@ export async function runNexusSearch({query,profile={},activeIntent=null,intelli
  const geoRows=safeRows.filter(candidate=>candidate.provider==='osm');
  const ordinaryRows=safeRows.filter(candidate=>candidate.provider!=='osm');
  const rejectedByIntent=ordinaryRows.filter(candidate=>!evaluateCandidateConstraints(plan,candidate,clock()).accepted).length;
- const queryEligible=rankCandidates(plan,ordinaryRows,{limit:40});
+ const rankRejectionCounts=Object.fromEntries(RANK_CANDIDATE_REJECTION_CODES.map(code=>[code,0]));
+ const queryEligible=rankCandidates(plan,ordinaryRows,{limit:40,onReject:code=>{rankRejectionCounts[code]=Math.min(1000000,rankRejectionCounts[code]+1);}});
  const directKeys=new Set(queryEligible.map(candidateKey));
  const semanticQueries=new Set(plan.variants.filter(variant=>variant.source==='semantic').map(variant=>variant.query.toLocaleLowerCase()));
  const semanticCandidates=ordinaryRows.filter(candidate=>semanticQueries.has(String(candidate.matchedQuery??'').toLocaleLowerCase())&&!directKeys.has(candidateKey(candidate))&&hasSafeLink(candidate))
@@ -93,5 +94,5 @@ export async function runNexusSearch({query,profile={},activeIntent=null,intelli
  const observedAt=new Date(clock()).toISOString();
  const observations=selected.map(c=>normalizeObservation({provider:c.provider??c.source??'unknown',sourceId:c.url?null:`${c.provider??c.source??'unknown'}:${c.title??'untitled'}`,url:c.url,canonicalUrl:c.canonicalUrl,title:c.title,body:c.body,publishedAt:c.publishedAt,language:c.language??c.lang??null,contentType:c.category??'document'},{observedAt}));
  const results=selected.map((c,i)=>({...c,observationId:observations[i].id}));
- return {query,intent,discoveryAngles:intent.discoveryAngles??[],results,observations,diagnostics:{providerRuns:retrieval.providerRuns,retrieved:retrieval.results.length,rejectedInvalidUrl,rejectedByIntent,deterministicEligible:deterministic.length,semanticRetrieved:ordinaryRows.filter(candidate=>semanticQueries.has(String(candidate.matchedQuery??'').toLocaleLowerCase())).length,semanticEligible:semanticCandidates.length,semanticAccepted:aiResults.filter(candidate=>candidate.semanticRetrieved).length,geoContextRetrieved:geoRows.length,geoContextMatched:geoEligible.length,finalCount:results.length,personalContextApplied:hasPersonalContext,aiModel:intelligence.model,aiProviders:{query:understanding.runtime?.provider??intelligence.provider??null,evaluator:judged.runtime?.provider??intelligence.provider??null},rankingMode:(judged.runtime?.provider??intelligence.provider)==='free-baseline'?'deterministic_fallback':aiResults.length?'ai':explicitlyJudgedIds.size?'ai_rejected':'deterministic_fallback',rerankError:judged.error??null,usage:{understanding:understanding.usage,reranking:judged.usage}}};
+ return {query,intent,discoveryAngles:intent.discoveryAngles??[],results,observations,diagnostics:{providerRuns:retrieval.providerRuns,retrieved:retrieval.results.length,rejectedInvalidUrl,rejectedByIntent,rankRejectionCounts,deterministicEligible:deterministic.length,semanticRetrieved:ordinaryRows.filter(candidate=>semanticQueries.has(String(candidate.matchedQuery??'').toLocaleLowerCase())).length,semanticEligible:semanticCandidates.length,semanticAccepted:aiResults.filter(candidate=>candidate.semanticRetrieved).length,geoContextRetrieved:geoRows.length,geoContextMatched:geoEligible.length,finalCount:results.length,personalContextApplied:hasPersonalContext,aiModel:intelligence.model,aiProviders:{query:understanding.runtime?.provider??intelligence.provider??null,evaluator:judged.runtime?.provider??intelligence.provider??null},rankingMode:(judged.runtime?.provider??intelligence.provider)==='free-baseline'?'deterministic_fallback':aiResults.length?'ai':explicitlyJudgedIds.size?'ai_rejected':'deterministic_fallback',rerankError:judged.error??null,usage:{understanding:understanding.usage,reranking:judged.usage}}};
 }
