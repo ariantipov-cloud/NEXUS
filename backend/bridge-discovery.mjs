@@ -182,25 +182,30 @@ export function createBridgeDiscovery({apiKey='',baseUrl='https://api.groq.com/o
     return plans;
    }catch(error){stats.queryFallback++;stats.queryFallbackReasons.push(String(error).slice(0,500));return pairs.map(fallback);}
   },
-  async judgeBatch(groups=[],{userId='nexus-worker',onCandidatesSubmitted=null,onDecision=null,stagingDiagnostics=false}={}){
-   const candidates=[],seen=new Set(),queues=groups.map(group=>(group.candidates??[]).map(candidate=>({group,candidate})));
-   const maxDepth=Math.max(0,...queues.map(queue=>queue.length));
-   // Round-robin keeps early interest pairs from monopolizing the bounded AI evidence budget.
-   for(let depth=0;depth<maxDepth&&candidates.length<6;depth++){
-    for(const queue of queues){
-     if(candidates.length>=6)break;
-     const entry=queue[depth];if(!entry)continue;
-     if(!sourceTextFor(entry.candidate)){stats.judgeCandidatesMissingPrimaryText++;continue;}
-     const raw=entry.candidate.url??entry.candidate.canonicalUrl??'';
-     let key=String(raw);
-     try{const url=new URL(raw);url.hash='';url.hostname=url.hostname.toLowerCase().replace(/^www\\./,'');for(const name of [...url.searchParams.keys()])if(/^(utm_|fbclid|gclid|ref$)/i.test(name))url.searchParams.delete(name);url.searchParams.sort();key=url.toString();}catch{}
-     if(key&&seen.has(key))continue;if(key)seen.add(key);
-     candidates.push({id:String(candidates.length),pairId:String(entry.group.id),interestA:entry.group.interestA,interestB:entry.group.interestB,bridge:entry.group.bridge,location:entry.group.location??null,candidate:entry.candidate});
+  async judgeBatch(groups=[],{userId='nexus-worker',onCandidatesSubmitted=null,onDecision=null,stagingDiagnostics=false,refillGroups=null}={}){
+   const boundedCandidates=groups=>{
+    const candidates=[],seen=new Set(),queues=groups.map(group=>(group.candidates??[]).map(candidate=>({group,candidate})));
+    const maxDepth=Math.max(0,...queues.map(queue=>queue.length));
+    // Round-robin keeps early interest pairs from monopolizing the bounded AI evidence budget.
+    for(let depth=0;depth<maxDepth&&candidates.length<6;depth++){
+     for(const queue of queues){
+      if(candidates.length>=6)break;
+      const entry=queue[depth];if(!entry)continue;
+      if(!sourceTextFor(entry.candidate)){stats.judgeCandidatesMissingPrimaryText++;continue;}
+      const raw=entry.candidate.url??entry.candidate.canonicalUrl??'';
+      let key=String(raw);
+      try{const url=new URL(raw);url.hash='';url.hostname=url.hostname.toLowerCase().replace(/^www\\./,'');for(const name of [...url.searchParams.keys()])if(/^(utm_|fbclid|gclid|ref$)/i.test(name))url.searchParams.delete(name);url.searchParams.sort();key=url.toString();}catch{}
+      if(key&&seen.has(key))continue;if(key)seen.add(key);
+      candidates.push({id:String(candidates.length),pairId:String(entry.group.id),interestA:entry.group.interestA,interestB:entry.group.interestB,bridge:entry.group.bridge,location:entry.group.location??null,candidate:entry.candidate});
+     }
     }
-   }
+    return candidates;
+   };
+   let candidates=boundedCandidates(groups),knownRejection=()=>false;
    const fallback=()=>{
-    const inputCount=groups.reduce((count,group)=>count+(group.candidates??[]).length,0);
-    const rows=groups.flatMap(group=>lexicalFallback(group.interestA,group.interestB,group.candidates??[],group.location??null).map(candidate=>({...candidate,pairId:String(group.id)})));
+    const available=groups.map(group=>({...group,candidates:(group.candidates??[]).filter(row=>!knownRejection(group,row))}));
+    const inputCount=available.reduce((count,group)=>count+(group.candidates??[]).length,0);
+    const rows=available.flatMap(group=>lexicalFallback(group.interestA,group.interestB,group.candidates??[],group.location??null).map(candidate=>({...candidate,pairId:String(group.id)})));
     stats.judgeCandidatesFallback+=inputCount;stats.judgeCandidatesEvaluated+=inputCount;stats.judgeCandidatesAccepted+=rows.length;
     return rows;
    };
@@ -210,38 +215,41 @@ export function createBridgeDiscovery({apiKey='',baseUrl='https://api.groq.com/o
    if(!candidates.length){stats.judgeNoCandidates++;return [];}
    if(isProviderCoolingDown(activeJudgeConfig)){stats.judgeFallback++;stats.judgeFallbackReasons.push(activeJudgeConfig.provider+'_cooldown_active');return fallback();}
    const cacheEnabled=separateJudge&&activeJudgeConfig.provider==='openai'&&judgeRejectionCache!==null;
-   const toCompactInput=item=>({id:item.id,interestA:item.interestA,interestB:item.interestB,location:item.location,sourceText:sourceTextFor(item.candidate),url:item.candidate.url,provider:item.candidate.provider??item.candidate.source??null,publishedAt:item.candidate.publishedAt??item.candidate.published_at??null});
-   const fingerprintByCandidate=new Map(),fingerprintById=new Map();
-   let candidatesToJudge=candidates.map((item,index)=>({...item,id:String(index)}));
-   let compact=candidatesToJudge.map(toCompactInput);
+   const toCompactInput=item=>({id:item.id,interestA:item.interestA,interestB:item.interestB,location:item.location??null,sourceText:sourceTextFor(item.candidate),url:item.candidate.url,provider:item.candidate.provider??item.candidate.source??null,publishedAt:item.candidate.publishedAt??item.candidate.published_at??null});
+   const fingerprintById=new Map(),lookups=new Map();
    let endpointIdentity=null;
    if(separateJudge&&activeJudgeConfig.provider==='openai'&&(cacheEnabled||stagingDiagnostics)){
     try{endpointIdentity=chatCompletionsUrl(activeJudgeConfig);}catch{}
-    if(endpointIdentity)for(const candidate of candidatesToJudge){
-     const evaluationInput=compact[Number(candidate.id)],fingerprint=fingerprintOpenAIBridgeEvaluation({evaluationInput,canonicalUrl:canonicalJudgeUrl(candidate.candidate.url??candidate.candidate.canonicalUrl),endpointIdentity,judgeProvider:activeJudgeConfig.provider,judgeModel:activeJudgeConfig.model,reasoningEffort:activeJudgeConfig.reasoningEffort,maxOutputTokens:activeJudgeConfig.maxOutputTokens,policyVersion:judgePolicyVersion});
-     if(fingerprint)fingerprintByCandidate.set(candidate.candidate,fingerprint);
-    }
    }
-   if(cacheEnabled){
-    const cacheMisses=[];
-    for(const candidate of candidatesToJudge){
-     const evaluationInput=compact[Number(candidate.id)],fingerprint=fingerprintByCandidate.get(candidate.candidate);
-     if(!fingerprint){cacheMisses.push(candidate);continue;}
-     let rejected;
-     try{rejected=await judgeRejectionCache.hasRejected({userId:String(userId),fingerprint});}
-     catch{stats.judgeRejectionCacheErrors++;stats.judgeFallback++;stats.judgeFallbackReasons.push('openai_judge_rejection_cache_unavailable');return fallback();}
-     if(rejected===true){
-      stats.judgeRejectionCacheHits++;
-      if(stagingDiagnostics)try{onDecision?.({sourceUrl:String(candidate.candidate.url??candidate.candidate.canonicalUrl??''),sourceTextHash:hashPrimarySourceText(evaluationInput.sourceText),provider:candidate.candidate.provider??candidate.candidate.source??null,relevant:false,score:null,quoteMatchesSource:null,accepted:false,reasonCode:'cached_rejection',evaluationFingerprint:fingerprint,cacheOutcome:'hit',pairId:candidate.pairId});}catch{}
-      continue;
+   const fingerprintFor=(group,candidate)=>endpointIdentity&&fingerprintOpenAIBridgeEvaluation({
+    evaluationInput:toCompactInput({...group,candidate}),canonicalUrl:canonicalJudgeUrl(candidate.url??candidate.canonicalUrl),endpointIdentity,
+    judgeProvider:activeJudgeConfig.provider,judgeModel:activeJudgeConfig.model,reasoningEffort:activeJudgeConfig.reasoningEffort,maxOutputTokens:activeJudgeConfig.maxOutputTokens,policyVersion:judgePolicyVersion
+   });
+   knownRejection=(group,row)=>lookups.size>0&&lookups.get(fingerprintFor(group,row))===true;
+   let candidatesToJudge;
+   for(;;){
+    let newHits=0;candidatesToJudge=[];fingerprintById.clear();
+    for(const entry of candidates){
+     const fingerprint=fingerprintFor(entry,entry.candidate);
+     if(cacheEnabled&&fingerprint&&!lookups.has(fingerprint)){
+      let rejected;
+      try{rejected=await judgeRejectionCache.hasRejected({userId:String(userId),fingerprint});}
+      catch{stats.judgeRejectionCacheErrors++;stats.judgeFallback++;stats.judgeFallbackReasons.push('openai_judge_rejection_cache_unavailable');return fallback();}
+      lookups.set(fingerprint,rejected===true);
+      if(rejected===true){
+       newHits++;stats.judgeRejectionCacheHits++;
+       if(stagingDiagnostics)try{onDecision?.({sourceUrl:String(entry.candidate.url??entry.candidate.canonicalUrl??''),sourceTextHash:hashPrimarySourceText(entry.candidate.primarySourceText),provider:entry.candidate.provider??entry.candidate.source??null,relevant:false,score:null,quoteMatchesSource:null,accepted:false,reasonCode:'cached_rejection',evaluationFingerprint:fingerprint,cacheOutcome:'hit',pairId:entry.pairId});}catch{}
+      }else stats.judgeRejectionCacheMisses++;
      }
-     stats.judgeRejectionCacheMisses++;cacheMisses.push(candidate);
+     if(lookups.get(fingerprint))continue;
+     const id=String(candidatesToJudge.length);candidatesToJudge.push({...entry,id});fingerprintById.set(id,fingerprint);
     }
-    candidatesToJudge=cacheMisses.map((candidate,index)=>({...candidate,id:String(index)}));
-    candidatesToJudge.forEach((candidate,index)=>fingerprintById.set(candidate.id,fingerprintByCandidate.get(cacheMisses[index].candidate)??null));
-    compact=candidatesToJudge.map(toCompactInput);
+    if(!newHits||!refillGroups)break;
+    // Only reselect from the completed retrieval. Remembering hits bounds this loop by its finite pool.
+    groups=refillGroups(knownRejection);
+    candidates=boundedCandidates(groups);
    }
-   for(const candidate of candidatesToJudge)if(!fingerprintById.has(candidate.id))fingerprintById.set(candidate.id,fingerprintByCandidate.get(candidate.candidate)??null);
+   const compact=candidatesToJudge.map(toCompactInput);
    if(!candidatesToJudge.length){stats.judgeNoCandidates++;return [];}
    stats.judgeCandidatesSubmitted+=candidatesToJudge.length;
    try{

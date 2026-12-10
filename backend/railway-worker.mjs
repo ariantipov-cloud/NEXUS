@@ -186,15 +186,21 @@ export function excludesAcceptedPair(prior,row,left,right,location,exclusions){
  const digest=hashPrimarySourceText(row.primarySourceText);
  return prior.bindings.some(b=>b.sourceTextHash===digest&&b.location===location&&b.topics.includes(left)&&b.topics.includes(right));
 }
-export function selectPairCandidates(leftRows=[],rightRows=[],perSide=2,synergyRows=[],leftInterest='',rightInterest='',{requirePrimarySourceText=false,excludedUrls,excludeCandidate}={}){
+export function selectPairCandidates(leftRows=[],rightRows=[],perSide=2,synergyRows=[],leftInterest='',rightInterest='',{requirePrimarySourceText=false,excludedUrls,excludeCandidate,rejectedInput,intentions=[],location=null}={}){
  const isCross=row=>{
   if(!leftInterest||!rightInterest)return false;
   const text=[row.title,row.snippet,row.body].filter(Boolean).join(' ');
   return interestBridgeEvidence(leftInterest,rightInterest,[row.title,row.snippet,row.body].filter(Boolean)).matched;
  };
- const select=rows=>{const seen=new Set();return [...rows].filter(row=>!requirePrimarySourceText||Boolean(String(row?.primarySourceText??'').trim())).sort((a,b)=>(Number(isCross(b))-Number(isCross(a)))||Number(b.relevance??0)-Number(a.relevance??0)).filter(row=>{const url=canonicalUrl(row.url??row.canonicalUrl);if(!url||excludedUrls?.has(url)||excludeCandidate?.(row,url)||seen.has(url))return false;seen.add(url);return true;}).slice(0,Math.max(1,perSide));};
+ const wasRejected=(row,url,dedicated)=>{
+  if(!rejectedInput)return false;
+  const candidate={...row,url},group=pairJudgePriority(leftInterest,rightInterest,candidate,dedicated,intentions)
+   ?{interestA:leftInterest,interestB:rightInterest,location}:buildSingleInterestJudgeGroups([candidate],intentions,{location})[0];
+  return group&&rejectedInput(group,candidate);
+ };
+ const select=(rows,dedicated=false)=>{const seen=new Set();return [...rows].filter(row=>!requirePrimarySourceText||Boolean(String(row?.primarySourceText??'').trim())).sort((a,b)=>(Number(isCross(b))-Number(isCross(a)))||Number(b.relevance??0)-Number(a.relevance??0)).filter(row=>{const url=canonicalUrl(row.url??row.canonicalUrl);if(!url||excludedUrls?.has(url)||excludeCandidate?.(row,url)||seen.has(url)||wasRejected(row,url,dedicated||synergyRows.includes(row)))return false;seen.add(url);return true;}).slice(0,Math.max(1,perSide));};
  const merged=new Map();
- for(const row of [...select(synergyRows),...select(leftRows),...select(rightRows)]){const url=canonicalUrl(row.url??row.canonicalUrl);if(url&&!merged.has(url))merged.set(url,{...row,url,queryOrigin:synergyRows.includes(row)?'cross_interest':'single_interest'});}
+ for(const row of [...select(synergyRows,true),...select(leftRows),...select(rightRows)]){const url=canonicalUrl(row.url??row.canonicalUrl);if(url&&!merged.has(url))merged.set(url,{...row,url,queryOrigin:synergyRows.includes(row)?'cross_interest':'single_interest'});}
  return [...merged.values()].sort((a,b)=>(Number(isCross(b))-Number(isCross(a)))||Number(b.relevance??0)-Number(a.relevance??0)).slice(0,Math.max(1,perSide)*2);
 }
 function overlap(topic,text){return interestCoverage(topic,text);}
@@ -223,7 +229,7 @@ export function buildSingleInterestJudgeGroups(candidates=[],intentions=[],{idPr
   return[{id:String(idPrefix)+'-'+String(index),interestA:topic,interestB:'',bridge:'Relevant to active intention: '+String(best.intention.title??topic),location,candidates:[candidate]}];
  });
 }
-export function buildPerInterestJudgeGroups(interests=[],interestResults=new Map(),intentions=[],{idPrefix='interest',location=null,maxCandidates=4,perInterestLimit=2,excludedUrls=[]}={}){
+export function buildPerInterestJudgeGroups(interests=[],interestResults=new Map(),intentions=[],{idPrefix='interest',location=null,maxCandidates=4,perInterestLimit=2,excludedUrls=[],rejectedInput}={}){
  const active=(Array.isArray(intentions)?intentions:[]).filter(item=>(item?.status??'active')==='active'),excluded=new Set((Array.isArray(excludedUrls)?excludedUrls:[]).map(canonicalUrl).filter(Boolean)),seen=new Set(excluded),buckets=[];
  for(const row of Array.isArray(interests)?interests:[]){
   const intention=intentionForTopic(row?.topic,active);if(!intention)continue;
@@ -232,7 +238,8 @@ export function buildPerInterestJudgeGroups(interests=[],interestResults=new Map
    const url=canonicalUrl(candidate?.url??candidate?.canonicalUrl),primarySourceText=String(candidate?.primarySourceText??'').trim();
    if(!url||!primarySourceText||excluded.has(url))return[];
    if(!matchCandidate({title:String(candidate?.title??''),body:primarySourceText},{},[intention]).accepted)return[];
-   return[{...candidate,url}];
+   const item={...candidate,url};
+   return rejectedInput?.({interestA:row.topic,interestB:'',location},item)?[]:[item];
   });
   if(candidates.length)buckets.push({row,intention,candidates});
  }
@@ -271,6 +278,11 @@ function coversRegularPluralsInStatement(left,right,text){
   return missing.every(term=>found.has(plural(term))||plurals.has(term));
  });
 }
+function pairJudgePriority(interestA,interestB,candidate,dedicated,intentions){
+ const text=sourceTextFor(candidate,{preserveLines:true});
+ if(interestBridgeEvidence(interestA,interestB,[text],{judgeContext:true}).matched||coversRegularPluralsInStatement(interestA,interestB,text))return 3;
+ return dedicated||!intentions?.length?1:0;
+}
 export function buildWorkerJudgeGroups(ordinaryGroups,pairs,{intentions=[],location=null,excludedUrls=new Set(),excludedOrdinaryUrls=excludedUrls}={}){
  const owners=new Map(),pairGroups=[],singles=[...ordinaryGroups];
  function offer(group,item,priority){
@@ -282,11 +294,9 @@ export function buildWorkerJudgeGroups(ordinaryGroups,pairs,{intentions=[],locat
   const group={id,interestA,interestB,bridge,location,candidates:[]},individual=[];
   pairGroups.push(group);
   for(const candidate of candidates){
-   const text=sourceTextFor(candidate,{preserveLines:true});
-   const supported=interestBridgeEvidence(interestA,interestB,[text],{judgeContext:true}).matched||coversRegularPluralsInStatement(interestA,interestB,text);
-   // Use lexical evidence only to choose among competing contexts, never as a judge verdict.
-   if(supported)offer(group,candidate,3);
-   else if(candidate.queryOrigin==='cross_interest'||!intentions?.length)offer(group,candidate,1);
+   // Lexical evidence chooses the context, never the verdict.
+   const priority=pairJudgePriority(interestA,interestB,candidate,candidate.queryOrigin==='cross_interest',intentions);
+   if(priority)offer(group,candidate,priority);
    else individual.push(candidate);
   }
   singles.push(...buildSingleInterestJudgeGroups(individual,intentions,{idPrefix:'ordinary-pair-'+id,location}));
@@ -411,7 +421,13 @@ export function hashStagingProviderQuery(value,key=INTERNAL_TOKEN){
  return createHmac('sha256',key).update(String(value).slice(0,180)).digest('hex');
 }
 export function appendRunJudgeDecision(target,decision){
- if(!Array.isArray(target)||target.length>=RUN_JUDGE_DECISION_LIMIT)return false;
+ if(!Array.isArray(target)||target.length>RUN_JUDGE_DECISION_LIMIT)return false;
+ if(target.length===RUN_JUDGE_DECISION_LIMIT){
+  if(decision?.stagingDiagnostics!==true||!['miss','disabled'].includes(decision.cacheOutcome))return false;
+  const cached=target.findLastIndex(row=>row.cacheOutcome==='hit');
+  if(cached<0)return false;
+  target.splice(cached,1);
+ }
  const url=canonicalUrl(decision?.sourceUrl);let sourceHost=null;
  if(url){try{sourceHost=new URL(url).hostname.toLowerCase().replace(/^www\./,'');}catch{}}
  const numericScore=decision?.score===null||decision?.score===undefined?NaN:Number(decision.score),score=Number.isFinite(numericScore)?Number(Math.max(0,Math.min(1,numericScore)).toFixed(3)):null;
@@ -730,7 +746,7 @@ export async function run(){
    const rotatedPairs=pairs.length?[...pairs.slice(pairOffset),...pairs.slice(0,pairOffset)]:[];
    const selectedPairs=searchClient.circuitOpen||!historyAvailable?[]:rotatedPairs.slice(0,MAX_PAIRS);
    const location=resolveProfileLocation(user.profile),pairInputs=[],diagnosticsStart=pairDiagnostics.length;
-   const ordinaryGroups=buildPerInterestJudgeGroups(interests,interestResults,user.intentions,{idPrefix:'ordinary',location,maxCandidates:6,perInterestLimit:3,excludedUrls:[...previouslyAcceptedUrls]});
+   const ordinaryGroups=rejectedInput=>buildPerInterestJudgeGroups(interests,interestResults,user.intentions,{idPrefix:'ordinary',location,maxCandidates:6,perInterestLimit:3,excludedUrls:[...previouslyAcceptedUrls],rejectedInput});
    const plans=selectedPairs.length?await bridgeDiscovery.generatePlans(selectedPairs.map(([left,right],index)=>({id:String(index),interestA:left.topic,interestB:right.topic,location:resolveProfileLocation(user.profile)})),{userId:String(user.id)}):[];
    bridgePlans+=plans.length;
    for(let index=0;index<selectedPairs.length;index++){
@@ -774,23 +790,32 @@ export async function run(){
       candidates=selectPairCandidates(leftRows,rightRows,2,synergyRows,left.topic,right.topic,selection);
      }catch(error){errors.push({userId:user.id,synergy:[left.topic,right.topic],query:expandedQuery,error:String(error).slice(0,180)});}
     }
-    pairInputs.push({id:String(index),interestA:left.topic,interestB:right.topic,bridge:plan?.bridge??'Interest intersection',candidates});
+    pairInputs.push({id:String(index),interestA:left.topic,interestB:right.topic,bridge:plan?.bridge??'Interest intersection',candidates,
+     refill:rejectedInput=>selectPairCandidates(leftRows,rightRows,2,synergyRows,left.topic,right.topic,{...selection,rejectedInput,intentions:user.intentions,location})});
     const plannerProvider=['grok','groq'].includes(plan?.mode)?plan.mode:'none';
     const plannerOutcome=plannerProvider!=='none'?'provider_success':plan?.mode==='lexical_fallback'?'fallback':plan?.mode==='deterministic'?'deterministic':'unknown';
     pairDiagnostics.push({pairOffset:(pairOffset+index)%pairs.length,pairCount:pairs.length,selectedPairCount:selectedPairs.length,plannerProvider,plannerOutcome,mode:'dedicated_cross_interest_query',candidateSources:{left:leftRows.length,right:rightRows.length,synergy:synergyRows.length,expanded:expandedResults},uniqueCandidates:candidates.length});
    }
-   const groups=!historyAvailable?[]:buildWorkerJudgeGroups(ordinaryGroups,pairInputs,{intentions:user.intentions,location,excludedUrls:skipPairs,excludedOrdinaryUrls:previouslyAcceptedUrls});
-   bridgeCandidatesPrepared+=groups.reduce((sum,group)=>sum+group.candidates.length,0);
-   const ordinaryPrepared=groups.filter(group=>group.id.startsWith('ordinary-')).length;
-   for(const pair of pairInputs)Object.assign(pairDiagnostics[diagnosticsStart+Number(pair.id)],{ordinaryPrepared,prepared:groups.find(group=>group.id===pair.id)?.candidates.length??0});
-   retrievalDiagnostics.recordEligible(groups);
+   const prepareGroups=rejectedInput=>{
+    if(!historyAvailable)return [];
+    const excluded=user.exclusions?.length
+     ?(group,row)=>matchDiscoveryCandidate({...row,body:row.primarySourceText},{exclusions:user.exclusions}).excluded||rejectedInput?.(group,row)
+     :rejectedInput;
+    const available=excluded?pairInputs.map(pair=>({...pair,candidates:pair.refill(excluded)})):pairInputs;
+    return buildWorkerJudgeGroups(ordinaryGroups(excluded),available,{intentions:user.intentions,location,excludedUrls:skipPairs,excludedOrdinaryUrls:previouslyAcceptedUrls});
+   };
+   let groups=prepareGroups();
    const evaluatedBefore=bridgeDiscovery.getStats().judgeCandidatesEvaluated;
    const stagingDiagnostics=isStagingSearchProviderDiagnosticsEnabled(process.env);
-   const verified=!searchClient.circuitOpen&&groups.length?await bridgeDiscovery.judgeBatch(groups,{userId:String(user.id),stagingDiagnostics,onCandidatesSubmitted:candidates=>retrievalDiagnostics.recordSent(candidates),onDecision:decision=>{
+   const verified=!searchClient.circuitOpen&&groups.length?await bridgeDiscovery.judgeBatch(groups,{userId:String(user.id),stagingDiagnostics,refillGroups:rejectedInput=>(groups=prepareGroups(rejectedInput)),onCandidatesSubmitted:candidates=>retrievalDiagnostics.recordSent(candidates),onDecision:decision=>{
     const pairGroup=/^(\d+)(?:-|$)/.exec(String(decision?.pairId??'')),selectedPairIndex=pairGroup?Number(pairGroup[1]):null;
     const pairSelected=selectedPairIndex!==null&&Number.isSafeInteger(selectedPairIndex)&&selectedPairIndex>=0&&selectedPairIndex<selectedPairs.length;
     appendRunJudgeDecision(judgeDecisionDiagnostics,{...decision,stagingDiagnostics,runId:stagingDiagnostics?runId:null,pairOffset:stagingDiagnostics&&pairSelected&&pairs.length?(pairOffset+selectedPairIndex)%pairs.length:null,pairCount:stagingDiagnostics&&pairSelected?pairs.length:null});
    }}):[];
+   bridgeCandidatesPrepared+=groups.reduce((sum,group)=>sum+group.candidates.length,0);
+   const ordinaryPrepared=groups.filter(group=>group.id.startsWith('ordinary-')).length;
+   for(const pair of pairInputs)Object.assign(pairDiagnostics[diagnosticsStart+Number(pair.id)],{ordinaryPrepared,prepared:groups.find(group=>group.id===pair.id)?.candidates.length??0});
+   retrievalDiagnostics.recordEligible(groups);
    // A rejected or unselected revised source must also invalidate its old feed evidence.
    for(const [url,row] of changedPrimary){
     if(!coreObservationAvailable||verified.some(item=>canonicalUrl(item.url)===url&&acceptedPairBindingFor(item)))continue;

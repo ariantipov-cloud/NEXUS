@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {extractOpportunitySignals} from './opportunity-gap-detector.mjs';
 import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildCompactInterestQuery,selectExpandedBridgeQuery,buildSingleInterestJudgeGroups,buildPerInterestJudgeGroups,matchesWorkerInterest,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,buildBridgeEvidenceSnippet,saveCoreObservation,saveOpenAIBridgeEvaluation,saveOpenAISearchEvaluation,ensureSchema,extractAndPersistKnowledge,buildProfileInterestRows,resolveProfileLocation,buildOpportunitySignalBatch,buildSearchApiUrl,createSearchApiClient,createRetrievalFlowDiagnostics,appendRunJudgeDecision,formatSafeJudgeDecisionLog,formatStagingSearchQueryKindLog,formatStagingWorkerCompletionLog,hashStagingProviderQuery,isStagingRetrievalDebugEnabled,isStagingSearchProviderDiagnosticsEnabled,resolveWorkerAiBudgetLimits,parseWorkerUserIds,loadWorkerUsers} from './railway-worker.mjs';
@@ -659,6 +660,71 @@ test('accepted URLs belong to one user and do not occupy fresh pair or ordinary 
  const ordinary=excludedUrls=>buildPerInterestJudgeGroups([{id:'l',topic:left}],new Map([['l',[...old,make('new1'),make('new2')]]]),intentions,{excludedUrls:[...excludedUrls]}).map(g=>g.candidates[0].url);
  assert.deepEqual(ordinary(history),urls('new1','new2'));assert.deepEqual(ordinary(new Set()),urls('old-1','old-2'));
  assert.deepEqual([...history],urls('old-1','old-2'));
+});
+
+test('exact rejections free pair slots in the same retrieved pools before one bounded judge batch',async()=>{
+ const stored=new Set(),payloads=[],events=[];let approve=false;
+ const judge=createBridgeDiscovery({provider:'grok',judgeProviderConfig:{provider:'openai',apiKey:'fixture',model:'fixture',inputMicroUsdPer1kTokens:1,outputMicroUsdPer1kTokens:1},
+  judgeRejectionCache:{async hasRejected({userId,fingerprint}){return stored.has(userId+'|'+fingerprint);},async recordRejected({userId,fingerprint}){stored.add(userId+'|'+fingerprint);}},
+  budgetStore:{reserve:async()=>{events.push('reserve');return {};},settle:async()=>{events.push('settle');return {};}},
+  fetchImpl:async(_url,init)=>{
+   assert.equal(events.at(-1),'reserve');events.push('request');
+   const rows=JSON.parse(JSON.parse(init.body).messages.at(-1).content).candidates;payloads.push(rows);
+   return Response.json({choices:[{message:{content:JSON.stringify({results:rows.map(({id,sourceText})=>({id,relevant:approve,score:approve?.9:.1,reason:'Controlled decision for this exact input.',evidenceQuote:approve?sourceText:''})).reverse()})}}],usage:{prompt_tokens:10,completion_tokens:10}});
+  }});
+ const pool=Array.from({length:3},(_,p)=>Array.from({length:5},(_,i)=>({url:'https://pool.test/'+p+'/'+i,primarySourceText:'Document '+p+'-'+i+' about tides and coastal mapping.',provider:'github'})));
+ const excludedUrls=new Set(pool.map(rows=>rows[1].url));
+ for(const rows of pool)rows.splice(1,0,{...rows[0],url:rows[0].url+'#duplicate'});
+ async function cycle(userId,location=null){
+  const start=payloads.length,groups=rejectedInput=>buildWorkerJudgeGroups([],pool.map((rows,id)=>({id:String(id),interestA:'tides',interestB:'coastal mapping',candidates:selectPairCandidates([],[],2,rows,'tides','coastal mapping',{requirePrimarySourceText:true,excludedUrls,rejectedInput,location})})),{location});
+  const seen=[],diagnostics=[];
+  const accepted=await judge.judgeBatch(groups(),{userId,refillGroups:groups,stagingDiagnostics:true,onDecision:d=>{
+   seen.push(d);appendRunJudgeDecision(diagnostics,{...d,stagingDiagnostics:true,pairOffset:Number(d.pairId),pairCount:3});
+  }});
+  if(approve){
+   const sent=payloads.at(-1);
+   assert.deepEqual(seen.map(d=>d.cacheOutcome),[...Array(6).fill('hit'),...Array(6).fill('miss')]);
+   assert.deepEqual(sent.map(c=>c.id),['0','1','2','3','4','5']);
+   assert.deepEqual(accepted.map(c=>[c.url,c.bridgeEvidenceQuote]).sort(),sent.map(c=>[c.url,c.sourceText]).sort());
+   const line=formatStagingWorkerCompletionLog(77,{judgeDecisionDiagnostics:diagnostics},{RAILWAY_ENVIRONMENT_NAME:'staging'});
+   const summary=JSON.parse(line.slice('NEXUS_WORKER completed '.length)).judgeDecisionDiagnostics;
+   assert.deepEqual(summary.map(d=>d.candidateHash),sent.map(c=>createHash('sha256').update(c.url).digest('hex').slice(0,16)));
+   assert.ok(summary.every(d=>d.accepted&&d.cacheOutcome==='miss'&&d.quoteMatchesSource&&d.reasonCode==='accepted'));
+   assert.ok(!sent.some(c=>line.includes(c.url)||line.includes(c.sourceText)));
+  }else assert.deepEqual(accepted,[]);
+  assert.ok(payloads.length-start<=1);return payloads.slice(start).flat();
+ }
+ const first=await cycle('A'),next=await cycle('A');
+ assert.deepEqual(first.map(c=>c.url),[0,2].flatMap(i=>pool.map((_,p)=>'https://pool.test/'+p+'/'+i)));
+ assert.deepEqual(next.map(c=>c.url),[3,4].flatMap(i=>pool.map((_,p)=>'https://pool.test/'+p+'/'+i)));
+ assert.deepEqual(await cycle('A'),[]);assert.deepEqual(events,['reserve','request','settle','reserve','request','settle']);
+ assert.deepEqual((await cycle('B')).map(c=>c.url),first.map(c=>c.url));
+ approve=true;const n=events.length;assert.deepEqual((await cycle('B')).map(c=>c.url),next.map(c=>c.url));
+ assert.deepEqual(events.slice(n),['reserve','request','settle']);
+});
+
+test('a known rejection cannot be accepted by fallback after the next cache lookup fails',async()=>{
+ const group={id:'0',interestA:'tides',interestB:'coastal mapping',candidates:['known','pending'].map(id=>({url:'https://example.test/'+id,primarySourceText:'Tides affect coastal mapping measurements.'}))};
+ let reads=0,reserves=0,requests=0;
+ const judge=createBridgeDiscovery({judgeProviderConfig:{provider:'openai',apiKey:'fixture',model:'fixture',inputMicroUsdPer1kTokens:1,outputMicroUsdPer1kTokens:1},
+  judgeRejectionCache:{async hasRejected(){if(++reads===1)return true;throw Error('fixture cache unavailable');}},
+  budgetStore:{async reserve(){reserves++;}},fetchImpl:async()=>{requests++;throw Error('unexpected request');}});
+ const result=await judge.judgeBatch([group],{userId:'A'});
+ assert.equal(reads,2);assert.equal(reserves,0);assert.equal(requests,0);
+ assert.ok(!result.some(row=>row.url===group.candidates[0].url));
+});
+
+test('refill preserves ordinary and pair competition for the same URL and skips only the rejected context',()=>{
+ const left='photography',right='cycling',intents=[{title:left,status:'active'}];
+ const row=(id,body)=>({url:'https://example.test/'+id,title:body,primarySourceText:body});
+ const one=row('single','Photography archives preserve historic portraits.'),two=row('pair','Cycling photography documents bicycle races.'),next=row('next','New photography records a cycling event.');
+ const seenSingle=(g,c)=>c.url===one.url&&g.interestA===left&&g.interestB==='';
+ const ordinary=buildPerInterestJudgeGroups([{id:'a',topic:left}],new Map([['a',[one,two,next]]]),intents,{rejectedInput:seenSingle});
+ const selected=selectPairCandidates([one,two,next],[],2,[],left,right,{requirePrimarySourceText:true,rejectedInput:seenSingle,intentions:intents});
+ const groups=buildWorkerJudgeGroups(ordinary,[{id:'0',interestA:left,interestB:right,candidates:selected}],{intentions:intents});
+ assert.deepEqual(groups.flatMap(g=>g.candidates.map(c=>[c.url,g.id])),[[two.url,'0'],[next.url,'0']]);
+ const dedicated=selectPairCandidates([],[],2,[one],left,right,{rejectedInput:seenSingle,intentions:intents});
+ assert.deepEqual(dedicated.map(c=>c.url),[one.url],'single rejection is not a rejection of another evaluation input');
 });
 
 test('Worker sends each source once with the best available pair or ordinary context to the independent judge',async()=>{
