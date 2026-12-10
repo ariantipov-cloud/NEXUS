@@ -183,34 +183,36 @@ test('pipeline reports fixed rank rejection counts while preserving candidate se
  assert.doesNotMatch(JSON.stringify(out.diagnostics.rankRejectionCounts),/deployment|example\.test|Battery/i);
 });
 
-test('staging pair capture keeps exact ranker title/body and returns one allowlisted rejection per request',async()=>{
+test('staging pair capture keeps exact ranker title/body and samples at most ten allowlisted rejections',async()=>{
  const rows=[
   ...Array.from({length:6},(_,index)=>({provider:'github',title:`Unrelated report ${index}`,body:`Full unrelated source body ${index}`,url:`https://capture.test/insufficient-${index}`})),
   ...Array.from({length:6},(_,index)=>({provider:'github',title:`Innovation update ${index}`,body:`Battery storage improves grid capacity in the full source body ${index}.`,url:`https://capture.test/title-${index}`}))
  ];
  const intelligence={model:'test',understandQuery:async()=>({data:{category:'general',sourceScope:'all',dateFilter:'none',location:null,locations:[],mustHave:[],mustNotHave:[],discoveryAngles:[]}}),rerankCandidates:async()=>({ranked:[]})};
  const providers=[{name:'fixture',search:async()=>rows}];
- const capture={queryKind:'pair_expanded',pairOffset:2,limit:1};
+ const capture={queryKind:'pair_expanded',pairOffset:2,limit:10};
  const baseline=await runNexusSearch({query:'battery storage',intelligence,providers,limit:10});
  const captured=await runNexusSearch({query:'battery storage',intelligence,providers,limit:10,rankerRejectionCapture:capture});
  assert.deepEqual(captured.results.map(row=>row.url),baseline.results.map(row=>row.url),'capture cannot change candidate selection');
  assert.deepEqual(captured.diagnostics.rankRejectionCounts,baseline.diagnostics.rankRejectionCounts,'capture cannot change rejection counts');
- assert.equal(captured.diagnostics.rankRejectionSamples.length,1);
+ assert.equal(captured.diagnostics.rankRejectionSamples.length,10);
+ assert.equal(new Set(captured.diagnostics.rankRejectionSamples.map(sample=>sample.canonicalUrl)).size,10,'reservoir output contains distinct source rows');
  assert.deepEqual(Object.keys(captured.diagnostics.rankRejectionSamples[0]).sort(),['anchorCoverage','body','bodyCoverage','canonicalUrl','matchedQuery','pairOffset','provider','query','queryKind','reasonCode','score','title','titleCoverage','topicCoverage']);
- const sample=captured.diagnostics.rankRejectionSamples[0];
- assert.ok(['score_insufficient_topic_evidence','score_topic_not_visible_in_title'].includes(sample.reasonCode));
- const sampledRow=rows.find(row=>row.url===sample.canonicalUrl);
- assert.ok(sampledRow,'the uniformly selected rejection corresponds to a source row in this request');
- assert.equal(sample.title,sampledRow.title);
- assert.equal(sample.body,sampledRow.body,'the full body is preserved without truncation');
- assert.equal(sample.query,'battery storage','the exact request query used for rank planning is captured');
- assert.equal(sample.matchedQuery,'battery storage','the actual provider query is captured separately');
- assert.equal(sample.provider,'github');
- assert.ok(Number.isFinite(sample.score));
- assert.ok(Number.isFinite(sample.anchorCoverage));
- assert.ok(Number.isFinite(sample.titleCoverage));
- assert.ok(Number.isFinite(sample.bodyCoverage));
- assert.ok(Number.isFinite(sample.topicCoverage));
- assert.equal(sample.pairOffset,2);
- assert.equal(sample.queryKind,'pair_expanded');
+ for(const sample of captured.diagnostics.rankRejectionSamples){
+  assert.ok(['score_insufficient_topic_evidence','score_topic_not_visible_in_title'].includes(sample.reasonCode));
+  const sampledRow=rows.find(row=>row.url===sample.canonicalUrl);
+  assert.ok(sampledRow,'each sample corresponds to an eligible rejected source row in this request');
+  assert.equal(sample.title,sampledRow.title);
+  assert.equal(sample.body,sampledRow.body,'the full body is preserved without truncation');
+  assert.equal(sample.query,'battery storage','the exact request query used for rank planning is captured');
+  assert.equal(sample.matchedQuery,'battery storage','the actual provider query is captured separately');
+  assert.equal(sample.provider,'github');
+  assert.ok(Number.isFinite(sample.score));
+  assert.ok(Number.isFinite(sample.anchorCoverage));
+  assert.ok(Number.isFinite(sample.titleCoverage));
+  assert.ok(Number.isFinite(sample.bodyCoverage));
+  assert.ok(Number.isFinite(sample.topicCoverage));
+  assert.equal(sample.pairOffset,2);
+  assert.equal(sample.queryKind,'pair_expanded');
+ }
 });

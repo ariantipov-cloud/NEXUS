@@ -17,7 +17,7 @@ import {AI_GLOBAL_DAILY_BUDGET_LIMIT_MICRO_USD,AI_GLOBAL_MONTHLY_BUDGET_LIMIT_MI
 import {checkPostgresBackupTools,runDailyPostgresBackup} from './postgres-backup.mjs';
 import {createOpportunityEngine} from './opportunity-engine.mjs';
 import {postgresPoolOptions} from './postgres-ssl.mjs';
-import {MAX_RANKER_REJECTION_CAPTURE_SAMPLES,MAX_RANKER_REJECTION_PAIR_OFFSET,createWorkerRankerRejectionSample,encryptRankerRejectionSample,isRankerRejectionCaptureEnabled} from './ranker-rejection-capture.mjs';
+import {MAX_RANKER_REJECTION_CAPTURE_SAMPLES,MAX_RANKER_REJECTION_PAIR_OFFSET,configuredRankerRejectionCapturePairOffset,createWorkerRankerRejectionSample,encryptRankerRejectionSample,isRankerRejectionCaptureEnabled} from './ranker-rejection-capture.mjs';
 
 const {Pool}=pg;
 const isMainModule=Boolean(process.argv[1])&&resolve(fileURLToPath(import.meta.url))===resolve(process.argv[1]);
@@ -642,8 +642,8 @@ export function createSearchApiClient({apiUrl,token,fetchImpl=fetch,timeoutMs=45
    if(circuitOpen)return [];
    const url=buildSearchApiUrl(apiUrl,query);
    const captureState=rankerRejectionCapture?.state;
-   const captureEnabled=isRankerRejectionCaptureEnabled(env)&&rankerRejectionCapture&&['pair_primary','pair_expanded'].includes(rankerRejectionCapture.queryKind)&&Number.isSafeInteger(rankerRejectionCapture.pairOffset)&&rankerRejectionCapture.pairOffset>=0&&rankerRejectionCapture.pairOffset<=MAX_RANKER_REJECTION_PAIR_OFFSET&&typeof rankerRejectionCapture.interestA==='string'&&rankerRejectionCapture.interestA.trim()&&Buffer.byteLength(rankerRejectionCapture.interestA,'utf8')<=500&&typeof rankerRejectionCapture.interestB==='string'&&rankerRejectionCapture.interestB.trim()&&Buffer.byteLength(rankerRejectionCapture.interestB,'utf8')<=500&&captureState&&!captureState.capturePending&&Number.isSafeInteger(captureState.remaining)&&captureState.remaining>0&&typeof logger?.log==='function';
-   const captureLimit=captureEnabled?Math.min(1,captureState.remaining):0;
+   const captureEnabled=isRankerRejectionCaptureEnabled(env)&&rankerRejectionCapture&&['pair_primary','pair_expanded'].includes(rankerRejectionCapture.queryKind)&&Number.isSafeInteger(rankerRejectionCapture.pairOffset)&&rankerRejectionCapture.pairOffset>=0&&rankerRejectionCapture.pairOffset<=MAX_RANKER_REJECTION_PAIR_OFFSET&&rankerRejectionCapture.pairOffset===configuredRankerRejectionCapturePairOffset(env)&&typeof rankerRejectionCapture.interestA==='string'&&rankerRejectionCapture.interestA.trim()&&Buffer.byteLength(rankerRejectionCapture.interestA,'utf8')<=500&&typeof rankerRejectionCapture.interestB==='string'&&rankerRejectionCapture.interestB.trim()&&Buffer.byteLength(rankerRejectionCapture.interestB,'utf8')<=500&&captureState&&!captureState.capturePending&&Number.isSafeInteger(captureState.remaining)&&captureState.remaining>0&&typeof logger?.log==='function';
+   const captureLimit=captureEnabled?Math.min(MAX_RANKER_REJECTION_CAPTURE_SAMPLES,captureState.remaining):0;
    if(captureLimit)captureState.capturePending=true;
    const headers={'x-nexus-internal-token':token,'accept':'application/json'};
    if(captureLimit){

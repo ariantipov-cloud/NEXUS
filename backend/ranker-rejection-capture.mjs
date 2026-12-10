@@ -8,6 +8,7 @@ export const MAX_RANKER_REJECTION_QUERY_CHARS=500;
 export const MAX_RANKER_REJECTION_URL_BYTES=2048;
 export const RANKER_REJECTION_CAPTURE_FLAG='NEXUS_RANKER_REJECTION_CAPTURE_ENABLED';
 export const RANKER_REJECTION_CAPTURE_PUBLIC_KEY='NEXUS_RANKER_REJECTION_CAPTURE_RSA_PUBLIC_KEY';
+export const RANKER_REJECTION_CAPTURE_PAIR_OFFSET='NEXUS_RANKER_REJECTION_CAPTURE_PAIR_OFFSET';
 
 const CAPTURE_QUERY_KINDS=new Set(['pair_primary','pair_expanded']);
 const CAPTURE_REASONS=new Set(['score_insufficient_topic_evidence','score_topic_not_visible_in_title']);
@@ -48,8 +49,16 @@ function validSampleFields(sample,{allowInterests=false}={}){
  return byteLength(sample)<=MAX_RANKER_REJECTION_SAMPLE_BYTES;
 }
 
+export function configuredRankerRejectionCapturePairOffset(env=process.env){
+ const raw=env?.[RANKER_REJECTION_CAPTURE_PAIR_OFFSET];
+ if(typeof raw!=='string'||!/^(?:0|[1-9]\d{0,6})$/.test(raw))return null;
+ const pairOffset=Number(raw);
+ return Number.isSafeInteger(pairOffset)&&pairOffset>=0&&pairOffset<=MAX_RANKER_REJECTION_PAIR_OFFSET?pairOffset:null;
+}
+
 export function isRankerRejectionCaptureEnabled(env=process.env){
  if(env?.RAILWAY_ENVIRONMENT_NAME!=='staging'||env?.[RANKER_REJECTION_CAPTURE_FLAG]!=='true')return false;
+ if(configuredRankerRejectionCapturePairOffset(env)===null)return false;
  const value=env?.[RANKER_REJECTION_CAPTURE_PUBLIC_KEY];
  if(typeof value!=='string'||!value.trim()||/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(value))return false;
  try{const key=createPublicKey(value);return key.asymmetricKeyType==='rsa'&&(key.asymmetricKeyDetails?.modulusLength??0)>=2048;}catch{return false;}
@@ -59,9 +68,9 @@ export function parseRankerRejectionCaptureRequest(headers,env=process.env){
  if(!isRankerRejectionCaptureEnabled(env)||headers?.['x-nexus-ranker-rejection-capture']!=='true')return null;
  const queryKind=headers?.['x-nexus-query-kind'];
  const rawPairOffset=headers?.['x-nexus-pair-offset'],rawLimit=headers?.['x-nexus-rejection-sample-limit'];
- if(!/^(?:0|[1-9]\d{0,6})$/.test(String(rawPairOffset??''))||String(rawLimit??'')!=='1')return null;
+ if(!/^(?:0|[1-9]\d{0,6})$/.test(String(rawPairOffset??''))||!/^(?:[1-9]|10)$/.test(String(rawLimit??'')))return null;
  const pairOffset=Number(rawPairOffset),limit=Number(rawLimit);
- if(!CAPTURE_QUERY_KINDS.has(queryKind)||!Number.isSafeInteger(pairOffset)||pairOffset<0||pairOffset>MAX_RANKER_REJECTION_PAIR_OFFSET)return null;
+ if(!CAPTURE_QUERY_KINDS.has(queryKind)||!Number.isSafeInteger(pairOffset)||pairOffset!==configuredRankerRejectionCapturePairOffset(env))return null;
  if(!Number.isSafeInteger(limit)||limit<1||limit>MAX_RANKER_REJECTION_CAPTURE_SAMPLES)return null;
  return{queryKind,pairOffset,limit};
 }

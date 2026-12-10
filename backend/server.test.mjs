@@ -46,8 +46,8 @@ test('requires a verified internal token for legacy search route',async()=>{
 
 test('legacy Search API exposes sanitized rejected evidence only for an explicitly enabled staging capture request',async()=>{
  const {publicKey}=generateKeyPairSync('rsa',{modulusLength:2048});
- const stagedEnv={RAILWAY_ENVIRONMENT_NAME:'staging',NEXUS_RANKER_REJECTION_CAPTURE_ENABLED:'true',NEXUS_RANKER_REJECTION_CAPTURE_RSA_PUBLIC_KEY:publicKey.export({type:'spki',format:'pem'}).toString()};
- const headers={'x-nexus-internal-token':'capture-token','x-nexus-ranker-rejection-capture':'true','x-nexus-query-kind':'pair_expanded','x-nexus-pair-offset':'3','x-nexus-rejection-sample-limit':'1'};
+ const stagedEnv={RAILWAY_ENVIRONMENT_NAME:'staging',NEXUS_RANKER_REJECTION_CAPTURE_ENABLED:'true',NEXUS_RANKER_REJECTION_CAPTURE_RSA_PUBLIC_KEY:publicKey.export({type:'spki',format:'pem'}).toString(),NEXUS_RANKER_REJECTION_CAPTURE_PAIR_OFFSET:'3'};
+ const headers={'x-nexus-internal-token':'capture-token','x-nexus-ranker-rejection-capture':'true','x-nexus-query-kind':'pair_expanded','x-nexus-pair-offset':'3','x-nexus-rejection-sample-limit':'10'};
  let receivedOptions=null;
  const fixtureDiagnostics={rankRejectionSamples:[{pairOffset:3,queryKind:'pair_expanded',reasonCode:'score_topic_not_visible_in_title',title:'Exact title',body:'Exact body',provider:'github',canonicalUrl:'https://private.test/source?utm_source=x',matchedQuery:'synthetic pair',score:.2,anchorCoverage:.5,titleCoverage:0,bodyCoverage:1,topicCoverage:1,locationCoverage:null,userId:'private-user',profile:'excluded',apiKey:'excluded',diagnosticBlob:{secret:'excluded'}}]};
  const start=async env=>{
@@ -68,10 +68,27 @@ test('legacy Search API exposes sanitized rejected evidence only for an explicit
   const response=await fetch(running.url,{headers});
   const body=await response.json();
   assert.equal(response.status,200);
-  assert.deepEqual(receivedOptions.rankerRejectionCapture,{queryKind:'pair_expanded',pairOffset:3,limit:1});
+  assert.deepEqual(receivedOptions.rankerRejectionCapture,{queryKind:'pair_expanded',pairOffset:3,limit:10});
   assert.deepEqual(body.diagnostics.rankRejectionSamples,[{pairOffset:3,queryKind:'pair_expanded',reasonCode:'score_topic_not_visible_in_title',query:'synthetic pair',matchedQuery:'synthetic pair',provider:'github',canonicalUrl:'https://private.test/source',score:.2,anchorCoverage:.5,titleCoverage:0,bodyCoverage:1,topicCoverage:1,title:'Exact title',body:'Exact body'}]);
   assert.doesNotMatch(JSON.stringify(body.diagnostics.rankRejectionSamples),/userId|profile|apiKey|diagnosticBlob|secret|utm_source/);
+  const wrongOffset=await fetch(running.url,{headers:{...headers,'x-nexus-pair-offset':'4'}}),wrongBody=await wrongOffset.json();
+  assert.equal(wrongOffset.status,200);
+  assert.equal(Object.hasOwn(receivedOptions,'rankerRejectionCapture'),false,'Search API independently refuses a different configured pair offset');
+  assert.equal(Object.hasOwn(wrongBody.diagnostics,'rankRejectionSamples'),false);
  }finally{await new Promise(resolve=>running.server.close(resolve));}
+
+ for(const invalidOffset of [null,'03','1000001']){
+  const env={...stagedEnv};
+  if(invalidOffset===null)delete env.NEXUS_RANKER_REJECTION_CAPTURE_PAIR_OFFSET;
+  else env.NEXUS_RANKER_REJECTION_CAPTURE_PAIR_OFFSET=invalidOffset;
+  running=await start(env);
+  try{
+   const response=await fetch(running.url,{headers}),body=await response.json();
+   assert.equal(response.status,200);
+   assert.equal(Object.hasOwn(receivedOptions,'rankerRejectionCapture'),false,`invalid or missing pair offset ${invalidOffset} disables Search API capture`);
+   assert.equal(Object.hasOwn(body.diagnostics,'rankRejectionSamples'),false);
+  }finally{await new Promise(resolve=>running.server.close(resolve));}
+ }
 });
 
 test('MTProto adapter uses the existing internal connector contract',async()=>{

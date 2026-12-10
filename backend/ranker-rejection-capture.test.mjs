@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {constants,createDecipheriv,generateKeyPairSync,privateDecrypt} from 'node:crypto';
 import {appendRankerRejectionSample,createRankerRejectionSampler,createWorkerRankerRejectionSample,encryptRankerRejectionSample,isRankerRejectionCaptureEnabled,MAX_RANKER_REJECTION_CAPTURE_SAMPLES,MAX_RANKER_REJECTION_SAMPLE_BYTES,MAX_RANKER_REJECTION_PAIR_OFFSET,MAX_RANKER_REJECTION_QUERY_CHARS,MAX_RANKER_REJECTION_URL_BYTES,parseRankerRejectionCaptureRequest} from './ranker-rejection-capture.mjs';
 
-const enabledEnv=publicKey=>({RAILWAY_ENVIRONMENT_NAME:'staging',NEXUS_RANKER_REJECTION_CAPTURE_ENABLED:'true',NEXUS_RANKER_REJECTION_CAPTURE_RSA_PUBLIC_KEY:publicKey});
+const enabledEnv=publicKey=>({RAILWAY_ENVIRONMENT_NAME:'staging',NEXUS_RANKER_REJECTION_CAPTURE_ENABLED:'true',NEXUS_RANKER_REJECTION_CAPTURE_RSA_PUBLIC_KEY:publicKey,NEXUS_RANKER_REJECTION_CAPTURE_PAIR_OFFSET:'5'});
 const gateKeyPair=generateKeyPairSync('rsa',{modulusLength:2048});
 const validPublicPem=gateKeyPair.publicKey.export({type:'spki',format:'pem'}).toString();
 
@@ -12,24 +12,31 @@ test('ranker rejection capture is off by default and fails closed outside stagin
  assert.equal(isRankerRejectionCaptureEnabled({...enabledEnv('public'),RAILWAY_ENVIRONMENT_NAME:'production'}),false);
  assert.equal(isRankerRejectionCaptureEnabled({...enabledEnv('public'),NEXUS_RANKER_REJECTION_CAPTURE_ENABLED:'false'}),false);
  assert.equal(isRankerRejectionCaptureEnabled({...enabledEnv('public'),NEXUS_RANKER_REJECTION_CAPTURE_RSA_PUBLIC_KEY:''}),false);
+ const missingOffset=enabledEnv(validPublicPem);delete missingOffset.NEXUS_RANKER_REJECTION_CAPTURE_PAIR_OFFSET;
+ assert.equal(isRankerRejectionCaptureEnabled(missingOffset),false,'an unset pair scope disables capture');
+ for(const offset of ['','-1','05','1000001'])assert.equal(isRankerRejectionCaptureEnabled({...enabledEnv(validPublicPem),NEXUS_RANKER_REJECTION_CAPTURE_PAIR_OFFSET:offset}),false,`invalid pair scope ${offset} disables capture`);
  assert.equal(isRankerRejectionCaptureEnabled(enabledEnv(validPublicPem)),true);
  assert.equal(isRankerRejectionCaptureEnabled(enabledEnv(gateKeyPair.privateKey.export({type:'pkcs8',format:'pem'}).toString())),false,'a private key must never be accepted in a Railway environment variable');
 });
 
-test('Search API capture request accepts one sample for a bounded pair offset and query kind',()=>{
+test('Search API capture request accepts up to ten samples only for the configured pair offset and query kind',()=>{
  const env=enabledEnv(validPublicPem),headers={
   'x-nexus-ranker-rejection-capture':'true',
   'x-nexus-query-kind':'pair_expanded',
   'x-nexus-pair-offset':'5',
-  'x-nexus-rejection-sample-limit':'1'
+  'x-nexus-rejection-sample-limit':'10'
  };
- assert.deepEqual(parseRankerRejectionCaptureRequest(headers,env),{queryKind:'pair_expanded',pairOffset:5,limit:1});
- assert.equal(parseRankerRejectionCaptureRequest({...headers,'x-nexus-rejection-sample-limit':'2'},env),null);
- assert.equal(parseRankerRejectionCaptureRequest({...headers,'x-nexus-rejection-sample-limit':'10'},env),null);
+ assert.deepEqual(parseRankerRejectionCaptureRequest(headers,env),{queryKind:'pair_expanded',pairOffset:5,limit:10});
+ assert.deepEqual(parseRankerRejectionCaptureRequest({...headers,'x-nexus-rejection-sample-limit':'2'},env),{queryKind:'pair_expanded',pairOffset:5,limit:2});
+ assert.equal(parseRankerRejectionCaptureRequest({...headers,'x-nexus-rejection-sample-limit':'11'},env),null);
  assert.equal(parseRankerRejectionCaptureRequest({...headers,'x-nexus-query-kind':'interest'},env),null);
- assert.equal(parseRankerRejectionCaptureRequest({...headers,'x-nexus-pair-offset':'6'},env)?.pairOffset,6,'real Worker pair offsets can be greater than the displayed diagnostic slot count');
+ assert.equal(parseRankerRejectionCaptureRequest({...headers,'x-nexus-pair-offset':'4'},env),null,'the Search API rejects an offset outside the configured scope');
+ assert.equal(parseRankerRejectionCaptureRequest({...headers,'x-nexus-pair-offset':'6'},env),null);
  assert.equal(parseRankerRejectionCaptureRequest({...headers,'x-nexus-pair-offset':String(MAX_RANKER_REJECTION_PAIR_OFFSET+1)},env),null);
  assert.equal(parseRankerRejectionCaptureRequest(headers,{...env,RAILWAY_ENVIRONMENT_NAME:'production'}),null);
+ const missingOffset={...env};delete missingOffset.NEXUS_RANKER_REJECTION_CAPTURE_PAIR_OFFSET;
+ assert.equal(parseRankerRejectionCaptureRequest(headers,missingOffset),null);
+ for(const offset of ['','-1','05','1000001'])assert.equal(parseRankerRejectionCaptureRequest(headers,{...env,NEXUS_RANKER_REJECTION_CAPTURE_PAIR_OFFSET:offset}),null);
 });
 
 test('request-level reservoir sample is uniform across provider and rejection order',()=>{
@@ -42,13 +49,12 @@ test('request-level reservoir sample is uniform across provider and rejection or
  const permutations=[
   [0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]
  ];
- for(const permutation of permutations)for(const secondChoice of [0,1])for(const thirdChoice of [0,1,2]){
-  const draws=[secondChoice,thirdChoice];let draw=0;
-  const reservoir=createRankerRejectionSampler({limit:1,randomIntForTest:(min,max)=>{assert.equal(min,0);assert.equal(max,draw===0?2:3);return draws[draw++];}});
+ for(const permutation of permutations)for(const thirdChoice of [0,1,2]){
+  const reservoir=createRankerRejectionSampler({limit:2,randomIntForTest:(min,max)=>{assert.equal(min,0);assert.equal(max,3);return thirdChoice;}});
   assert.equal(reservoir.add({...rows[0],reasonCode:'constraint_must_have_missing'}),false,'non-allowlisted reasons do not enter the sampling population');
   for(const index of permutation)assert.equal(reservoir.add(rows[index]),true);
-  assert.equal(reservoir.samples.length,1);
-  selectedCounts.set(reservoir.samples[0].provider,selectedCounts.get(reservoir.samples[0].provider)+1);
+  assert.equal(reservoir.samples.length,2);
+  for(const sample of reservoir.samples)selectedCounts.set(sample.provider,selectedCounts.get(sample.provider)+1);
  }
  assert.deepEqual([...selectedCounts.entries()].sort(),[['gdelt',12],['github',12],['hackernews',12]],'each provider is equally likely across all candidate orders and random outcomes');
 });
