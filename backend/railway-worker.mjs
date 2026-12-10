@@ -5,6 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {createBridgeDiscovery,sourceTextFor,hashPrimarySourceText,acceptedPairBindingFor} from './bridge-discovery.mjs';
 import {normalizedTokens} from './text-normalization.mjs';
 import {normalizeInterest,resolveProfileLocation,intentionTopic} from './profile-model.mjs';
+import {matchDiscoveryCandidate} from './discovery-engine.mjs';
 import {matchCandidate} from './matching.mjs';
 import {RANK_CANDIDATE_REJECTION_CODES} from './query-planner.mjs';
 import {interestCoverage,interestBridgeEvidence} from './interest-semantics.mjs';
@@ -162,13 +163,36 @@ export function selectExpandedBridgeQuery(plannerQuery,compactQuery,primaryQuery
  if(compact&&key(compact)!==primary)return compact;
  return '';
 }
-export function selectPairCandidates(leftRows=[],rightRows=[],perSide=2,synergyRows=[],leftInterest='',rightInterest='',{requirePrimarySourceText=false,excludedUrls}={}){
+// SQL scopes the history to one owner. Old single and unbound decisions remain URL exclusions.
+export async function loadAcceptedPairHistory(client,userId){
+ const previouslyAcceptedUrls=new Set(),skipPairs=new Set(),boundPairs=new Map();
+ const prior=await client.query(`SELECT o.canonical_url,m.explanation,o.metadata->>'latestSourceTextHash' AS source_hash,
+      (SELECT f.feedback_type FROM nexus_feedback f WHERE f.user_id=m.user_id AND f.candidate_match_id=m.id AND f.feedback_type IN ('save','useful','not_relevant','already_seen','outdated','hide_source','dismiss') ORDER BY f.created_at DESC,f.id DESC LIMIT 1) IN ('not_relevant','already_seen','outdated','hide_source','dismiss') AS hidden
+      FROM nexus_candidate_matches m JOIN nexus_observations o ON o.id=m.observation_id WHERE m.user_id=$1 AND (m.explanation @> '[{"code":"openai_bridge_evaluation"}]'::jsonb OR m.explanation @> '[{"code":"openai_search_evaluation","scope":"single_interest"}]'::jsonb)`,[String(userId)]);
+ for(const record of prior.rows){
+  const url=canonicalUrl(record.canonical_url);if(!url)continue;
+  previouslyAcceptedUrls.add(url);
+  const bindings=(Array.isArray(record.explanation)?record.explanation:[])
+   .filter(e=>e?.code==='openai_bridge_evaluation'&&e.evaluator==='openai'&&e.sourceUrl===url)
+   .map(e=>e.pairBinding).filter(b=>Array.isArray(b?.topics)&&b.topics.length===2&&b.topics.every(t=>typeof t==='string'&&t.length)&&b.topics[0]!==b.topics[1]&&(b.location===null||typeof b.location==='string')&&/^[0-9a-f]{64}$/.test(b.sourceTextHash));
+  if(record.hidden||!bindings.length)skipPairs.add(url);
+  else boundPairs.set(url,{bindings,digest:record.source_hash});
+ }
+ return {previouslyAcceptedUrls,skipPairs,boundPairs};
+}
+export function excludesAcceptedPair(prior,row,left,right,location,exclusions){
+ if(!prior)return false;
+ if(exclusions?.length&&matchDiscoveryCandidate({...row,body:row.primarySourceText},{exclusions}).excluded)return true;
+ const digest=hashPrimarySourceText(row.primarySourceText);
+ return prior.bindings.some(b=>b.sourceTextHash===digest&&b.location===location&&b.topics.includes(left)&&b.topics.includes(right));
+}
+export function selectPairCandidates(leftRows=[],rightRows=[],perSide=2,synergyRows=[],leftInterest='',rightInterest='',{requirePrimarySourceText=false,excludedUrls,excludeCandidate}={}){
  const isCross=row=>{
   if(!leftInterest||!rightInterest)return false;
   const text=[row.title,row.snippet,row.body].filter(Boolean).join(' ');
   return interestBridgeEvidence(leftInterest,rightInterest,[row.title,row.snippet,row.body].filter(Boolean)).matched;
  };
- const select=rows=>{const seen=new Set();return [...rows].filter(row=>!requirePrimarySourceText||Boolean(String(row?.primarySourceText??'').trim())).sort((a,b)=>(Number(isCross(b))-Number(isCross(a)))||Number(b.relevance??0)-Number(a.relevance??0)).filter(row=>{const url=canonicalUrl(row.url??row.canonicalUrl);if(!url||excludedUrls?.has(url)||seen.has(url))return false;seen.add(url);return true;}).slice(0,Math.max(1,perSide));};
+ const select=rows=>{const seen=new Set();return [...rows].filter(row=>!requirePrimarySourceText||Boolean(String(row?.primarySourceText??'').trim())).sort((a,b)=>(Number(isCross(b))-Number(isCross(a)))||Number(b.relevance??0)-Number(a.relevance??0)).filter(row=>{const url=canonicalUrl(row.url??row.canonicalUrl);if(!url||excludedUrls?.has(url)||excludeCandidate?.(row,url)||seen.has(url))return false;seen.add(url);return true;}).slice(0,Math.max(1,perSide));};
  const merged=new Map();
  for(const row of [...select(synergyRows),...select(leftRows),...select(rightRows)]){const url=canonicalUrl(row.url??row.canonicalUrl);if(url&&!merged.has(url))merged.set(url,{...row,url,queryOrigin:synergyRows.includes(row)?'cross_interest':'single_interest'});}
  return [...merged.values()].sort((a,b)=>(Number(isCross(b))-Number(isCross(a)))||Number(b.relevance??0)-Number(a.relevance??0)).slice(0,Math.max(1,perSide)*2);
@@ -247,7 +271,7 @@ function coversRegularPluralsInStatement(left,right,text){
   return missing.every(term=>found.has(plural(term))||plurals.has(term));
  });
 }
-export function buildWorkerJudgeGroups(ordinaryGroups,pairs,{intentions=[],location=null,excludedUrls=new Set()}={}){
+export function buildWorkerJudgeGroups(ordinaryGroups,pairs,{intentions=[],location=null,excludedUrls=new Set(),excludedOrdinaryUrls=excludedUrls}={}){
  const owners=new Map(),pairGroups=[],singles=[...ordinaryGroups];
  function offer(group,item,priority){
   const url=canonicalUrl(item.url??item.canonicalUrl);
@@ -268,7 +292,7 @@ export function buildWorkerJudgeGroups(ordinaryGroups,pairs,{intentions=[],locat
   singles.push(...buildSingleInterestJudgeGroups(individual,intentions,{idPrefix:'ordinary-pair-'+id,location}));
  }
  const ordinary=singles.map(single=>{
-  const group={...single,candidates:[]};offer(group,single.candidates[0],2);return group;
+  const group={...single,candidates:[]};if(!excludedOrdinaryUrls.has(canonicalUrl(single.candidates[0]?.url)))offer(group,single.candidates[0],2);return group;
  });
  for(const [url,{group,item}] of owners)group.candidates.push({...item,url});
  return [...pairGroups,...ordinary].filter(group=>group.candidates.length);
@@ -317,7 +341,7 @@ export async function extractAndPersistKnowledge({userId,items=[],extractor,repo
  const persisted=await repository.persistGraph(String(userId),{observations,entities:graph.entities,relationships:graph.relationships});
  return{status:'persisted',...persisted,usage:graph.usage??null};
 }
-export async function saveCoreObservation(client,{url,title='',snippet='',primarySourceText='',provider='web',publishedAt=null,language=null}={}){
+export async function saveCoreObservation(client,{url,title='',snippet='',primarySourceText='',provider='web',publishedAt=null,language=null}={},{currentPrimary=false}={}){
  const canonical=canonicalUrl(url);if(!canonical)return null;
  const host=new URL(canonical).hostname.toLowerCase().replace(/^www\./,'');
  const text=[title,snippet].filter(Boolean).join(' ');
@@ -330,8 +354,11 @@ export async function saveCoreObservation(client,{url,title='',snippet='',primar
   if(Number.isFinite(parsed))published=new Date(parsed).toISOString();
  }
  const metadata={ingestion:'nexus_worker',latestSourceTextHash:hashPrimarySourceText(primarySourceText),publisherDomain:host,domains,tags,language:resolveContentLanguage(language,text),semanticExtraction:'pending'};
- const sql='INSERT INTO nexus_observations(canonical_url,source_id,source_type,title,summary,published_at,observed_at,metadata) VALUES($1,$2,$3,$4,$5,$6,NOW(),$7::jsonb) ON CONFLICT(canonical_url) DO UPDATE SET source_id=EXCLUDED.source_id,source_type=EXCLUDED.source_type,title=CASE WHEN length(EXCLUDED.title)>0 THEN EXCLUDED.title ELSE nexus_observations.title END,summary=CASE WHEN length(EXCLUDED.summary)>length(nexus_observations.summary) THEN EXCLUDED.summary ELSE nexus_observations.summary END,published_at=COALESCE(nexus_observations.published_at,EXCLUDED.published_at),observed_at=NOW(),metadata=nexus_observations.metadata||EXCLUDED.metadata RETURNING id';
- const result=await client.query(sql,[canonical,String(provider)+':'+host,String(provider).slice(0,120),String(title??'').slice(0,500),String(snippet??'').slice(0,3000),published,JSON.stringify(metadata)]);
+ const sql='INSERT INTO nexus_observations(canonical_url,source_id,source_type,title,summary,published_at,observed_at,metadata) VALUES($1,$2,$3,$4,$5,$6,NOW(),$7::jsonb) ON CONFLICT(canonical_url) DO UPDATE SET source_id=EXCLUDED.source_id,source_type=EXCLUDED.source_type,title=CASE WHEN length(EXCLUDED.title)>0 THEN EXCLUDED.title ELSE nexus_observations.title END,summary=CASE WHEN $8 OR length(EXCLUDED.summary)>length(nexus_observations.summary) THEN EXCLUDED.summary ELSE nexus_observations.summary END,published_at=COALESCE(nexus_observations.published_at,EXCLUDED.published_at),observed_at=NOW(),metadata=nexus_observations.metadata||EXCLUDED.metadata RETURNING id';
+ // A shorter current primary passage must replace an older, longer summary on revalidation.
+ const visible=currentPrimary&&sourceTextFor({primarySourceText}),raw=String(primarySourceText).slice(0,3000);
+ const summary=visible?(sourceTextFor({primarySourceText:raw})===visible?raw:String(primarySourceText).replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim().slice(0,3000)):String(snippet??'').slice(0,3000);
+ const result=await client.query(sql,[canonical,String(provider)+':'+host,String(provider).slice(0,120),String(title??'').slice(0,500),summary,published,JSON.stringify(metadata),Boolean(visible)]);
  return result.rows[0]?.id??null;
 }
 export async function saveOpenAIBridgeEvaluation(client,{userId,observationId,item}={}){
@@ -342,7 +369,9 @@ export async function saveOpenAIBridgeEvaluation(client,{userId,observationId,it
  const single=String(item.pairId??'').startsWith('ordinary-'),code=single?'openai_search_evaluation':'openai_bridge_evaluation';
  const pairBinding=acceptedPairBindingFor(item);
  const explanation=[{code,...(single?{scope:'single_interest'}:pairBinding?{pairBinding}:{}),text:'OpenAI independently assessed this source: '+reason+' Source quote: "'+quote+'"',quote,sourceUrl,evaluator:'openai',score:Number(Math.min(1,score).toFixed(4))}];
- const result=await client.query(`INSERT INTO nexus_candidate_matches(user_id,observation_id,score,explanation) VALUES($1,$2,$3,$4::jsonb) ON CONFLICT(user_id,observation_id) DO UPDATE SET explanation=(SELECT COALESCE(jsonb_agg(prior.item),'[]'::jsonb) FROM jsonb_array_elements(CASE WHEN jsonb_typeof(nexus_candidate_matches.explanation)='array' THEN nexus_candidate_matches.explanation ELSE '[]'::jsonb END) AS prior(item) WHERE prior.item->>'code' IS DISTINCT FROM $5)||EXCLUDED.explanation,matched_at=now() RETURNING id,user_id,observation_id,score,explanation`,[userId,observationId,Number(Math.min(1,score).toFixed(5)),JSON.stringify(explanation),code]);
+ const result=await client.query(`INSERT INTO nexus_candidate_matches(user_id,observation_id,score,explanation) VALUES($1,$2,$3,$4::jsonb) ON CONFLICT(user_id,observation_id) DO UPDATE SET explanation=(SELECT COALESCE(jsonb_agg(prior.item),'[]'::jsonb) FROM jsonb_array_elements(CASE WHEN jsonb_typeof(nexus_candidate_matches.explanation)='array' THEN nexus_candidate_matches.explanation ELSE '[]'::jsonb END) AS prior(item) WHERE prior.item->>'code' IS DISTINCT FROM $5
+ OR ($6::jsonb IS NOT NULL AND (prior.item->'pairBinding'->>'sourceTextHash')=($6::jsonb->>'sourceTextHash')
+ AND NOT ((prior.item->'pairBinding'->'topics') @> ($6::jsonb->'topics') AND (prior.item->'pairBinding'->'location') IS NOT DISTINCT FROM ($6::jsonb->'location'))))||EXCLUDED.explanation,matched_at=now() RETURNING id,user_id,observation_id,score,explanation`,[userId,observationId,Number(Math.min(1,score).toFixed(5)),JSON.stringify(explanation),code,pairBinding?JSON.stringify(pairBinding):null]);
  return result.rows[0]??null;
 }
 export async function saveOpenAISearchEvaluation(client,{userId,observationId,item}={}){
@@ -612,10 +641,11 @@ export async function loadWorkerUsers(client,{hasDemoUsers,hasProfiles,hasIntent
   for(const row of demoUsers.rows)userMap.set(String(row.id),{id:String(row.id),legacyId:row.id,profile:null,intentions:[]});
  }
  if(hasProfiles){
-  const query=scoped?'SELECT user_id,interests,location,privacy FROM nexus_user_profiles WHERE user_id = ANY($1::text[])':'SELECT user_id,interests,location,privacy FROM nexus_user_profiles ORDER BY updated_at DESC LIMIT $1';
+  const query=scoped?'SELECT user_id,interests,location,privacy,exclusions FROM nexus_user_profiles WHERE user_id = ANY($1::text[])':'SELECT user_id,interests,location,privacy,exclusions FROM nexus_user_profiles ORDER BY updated_at DESC LIMIT $1';
   const profileRows=await client.query(query,scoped?[selectedIds]:[maxUsers]);
   for(const row of profileRows.rows){
    const id=String(row.user_id),prior=userMap.get(id)??{id,legacyId:null,profile:null,intentions:[]};
+   if(row.exclusions?.length)prior.exclusions=row.exclusions;
    prior.profile={interests:Array.isArray(row.interests)?row.interests:[],location:row.location??null,privacy:row.privacy??{}};
    if(hasIntentions){
     const intentionRows=await client.query("SELECT title,keywords,status FROM nexus_intentions WHERE user_id=$1 AND status='active' AND (expires_at IS NULL OR expires_at>now()) ORDER BY priority DESC,updated_at DESC LIMIT $2",[id,MAX_INTERESTS]);
@@ -671,6 +701,12 @@ export async function run(){
    userCount++;
    const activeInterests=interests.filter(interest=>isMeaningfulInterest(interest.topic));
    skippedInterests+=interests.length-activeInterests.length;
+   let history={previouslyAcceptedUrls:new Set(),skipPairs:new Set(),boundPairs:new Map()},historyAvailable=true;
+   if(activeInterests.length>1||user.intentions?.length){
+    try{history=await loadAcceptedPairHistory(client,user.id);}
+    catch(error){historyAvailable=false;errors.push({userId:String(user.id),stage:'load_prior_bridge_matches',error:String(error?.code??error?.name??'query_failed').slice(0,120)});}
+   }
+   const {previouslyAcceptedUrls,skipPairs,boundPairs}=history,changedPrimary=new Map();
    const interestResults=new Map(),knowledgeBatch=[],opportunityBatch=[];
    for(const interest of activeInterests){
     if(searchClient.circuitOpen)break;
@@ -681,7 +717,7 @@ export async function run(){
       const url=canonicalUrl(item.url);if(!url)continue;
       const text=[item.title,item.snippet,item.body].filter(Boolean).join(' ');
       if(!matchesWorkerInterest(item,interest.topic,user.intentions))continue;
-      if(coreObservationAvailable){let observationId=null;try{observationId=await saveCoreObservation(client,item);coreObservationWrites++;}catch(error){coreObservationErrors.push(String(error).slice(0,180));coreObservationAvailable=false;}if(observationId&&item.openAiEvaluation){try{const evaluation=await saveOpenAISearchEvaluation(client,{userId:String(user.id),observationId,item});if(evaluation)searchEvaluationWrites++;else searchEvaluationRejected++;}catch(error){searchEvaluationErrors.push(String(error?.code??error?.name??'evaluation_persist_error').slice(0,120));}}}
+      if(coreObservationAvailable){let observationId=null;try{observationId=await saveCoreObservation(client,item,{currentPrimary:boundPairs.has(url)});coreObservationWrites++;if(observationId&&boundPairs.has(url))boundPairs.get(url).digest=hashPrimarySourceText(item.primarySourceText);}catch(error){coreObservationErrors.push(String(error).slice(0,180));coreObservationAvailable=false;}if(observationId&&item.openAiEvaluation){try{const evaluation=await saveOpenAISearchEvaluation(client,{userId:String(user.id),observationId,item});if(evaluation)searchEvaluationWrites++;else searchEvaluationRejected++;}catch(error){searchEvaluationErrors.push(String(error?.code??error?.name??'evaluation_persist_error').slice(0,120));}}}
       knowledgeBatch.push(item);
       if(interest.legacy&&user.legacyId)await saveDiscovery(client,{userId:user.legacyId,interestId:interest.id,url,title:String(item.title??''),snippet:String(item.snippet??item.body??''),provider:String(item.provider??'web'),publishedAt:item.publishedAt});
       saved++;
@@ -692,14 +728,7 @@ export async function run(){
    for(let a=0;a<activeInterests.length;a++)for(let b=a+1;b<activeInterests.length;b++)pairs.push([activeInterests[a],activeInterests[b]]);
    const pairOffset=pairs.length?((Math.max(0,Number(runId)-1)*MAX_PAIRS)%pairs.length):0;
    const rotatedPairs=pairs.length?[...pairs.slice(pairOffset),...pairs.slice(0,pairOffset)]:[];
-   const selectedPairs=searchClient.circuitOpen?[]:rotatedPairs.slice(0,MAX_PAIRS);
-   let previouslyAcceptedUrls=new Set();
-   if(user.intentions?.length||selectedPairs.length){
-    try{
-     const prior=await client.query(`SELECT o.canonical_url FROM nexus_candidate_matches m JOIN nexus_observations o ON o.id=m.observation_id WHERE m.user_id=$1 AND (m.explanation @> '[{"code":"openai_bridge_evaluation"}]'::jsonb OR m.explanation @> '[{"code":"openai_search_evaluation","scope":"single_interest"}]'::jsonb)`,[String(user.id)]);
-     previouslyAcceptedUrls=new Set(prior.rows.map(row=>canonicalUrl(row.canonical_url)).filter(Boolean));
-    }catch(error){errors.push({userId:String(user.id),stage:'load_prior_bridge_matches',error:String(error?.code??error?.name??'query_failed').slice(0,120)});}
-   }
+   const selectedPairs=searchClient.circuitOpen||!historyAvailable?[]:rotatedPairs.slice(0,MAX_PAIRS);
    const location=resolveProfileLocation(user.profile),pairInputs=[],diagnosticsStart=pairDiagnostics.length;
    const ordinaryGroups=buildPerInterestJudgeGroups(interests,interestResults,user.intentions,{idPrefix:'ordinary',location,maxCandidates:6,perInterestLimit:3,excludedUrls:[...previouslyAcceptedUrls]});
    const plans=selectedPairs.length?await bridgeDiscovery.generatePlans(selectedPairs.map(([left,right],index)=>({id:String(index),interestA:left.topic,interestB:right.topic,location:resolveProfileLocation(user.profile)})),{userId:String(user.id)}):[];
@@ -718,7 +747,15 @@ export async function run(){
      try{synergyRows=await search(synergyQuery,retrievalDiagnostics,'pair_primary');synergyResults+=synergyRows.length;opportunityBatch.push(...synergyRows);}
      catch(error){errors.push({userId:user.id,synergy:[left.topic,right.topic],query:synergyQuery,error:String(error).slice(0,180)});}
     }
-    const selection={requirePrimarySourceText:true,excludedUrls:previouslyAcceptedUrls};
+    const excludeCandidate=(row,url)=>excludesAcceptedPair(boundPairs.get(url),row,left.topic,right.topic,location,user.exclusions);
+    const observePairRows=rows=>{
+     for(const row of rows){
+      const url=canonicalUrl(row.url),prior=boundPairs.get(url);if(!prior)continue;
+      const digest=hashPrimarySourceText(row.primarySourceText);if(digest&&digest!==prior.digest){changedPrimary.set(url,row);prior.digest=digest;}
+     }
+    };
+    observePairRows([...leftRows,...rightRows,...synergyRows]);
+    const selection={requirePrimarySourceText:true,excludedUrls:skipPairs,excludeCandidate};
     let candidates=selectPairCandidates(leftRows,rightRows,2,synergyRows,left.topic,right.topic,selection);
     // Expand only if the actual candidate budget contains no result spanning both interests.
     if(!searchClient.circuitOpen&&!hasCrossInterestEvidence(left.topic,right.topic,candidates)&&expandedQuery&&expandedQuery!==synergyQuery){
@@ -726,9 +763,10 @@ export async function run(){
      synergyQueries++;
       try{
       const expandedRows=await search(expandedQuery,retrievalDiagnostics,'pair_expanded');expandedResults=expandedRows.length;synergyResults+=expandedResults;opportunityBatch.push(...expandedRows);
+      observePairRows(expandedRows);
       const merged=new Map();
       for(const row of [...synergyRows,...expandedRows]){
-       const url=canonicalUrl(row.url??row.canonicalUrl);if(!url)continue;
+       const url=canonicalUrl(row.url??row.canonicalUrl);if(!url||skipPairs.has(url)||excludeCandidate(row,url))continue;
        const prior=merged.get(url);
        if(!prior||Number(row.relevance??0)>Number(prior.relevance??0))merged.set(url,{...row,url});
       }
@@ -741,7 +779,7 @@ export async function run(){
     const plannerOutcome=plannerProvider!=='none'?'provider_success':plan?.mode==='lexical_fallback'?'fallback':plan?.mode==='deterministic'?'deterministic':'unknown';
     pairDiagnostics.push({pairOffset:(pairOffset+index)%pairs.length,pairCount:pairs.length,selectedPairCount:selectedPairs.length,plannerProvider,plannerOutcome,mode:'dedicated_cross_interest_query',candidateSources:{left:leftRows.length,right:rightRows.length,synergy:synergyRows.length,expanded:expandedResults},uniqueCandidates:candidates.length});
    }
-   const groups=buildWorkerJudgeGroups(ordinaryGroups,pairInputs,{intentions:user.intentions,location,excludedUrls:previouslyAcceptedUrls});
+   const groups=!historyAvailable?[]:buildWorkerJudgeGroups(ordinaryGroups,pairInputs,{intentions:user.intentions,location,excludedUrls:skipPairs,excludedOrdinaryUrls:previouslyAcceptedUrls});
    bridgeCandidatesPrepared+=groups.reduce((sum,group)=>sum+group.candidates.length,0);
    const ordinaryPrepared=groups.filter(group=>group.id.startsWith('ordinary-')).length;
    for(const pair of pairInputs)Object.assign(pairDiagnostics[diagnosticsStart+Number(pair.id)],{ordinaryPrepared,prepared:groups.find(group=>group.id===pair.id)?.candidates.length??0});
@@ -753,6 +791,12 @@ export async function run(){
     const pairSelected=selectedPairIndex!==null&&Number.isSafeInteger(selectedPairIndex)&&selectedPairIndex>=0&&selectedPairIndex<selectedPairs.length;
     appendRunJudgeDecision(judgeDecisionDiagnostics,{...decision,stagingDiagnostics,runId:stagingDiagnostics?runId:null,pairOffset:stagingDiagnostics&&pairSelected&&pairs.length?(pairOffset+selectedPairIndex)%pairs.length:null,pairCount:stagingDiagnostics&&pairSelected?pairs.length:null});
    }}):[];
+   // A rejected or unselected revised source must also invalidate its old feed evidence.
+   for(const [url,row] of changedPrimary){
+    if(!coreObservationAvailable||verified.some(item=>canonicalUrl(item.url)===url&&acceptedPairBindingFor(item)))continue;
+    try{await saveCoreObservation(client,row,{currentPrimary:true});coreObservationWrites++;}
+    catch(error){coreObservationErrors.push(String(error).slice(0,180));coreObservationAvailable=false;}
+   }
    retrievalDiagnostics.recordAccepted(verified);
    bridgeJudged+=bridgeDiscovery.getStats().judgeCandidatesEvaluated-evaluatedBefore;
    const accepted=countWorkerJudgeAcceptances(verified);
@@ -761,7 +805,7 @@ export async function run(){
     const url=canonicalUrl(item.url);if(!url)continue;
     const single=String(item.pairId).startsWith('ordinary-');
     if(!single&&item.bridgeMode!=='lexical_fallback'&&bridgeAcceptedSamples.length<8)bridgeAcceptedSamples.push(summarizeBridgeCandidate(item,groups));
-    if(coreObservationAvailable){let observationId=null;try{observationId=await saveCoreObservation(client,item);coreObservationWrites++;}catch(error){coreObservationErrors.push(String(error).slice(0,180));coreObservationAvailable=false;}if(observationId&&item.bridgeMode==='openai'){try{const evaluation=await saveOpenAIBridgeEvaluation(client,{userId:String(user.id),observationId,item});if(evaluation)bridgeEvaluationWrites++;else bridgeEvaluationRejected++;}catch(error){const detail=String(error).slice(0,180);bridgeEvaluationErrors.push(detail);errors.push({userId:String(user.id),stage:'persist_openai_bridge_evaluation',error:detail});}}}
+    if(coreObservationAvailable){let observationId=null;try{observationId=await saveCoreObservation(client,item,{currentPrimary:Boolean(acceptedPairBindingFor(item))});coreObservationWrites++;}catch(error){coreObservationErrors.push(String(error).slice(0,180));coreObservationAvailable=false;}if(observationId&&item.bridgeMode==='openai'){try{const evaluation=await saveOpenAIBridgeEvaluation(client,{userId:String(user.id),observationId,item});if(evaluation)bridgeEvaluationWrites++;else bridgeEvaluationRejected++;}catch(error){const detail=String(error).slice(0,180);bridgeEvaluationErrors.push(detail);errors.push({userId:String(user.id),stage:'persist_openai_bridge_evaluation',error:detail});}}}
     knowledgeBatch.push(item);opportunityBatch.push(item);
     if(user.legacyId)await saveDiscovery(client,{userId:user.legacyId,url,title:String(item.title??''),snippet:buildBridgeEvidenceSnippet(item),provider:(single?'':'synergy:')+String(item.provider??'web'),publishedAt:item.publishedAt});
     saved++;

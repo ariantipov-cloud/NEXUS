@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {extractOpportunitySignals} from './opportunity-gap-detector.mjs';
 import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildCompactInterestQuery,selectExpandedBridgeQuery,buildSingleInterestJudgeGroups,buildPerInterestJudgeGroups,matchesWorkerInterest,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,buildBridgeEvidenceSnippet,saveCoreObservation,saveOpenAIBridgeEvaluation,saveOpenAISearchEvaluation,ensureSchema,extractAndPersistKnowledge,buildProfileInterestRows,resolveProfileLocation,buildOpportunitySignalBatch,buildSearchApiUrl,createSearchApiClient,createRetrievalFlowDiagnostics,appendRunJudgeDecision,formatSafeJudgeDecisionLog,formatStagingSearchQueryKindLog,formatStagingWorkerCompletionLog,hashStagingProviderQuery,isStagingRetrievalDebugEnabled,isStagingSearchProviderDiagnosticsEnabled,resolveWorkerAiBudgetLimits,parseWorkerUserIds,loadWorkerUsers} from './railway-worker.mjs';
 import {createBridgeDiscovery,hashPrimarySourceText} from './bridge-discovery.mjs';
-import {buildWorkerJudgeGroups,countWorkerJudgeAcceptances} from './railway-worker.mjs';
+import {loadAcceptedPairHistory,excludesAcceptedPair,buildWorkerJudgeGroups,countWorkerJudgeAcceptances} from './railway-worker.mjs';
 import {formatFeedStatus} from './public/feed-status.mjs';
 import {createNexusHttpServer} from './server.mjs';
 
@@ -32,7 +32,7 @@ test('worker loads only allowlisted users from demo, profile, and intention sour
    assert.match(sql,/id::text = ANY\(\$1::text\[\]\)/);
    return{rows:fixtures.demo.filter(row=>params[0].includes(String(row.id)))};
   }
-  if(sql.includes('SELECT user_id,interests,location,privacy FROM nexus_user_profiles')){
+  if(sql.includes('SELECT user_id,interests,location,privacy,exclusions FROM nexus_user_profiles')){
    assert.match(sql,/user_id = ANY\(\$1::text\[\]\)/);
    return{rows:fixtures.profiles.filter(row=>params[0].includes(String(row.user_id)))};
   }
@@ -384,6 +384,49 @@ test('expanded cross-interest retrieval is skipped only when one result directly
 test('bridge query expansion preserves arbitrary user vocabulary',()=>{
  assert.equal(buildBridgeExpansionQuery('Генная терапия','Независимая музыка'),'Генная терапия Независимая музыка');
  assert.equal(buildBridgeExpansionQuery('Промышленная робототехника','Городская логистика'),'Промышленная робототехника Городская логистика');
+});
+
+test('prior approvals exclude only unchanged two-topic inputs before the pair cap',async()=>{
+ const url='https://example.test/revision',text='A tide gauge records the local harbour tide.',topics=['harbours','tides'];
+ const row={url,primarySourceText:text,relevance:1},digest=hashPrimarySourceText(text);
+ const explanation=[{code:'openai_bridge_evaluation',evaluator:'openai',sourceUrl:url,pairBinding:{topics,location:null,sourceTextHash:digest}}];
+ const client={async query(sql,[owner]){
+  assert.match(sql,/WHERE m\.user_id=\$1/);assert.match(sql,/f\.user_id=m\.user_id AND f\.candidate_match_id=m\.id/);
+  return {rows:owner==='other'?[]:[{canonical_url:url,source_hash:digest,explanation,...(owner==='hidden'?{hidden:true}:{})},
+   {canonical_url:url+'/legacy',explanation:[{code:'openai_bridge_evaluation'}]},
+   {canonical_url:url+'/single',explanation:[{code:'openai_search_evaluation',scope:'single_interest'}]}]};
+ }};
+ const owner=await loadAcceptedPairHistory(client,'owner');
+ for(const suffix of ['/single','/legacy'])assert.ok(owner.skipPairs.has(url+suffix));
+ assert.ok(owner.previouslyAcceptedUrls.has(url));assert.ok(!owner.skipPairs.has(url));
+ assert.ok((await loadAcceptedPairHistory(client,'hidden')).skipPairs.has(url));
+ assert.equal((await loadAcceptedPairHistory(client,'other')).previouslyAcceptedUrls.size,0);
+ const prior=owner.boundPairs.get(url);
+ const skip=(r,u)=>excludesAcceptedPair(owner.boundPairs.get(u),r,...topics,null,[]);
+ assert.equal(skip({...row,primarySourceText:'  '+text+'  '},url),true);
+ assert.equal(excludesAcceptedPair(prior,row,topics[1],topics[0],null,[]),true);
+ assert.equal(excludesAcceptedPair(prior,row,...topics,'Port',[]),false);
+ assert.equal(excludesAcceptedPair(prior,row,topics[0],'waves',null,[]),false);
+ const revised={...row,url:url+'#rev',primarySourceText:'Updated tide gauge.',relevance:.5};
+ assert.equal(skip(revised,url),false);assert.equal(excludesAcceptedPair(prior,revised,...topics,null,['tide gauge']),true);
+ const tail={...row,primarySourceText:'x'.repeat(1600)+' new appendix'};
+ assert.equal(excludesAcceptedPair({bindings:[{...explanation[0].pairBinding,sourceTextHash:hashPrimarySourceText('x'.repeat(1600)+' old appendix')}]},tail,...topics,null,[]),true);
+ const fresh={...row,url:url+'/other',relevance:.4},opts={requirePrimarySourceText:true,excludedUrls:owner.skipPairs,excludeCandidate:skip};
+ for(const side of ['individual','dedicated']){
+  const rows=[row,revised,fresh],selected=selectPairCandidates(side==='individual'?rows:[],[],2,side==='dedicated'?rows:[],...topics,opts);
+  assert.deepEqual(selected.map(x=>[x.url,x.primarySourceText]),[[url,revised.primarySourceText],[fresh.url,text]]);
+ }
+});
+
+test('shorter revalidated observations persist the judged passage and digest under the same URL',async()=>{
+ const writes=[],db={async query(sql,p){writes.push(p);assert.match(sql,/WHEN \$8 OR length\(EXCLUDED\.summary\)/);return {rows:[{id:'same'}]};}};
+ const row={url:'https://example.test/current',snippet:'Long display summary with no source evidence.',primarySourceText:'Current primary passage.'};
+ for(const currentPrimary of [false,true])assert.equal(await saveCoreObservation(db,row,{currentPrimary}),'same');
+ assert.deepEqual(writes.map(p=>[p[0],p[4],p[7]]),[[row.url,row.snippet,false],[row.url,row.primarySourceText,true]]);
+ assert.equal(JSON.parse(writes[1][6]).latestSourceTextHash,hashPrimarySourceText(writes[1][4]));
+ const padded=' '.repeat(3100)+'x'.repeat(1599)+' second sentence.';
+ await saveCoreObservation(db,{...row,primarySourceText:padded},{currentPrimary:true});
+ assert.equal(hashPrimarySourceText(writes[2][4]),hashPrimarySourceText(padded));
 });
 
 test('accepted bridge diagnostics retain pair, title, source and decision evidence',()=>{
