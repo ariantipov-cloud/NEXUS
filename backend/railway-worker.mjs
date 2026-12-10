@@ -466,7 +466,7 @@ export function formatStagingWorkerCompletionLog(runId,details={},env=process.en
  const safeCount=value=>Number.isSafeInteger(Number(value))?Math.max(0,Math.min(1000000000,Number(value))):0;
  const safeRunId=/^\d{1,20}$/.test(String(runId??''))?String(runId):null;
  const safeProvider=value=>{const name=String(value??'').toLocaleLowerCase();return /^[a-z][a-z0-9_-]{0,31}$/.test(name)?name:'other';};
- const safePairs=(Array.isArray(details.pairDiagnostics)?details.pairDiagnostics:[]).slice(0,6).map(row=>({pairOffset:safeCount(row?.pairOffset),pairCount:safeCount(row?.pairCount),selectedPairCount:safeCount(row?.selectedPairCount),candidateSources:Object.fromEntries(['left','right','synergy','expanded'].map(key=>[key,safeCount(row?.candidateSources?.[key])])),uniqueCandidates:safeCount(row?.uniqueCandidates),ordinaryPrepared:safeCount(row?.ordinaryPrepared),prepared:safeCount(row?.prepared)}));
+ const safePairs=(Array.isArray(details.pairDiagnostics)?details.pairDiagnostics:[]).slice(0,6).map(row=>({pairOffset:safeCount(row?.pairOffset),pairCount:safeCount(row?.pairCount),selectedPairCount:safeCount(row?.selectedPairCount),plannerProvider:['grok','groq'].includes(row?.plannerProvider)?row.plannerProvider:'none',plannerOutcome:['provider_success','fallback','deterministic','unknown'].includes(row?.plannerOutcome)?row.plannerOutcome:'unknown',candidateSources:Object.fromEntries(['left','right','synergy','expanded'].map(key=>[key,safeCount(row?.candidateSources?.[key])])),uniqueCandidates:safeCount(row?.uniqueCandidates),ordinaryPrepared:safeCount(row?.ordinaryPrepared),prepared:safeCount(row?.prepared)}));
  const safeProviders=(Array.isArray(details.searchApiProviders)?details.searchApiProviders:[]).slice(0,16).map(row=>({provider:safeProvider(row?.provider),calls:safeCount(row?.calls),results:safeCount(row?.results),durationMs:safeCount(row?.durationMs),errorCount:safeCount(row?.errorCount),errorCodes:(Array.isArray(row?.errorCodes)?row.errorCodes:[]).slice(0,8).map(error=>({code:/^[a-z0-9_-]{1,32}$/.test(String(error?.code??''))?String(error.code):'provider_error',count:safeCount(error?.count)}))}));
  const safeSearchApiStages=(Array.isArray(details.searchApiStages)?details.searchApiStages:[]).slice(0,3).flatMap(row=>{
   const queryKind=String(row?.queryKind??'');
@@ -704,7 +704,9 @@ export async function run(){
     }
     const prepared=candidateGroups.length;
     bridgeCandidatesPrepared+=prepared;
-    pairDiagnostics.push({pairOffset:(pairOffset+index)%pairs.length,pairCount:pairs.length,selectedPairCount:selectedPairs.length,mode:'dedicated_cross_interest_query',candidateSources:{left:leftRows.length,right:rightRows.length,synergy:synergyRows.length,expanded:expandedResults},uniqueCandidates:candidates.length,ordinaryPrepared:groups.filter(group=>String(group.id).startsWith('ordinary-')).length,prepared});
+    const plannerProvider=['grok','groq'].includes(plan?.mode)?plan.mode:'none';
+    const plannerOutcome=plannerProvider!=='none'?'provider_success':plan?.mode==='lexical_fallback'?'fallback':plan?.mode==='deterministic'?'deterministic':'unknown';
+    pairDiagnostics.push({pairOffset:(pairOffset+index)%pairs.length,pairCount:pairs.length,selectedPairCount:selectedPairs.length,plannerProvider,plannerOutcome,mode:'dedicated_cross_interest_query',candidateSources:{left:leftRows.length,right:rightRows.length,synergy:synergyRows.length,expanded:expandedResults},uniqueCandidates:candidates.length,ordinaryPrepared:groups.filter(group=>String(group.id).startsWith('ordinary-')).length,prepared});
     groups.push(...candidateGroups);
    }
    retrievalDiagnostics.recordEligible(groups);

@@ -202,7 +202,10 @@ test('staging worker completion log emits only allowlisted counters and digests'
  const privateQuery='PRIVATE SEARCH QUERY',privateKey='PRIVATE INTERNAL TOKEN',digest=hashStagingProviderQuery(privateQuery,privateKey),evaluationDigest='d'.repeat(64);
  const line=formatStagingWorkerCompletionLog('73',{
   status:'success',users:1,interests:3,individualQueries:3,individualResults:4,synergyQueries:2,synergyResults:1,bridgePlans:1,bridgeCandidatesPrepared:1,bridgeJudged:1,bridgeAccepted:0,errorCount:0,
-  pairDiagnostics:[{pairOffset:2,pairCount:3,selectedPairCount:1,candidateSources:{left:2,right:1,synergy:0,expanded:1},uniqueCandidates:1,ordinaryPrepared:0,prepared:1,pair:['PRIVATE INTEREST A','PRIVATE INTEREST B'],query:privateQuery,expandedQuery:privateQuery}],
+  pairDiagnostics:[
+   {pairOffset:2,pairCount:3,selectedPairCount:1,plannerProvider:'grok',plannerOutcome:'provider_success',candidateSources:{left:2,right:1,synergy:0,expanded:1},uniqueCandidates:1,ordinaryPrepared:0,prepared:1,pair:['PRIVATE INTEREST A','PRIVATE INTEREST B'],query:privateQuery,expandedQuery:privateQuery},
+   {pairOffset:1,pairCount:3,plannerProvider:'PRIVATE PLANNER VALUE',plannerOutcome:privateQuery,prepared:0}
+  ],
   searchApiProviders:[{provider:'hackernews',calls:1,results:1,durationMs:12,errorCount:0,errorCodes:[],query:privateQuery,url:'https://example.test/private'}],
   searchApiQueryKinds:[{queryKind:'pair_primary',provider:'hackernews',calls:1,rawResults:1,returnedResults:1,returnedWithPrimarySourceText:1,queryDigests:[digest],query:privateQuery}],
   judgeDecisionDiagnostics:[{provider:'hackernews',candidateHash:'a'.repeat(16),sourceTextHash:'b'.repeat(64),evaluationDigest,cacheOutcome:'miss',pairOffset:2,pairCount:3,relevant:false,score:.18,quoteMatchesSource:false,accepted:false,reasonCode:'judge_rejected',url:'https://example.test/private',title:'PRIVATE TITLE',sourceText:'PRIVATE SOURCE TEXT',query:privateQuery,userId:'PRIVATE USER',apiKey:privateKey}],
@@ -212,7 +215,9 @@ test('staging worker completion log emits only allowlisted counters and digests'
  assert.match(line,/^NEXUS_WORKER completed /);
  const logged=JSON.parse(line.slice('NEXUS_WORKER completed '.length));
  assert.equal(logged.runId,'73');
- assert.deepEqual(logged.pairDiagnostics[0],{pairOffset:2,pairCount:3,selectedPairCount:1,candidateSources:{left:2,right:1,synergy:0,expanded:1},uniqueCandidates:1,ordinaryPrepared:0,prepared:1});
+ assert.deepEqual(logged.pairDiagnostics[0],{pairOffset:2,pairCount:3,selectedPairCount:1,plannerProvider:'grok',plannerOutcome:'provider_success',candidateSources:{left:2,right:1,synergy:0,expanded:1},uniqueCandidates:1,ordinaryPrepared:0,prepared:1});
+ assert.equal(logged.pairDiagnostics[1].plannerProvider,'none');
+ assert.equal(logged.pairDiagnostics[1].plannerOutcome,'unknown');
  assert.equal(logged.searchApiQueryKinds[0].queryDigests[0],digest);
  assert.equal(logged.judgeDecisionDiagnostics[0].evaluationDigest,evaluationDigest);
  assert.equal(logged.judgeDecisionDiagnostics[0].cacheOutcome,'miss');
