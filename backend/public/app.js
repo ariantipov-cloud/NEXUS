@@ -31,6 +31,11 @@ import {formatFeedStatus} from './feed-status.mjs';
   const opportunityCard = (item) => {
     const id = escapeHtml(item.id || item.recordId || '');
     const hypothesis = item.hypothesis || {};
+    const feedbackType=item.feedback?.type;
+    const feedbackButton=(type,label,selectedLabel,variant)=>{
+      const selected=feedbackType===type;
+      return '<button class="button '+variant+'" data-feedback="'+type+'" data-id="'+id+'"'+(selected?' disabled':'')+' aria-pressed="'+selected+'">'+(selected?selectedLabel:label)+'</button>';
+    };
     const thesis = item.thesis || hypothesis.commercialThesis || {};
     const title = thesis.oneLine || item.title || hypothesis.statement || (item.domains || []).join(' × ') || 'Гипотеза возможности';
     const actions = (item.nextActions || []).slice(0,2);
@@ -40,7 +45,7 @@ import {formatFeedStatus} from './feed-status.mjs';
     const tierLabels = {priority:'Приоритет',investigate:'Проверить',watch:'Наблюдать'};
     const buyer = thesis.buyer?.value || thesis.targetAudience || hypothesis.targetAudience || 'Покупатель пока не установлен';
     const problem = thesis.problem?.value || hypothesis.problem || 'Проблема требует подтверждения';
-    return '<article class="opportunity-card"><div class="card-top"><span class="card-label">ВОЗМОЖНОСТЬ · ' + escapeHtml(item.kind || 'discovery') + '</span><span class="card-status">' + escapeHtml(tierLabels[item.rankTier] || item.status || 'Гипотеза') + '</span></div><h3>' + escapeHtml(title) + '</h3><p class="card-summary">' + escapeHtml(problem) + '</p><div class="thesis-preview"><span><small>ПОКУПАТЕЛЬ</small><strong>' + escapeHtml(buyer) + '</strong></span><span><small>РЕЙТИНГ NEXUS</small><strong>' + score + '/100</strong></span></div><div class="score-row"><span class="metric">Индекс доказательств <strong>' + confidence + '%</strong></span><span class="metric">Риск <strong>' + Math.round(Number(item.risk || 0) * 100) + '%</strong></span><span class="metric">Независимые источники <strong>' + Number(item.dimensions?.independentSourceCount || 0) + '</strong></span></div>' + (actions.length ? '<div class="next-action"><strong>Следующий шаг:</strong> ' + escapeHtml(actions[0]) + '</div>' : '') + evidenceMarkup(evidence) + '<div class="actions"><button class="button primary" data-opportunity-detail="' + id + '">Разобрать гипотезу</button><button class="button secondary" data-feedback="useful" data-id="' + id + '">Полезно</button><button class="button ghost" data-feedback="not_relevant" data-id="' + id + '">Не подходит</button></div></article>';
+    return '<article class="opportunity-card"><div class="card-top"><span class="card-label">ВОЗМОЖНОСТЬ · ' + escapeHtml(item.kind || 'discovery') + '</span><span class="card-status">' + escapeHtml(tierLabels[item.rankTier] || item.status || 'Гипотеза') + '</span></div><h3>' + escapeHtml(title) + '</h3><p class="card-summary">' + escapeHtml(problem) + '</p><div class="thesis-preview"><span><small>ПОКУПАТЕЛЬ</small><strong>' + escapeHtml(buyer) + '</strong></span><span><small>РЕЙТИНГ NEXUS</small><strong>' + score + '/100</strong></span></div><div class="score-row"><span class="metric">Индекс доказательств <strong>' + confidence + '%</strong></span><span class="metric">Риск <strong>' + Math.round(Number(item.risk || 0) * 100) + '%</strong></span><span class="metric">Независимые источники <strong>' + Number(item.dimensions?.independentSourceCount || 0) + '</strong></span></div>' + (actions.length ? '<div class="next-action"><strong>Следующий шаг:</strong> ' + escapeHtml(actions[0]) + '</div>' : '') + evidenceMarkup(evidence) + '<div class="actions"><button class="button primary" data-opportunity-detail="' + id + '">Разобрать гипотезу</button>' + feedbackButton('useful','Полезно','Отмечено полезным ✓','secondary') + feedbackButton('not_relevant','Не подходит','Отмечено неподходящим ✓','ghost') + '</div></article>';
   };
   const opportunityDetailMarkup = (item) => {
     const thesis = item.thesis || item.hypothesis?.commercialThesis || {};

@@ -40,7 +40,9 @@ export function extractOpportunitySignals(signal={}){
  const contradicting=['contradicting','contradiction','negative','against','refute','refuting'].includes(polarity)||/(failed|shut down|closed|cancelled|no demand|unprofitable|discontinued|rejected|low adoption|опроверг|закрыл|закрыт|отмен|не востреб|убыт|провал|нет спроса|низк.*спрос)/iu.test(text);
  const demand=contradicting?[]:classify(text,[...list(signal.demandSignals),...list(signal.needs),...list(signal.problems)],DEMAND);
  const supply=contradicting?[]:classify(text,[...list(signal.supplySignals),...list(signal.capabilities),...list(signal.solutions)],SUPPLY);
- const domainValues=[signal.domain,signal.industry,signal.category,...list(signal.domains),...list(signal.tags),...list(signal.topics)].filter(Boolean).map(String);
+ // Worker observations use tags for tokenized title/snippet search terms.
+ const subjectTags=signal.ingestion==='nexus_worker'?[]:list(signal.tags);
+ const domainValues=[signal.domain,signal.industry,signal.category,...list(signal.domains),...subjectTags,...list(signal.topics)].filter(Boolean).map(String);
  const domains=unique([...domainValues.map(x=>x.toLowerCase()),...Object.entries(domainPatterns).filter(([,p])=>p.test(text)).map(([k])=>k)]);
  return {id:String(signal.id??''),title:String(signal.title??''),text,contradicting,source:String(signal.source??signal.provider??signal.sourceType??'unknown').toLowerCase(),url:signal.url??null,publishedAt:signal.publishedAt??signal.published_at??null,demand,supply,domains,entities:list(signal.entities).map(x=>typeof x==='string'?x:x?.name).filter(Boolean),explicitDemand:list(signal.demandSignals).length+list(signal.needs).length+list(signal.problems).length>0,explicitSupply:list(signal.supplySignals).length+list(signal.capabilities).length+list(signal.solutions).length>0,raw:signal};
 }

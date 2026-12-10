@@ -854,7 +854,7 @@ export async function run(){
        previousLifecycleStates=Object.fromEntries(priorOpportunities.filter(item=>item?.fingerprint).map(item=>[item.fingerprint,item.dimensions?.lifecycle?.state??null]));
       }catch(error){opportunityErrors.push({userId:String(user.id),stage:'load_opportunity_history',error:String(error).slice(0,240)});}
      }
-     const result=await createOpportunityEngine({defaultLimit:10,minScore:.2}).discover({signals:opportunitySignals,profile:user.profile??{},knowledgeGraph,feedbackEvents,priorOpportunities,previousLifecycleStates,now:Date.now(),limit:10});
+     const result=await createOpportunityEngine({defaultLimit:10,minScore:.2}).discover({signals:opportunitySignals,profile:{...user.profile,exclusions:user.exclusions??[]},knowledgeGraph,feedbackEvents,priorOpportunities,previousLifecycleStates,now:Date.now(),limit:10});
      opportunityRuns++;opportunitySignalsScanned+=opportunitySignals.length;opportunityCandidates+=result.diagnostics.candidateCount;opportunityItems+=result.items.length;opportunityValidated+=result.diagnostics.validated;opportunityActionable+=result.diagnostics.actionable;
      if(schemaRow.opportunities&&schemaRow.opportunity_evidence){
       opportunityRepository=opportunityRepository??createPostgresRepositories(client).opportunities;

@@ -18,6 +18,17 @@ test('gap detector finds an explicit demand-supply gap with evidence provenance'
  assert.ok(gaps[0].supplySignalIds.includes('supply-1'));
  assert.equal(gaps[0].structured,true);
 });
+test('Worker search tokens never become industries, while explicit domains and other subject tags remain',()=>{
+ const tagged={...demand,domains:['tourism'],tags:['and','for'],topics:['hospitality'],industry:'business services'};
+ const worker=extractOpportunitySignals({...tagged,ingestion:'nexus_worker'});
+ const source=extractOpportunitySignals({...tagged,tags:['travel operations']});
+ for(const domain of ['tourism','hospitality','business services']){
+  assert.ok(worker.domains.includes(domain));assert.ok(source.domains.includes(domain));
+ }
+ assert.ok(!worker.domains.includes('and')&&!worker.domains.includes('for'));
+ assert.ok(source.domains.includes('travel operations'));
+});
+
 test('cross-domain discovery finds a bridge only when domains differ',()=>{
  const bridges=discoverCrossDomainBridges([demand,supply]);
  assert.ok(bridges.some(x=>x.kind==='cross_domain_bridge'&&x.domains.includes('tourism')&&x.domains.includes('software')));

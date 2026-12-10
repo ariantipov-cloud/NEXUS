@@ -172,6 +172,35 @@ test('opportunity engine results are persisted and opportunity feedback is tenan
  await assert.rejects(()=>service.recordOpportunityFeedback('tenant-a',{opportunityId:'db-opportunity-1',type:'useful',reasons:['invalid']}),/Unsupported opportunity feedback reason/);
  await assert.rejects(()=>service.recordOpportunityFeedback('tenant-b',{opportunityId:'db-opportunity-1',type:'useful'}),/Opportunity not found/);
 });
+test('opportunity feedback is shown by exact current owner record and withheld for a shared UUID',async()=>{
+ const recentFeedback=[{opportunity_id:'clear',type:'useful'},{opportunity_id:'old',type:'save'}];
+ const writes=[],calls=[];
+ const service=createDiscoveryService({
+  profiles:{get:async()=>({privacy:{allowProfileLearning:false}})},
+  intentions:{list:async()=>[]},observations:{listRecent:async()=>[]},matches:{},feedback:{},
+  opportunities:{
+   listForUser:async()=>[{id:'old',fingerprint:'old'}],
+   listFeedback:async()=>assert.fail('opt-out must skip learning history'),
+   upsert:async(userId,item)=>{writes.push(item.fingerprint);return {id:item.fingerprint};},
+   listLatestFeedback:async(userId,ids)=>{calls.push([userId,ids]);return userId==='A'?recentFeedback.filter(row=>ids.includes(row.opportunity_id)):[];}
+  },
+  opportunityEngine:{async discover({feedbackEvents,limit}){
+   assert.deepEqual(feedbackEvents,[]);
+   const items=[{fingerprint:'clear',score:.8},{fingerprint:'shared',score:.6},{fingerprint:'shared',score:.5}];
+   return {items:items.slice(0,limit),sharedFingerprints:new Set(['shared']),diagnostics:{}};
+  }}
+ });
+ const first=await service.discover('A'),second=await service.discover('A'),other=await service.discover('B');
+ assert.deepEqual(first.opportunities.map(x=>[x.id,x.score,x.feedback?.type]),[['clear',.8,'useful'],['shared',.6,undefined],['shared',.5,undefined]]);
+ assert.deepEqual(first.opportunities,second.opportunities);
+ assert.ok(other.opportunities.every(x=>!x.feedback));
+ const clipped=await service.discover('A',{opportunityLimit:2});
+ assert.equal(clipped.opportunities[1].feedback,undefined,'another variant can fall below the displayed limit');
+ assert.deepEqual(calls,[['A',['clear']],['A',['clear']],['B',['clear']],['A',['clear']]]);
+ assert.equal(first.diagnostics.opportunityFeedbackEventsUsed,0);
+ assert.ok(!writes.includes('old'));
+});
+
 test('opportunity learning opt-out prevents opportunity feedback reads',async()=>{
  let reads=0;
  const service=createDiscoveryService({

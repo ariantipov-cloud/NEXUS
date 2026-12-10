@@ -56,6 +56,18 @@ test('opportunity upsert skips normalized evidence query when no canonical IDs e
  assert.equal(result.evidenceLinkCount,0);
 });
 
+test('the latest display feedback reads only current UUIDs owned by the same tenant',async()=>{
+ const calls=[],repo=createPostgresRepositories({async query(sql,params){calls.push({sql,params});return {rows:[{opportunity_id:opportunityRow.id,type:'useful'}]};}});
+ assert.deepEqual(await repo.opportunities.listLatestFeedback('owner',[]),[]);
+ assert.deepEqual(await repo.opportunities.listLatestFeedback('owner',[opportunityRow.id]),[{opportunity_id:opportunityRow.id,type:'useful'}]);
+ assert.equal(calls.length,1);
+ assert.deepEqual(calls[0].params,['owner',[opportunityRow.id]]);
+ assert.match(calls[0].sql,/DISTINCT ON \(f\.opportunity_id\)/);
+ assert.match(calls[0].sql,/o\.user_id=f\.user_id AND o\.id=f\.opportunity_id/);
+ assert.match(calls[0].sql,/WHERE f\.user_id=\$1 AND f\.opportunity_id=ANY\(\$2::uuid\[\]\)/);
+ assert.match(calls[0].sql,/ORDER BY f\.opportunity_id,f\.created_at DESC,f\.id DESC/);
+});
+
 test('persisted opportunity listing sorts by commercial rank with legacy score fallback',async()=>{
  let query='';
  const db={async query(sql){query=sql;return{rows:[]};}};

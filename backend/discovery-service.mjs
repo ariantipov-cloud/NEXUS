@@ -123,6 +123,15 @@ export function createDiscoveryService({profiles,intentions,observations,matches
    const opportunityResult=await opportunityEngine.discover({signals:opportunitySignals,profile:discoveryProfile,knowledgeGraph,feedbackEvents:learningAllowed?opportunityFeedback:[],previousLifecycleStates,priorOpportunities:previousOpportunities,now:Date.now(),limit:opportunityLimit});
    const savedOpportunities=[];
    for(const opportunity of opportunityResult.items){const saved=opportunities?.upsert?await opportunities.upsert(userId,opportunity):null;savedOpportunities.push({...opportunity,id:saved?.id??opportunity.id,recordId:saved?.id??null,firstSeen:saved?.firstSeen??null,lastSeen:saved?.lastSeen??null});}
+   const currentOpportunityIds=[...new Set(savedOpportunities
+    .filter(item=>item.recordId&&!opportunityResult.sharedFingerprints?.has(item.fingerprint))
+    .map(item=>item.recordId))];
+   const latestOpportunityFeedback=await opportunities?.listLatestFeedback?.(userId,currentOpportunityIds)??[];
+   const feedbackByOpportunity=new Map(latestOpportunityFeedback.map(row=>[row.opportunity_id,row.type]));
+   for(const item of savedOpportunities){
+    const type=opportunityResult.sharedFingerprints?.has(item.fingerprint)?null:feedbackByOpportunity.get(item.recordId);
+    if(type)item.feedback={type};
+   }
    const expiredOpportunities=opportunities?.expireStale?await opportunities.expireStale(userId,{staleDays:45}):0;
    const completedWorkerRun=workerRuns?.latestCompleted?await workerRuns.latestCompleted():null;
    const latestWorkerRun=completedWorkerRun?{status:completedWorkerRun.status,startedAt:completedWorkerRun.startedAt,finishedAt:completedWorkerRun.finishedAt,acceptedByAI:completedWorkerRun.acceptedByAI??null}:null;

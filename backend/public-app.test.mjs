@@ -26,7 +26,7 @@ test('PWA discovery cards render exact quotes from both OpenAI evaluation paths'
    feedback:{type:'save'},
    evidence:[{title:'New grid storage measurements',url:'https://news.ycombinator.com/item?id=124',source:'Hacker News',publishedAt:'2026-12-08T09:00:00Z'}],
    match:{explanations:[{code:'openai_search_evaluation',evaluator:'openai',text:'OpenAI independently checked the search result.',quote:'The source reports a new measurement of grid storage.',sourceUrl:'https://news.ycombinator.com/item?id=124',score:.87}]}
-  }],opportunities:[],diagnostics:{}}
+  }],opportunities:[{id:'opportunity-1',title:'Grid flexibility',feedback:{type:'useful'}}],diagnostics:{}}
  };
  const fetch=async(input)=>{
   const url=new URL(String(input));
@@ -39,6 +39,9 @@ test('PWA discovery cards render exact quotes from both OpenAI evaluation paths'
  runInNewContext(vmSource,{document,location:{origin:'http://nexus.test',protocol:'http:'},sessionStorage,navigator:{},fetch,URL,Date,Math,Number,String,Array,Object,JSON,Promise,console,formatFeedStatus});
  element('#api-credential').value='local-test-login-secret';
  await listeners.get('#connection-form:submit')({preventDefault(){}});
+ const opportunity=element('#opportunities-list').innerHTML;
+ assert.match(opportunity,/data-feedback="useful" data-id="opportunity-1" disabled aria-pressed="true">Отмечено полезным ✓<\/button>/);
+ assert.match(opportunity,/data-feedback="not_relevant" data-id="opportunity-1" aria-pressed="false"/);
  const rendered=element('#discoveries-list').innerHTML;
  assert.match(rendered,/Проверенная связь двух интересов/);
  assert.doesNotMatch(rendered,/>0% match/);
