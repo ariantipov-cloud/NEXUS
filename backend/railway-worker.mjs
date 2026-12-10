@@ -17,6 +17,7 @@ import {AI_GLOBAL_DAILY_BUDGET_LIMIT_MICRO_USD,AI_GLOBAL_MONTHLY_BUDGET_LIMIT_MI
 import {checkPostgresBackupTools,runDailyPostgresBackup} from './postgres-backup.mjs';
 import {createOpportunityEngine} from './opportunity-engine.mjs';
 import {postgresPoolOptions} from './postgres-ssl.mjs';
+import {MAX_RANKER_REJECTION_CAPTURE_SAMPLES,MAX_RANKER_REJECTION_PAIR_OFFSET,createWorkerRankerRejectionSample,encryptRankerRejectionSample,isRankerRejectionCaptureEnabled} from './ranker-rejection-capture.mjs';
 
 const {Pool}=pg;
 const isMainModule=Boolean(process.argv[1])&&resolve(fileURLToPath(import.meta.url))===resolve(process.argv[1]);
@@ -632,24 +633,37 @@ export function buildSearchApiUrl(apiUrl,query){
  return url.toString();
 }
 
-export function createSearchApiClient({apiUrl,token,fetchImpl=fetch,timeoutMs=45000}={}){
+export function createSearchApiClient({apiUrl,token,fetchImpl=fetch,timeoutMs=45000,env=process.env,logger=console}={}){
  let circuitOpen=false,circuitReason=null;
  return {
   get circuitOpen(){return circuitOpen;},
   get circuitReason(){return circuitReason;},
-  async search(query,{onProviderRuns=null}={}){
+  async search(query,{onProviderRuns=null,rankerRejectionCapture=null}={}){
    if(circuitOpen)return [];
    const url=buildSearchApiUrl(apiUrl,query);
+   const captureState=rankerRejectionCapture?.state;
+   const captureEnabled=isRankerRejectionCaptureEnabled(env)&&rankerRejectionCapture&&['pair_primary','pair_expanded'].includes(rankerRejectionCapture.queryKind)&&Number.isSafeInteger(rankerRejectionCapture.pairOffset)&&rankerRejectionCapture.pairOffset>=0&&rankerRejectionCapture.pairOffset<=MAX_RANKER_REJECTION_PAIR_OFFSET&&typeof rankerRejectionCapture.interestA==='string'&&rankerRejectionCapture.interestA.trim()&&Buffer.byteLength(rankerRejectionCapture.interestA,'utf8')<=500&&typeof rankerRejectionCapture.interestB==='string'&&rankerRejectionCapture.interestB.trim()&&Buffer.byteLength(rankerRejectionCapture.interestB,'utf8')<=500&&captureState&&!captureState.capturePending&&Number.isSafeInteger(captureState.remaining)&&captureState.remaining>0&&typeof logger?.log==='function';
+   const captureLimit=captureEnabled?Math.min(MAX_RANKER_REJECTION_CAPTURE_SAMPLES,captureState.remaining):0;
+   if(captureLimit)captureState.capturePending=true;
+   const headers={'x-nexus-internal-token':token,'accept':'application/json'};
+   if(captureLimit){
+    headers['x-nexus-ranker-rejection-capture']='true';
+    headers['x-nexus-query-kind']=rankerRejectionCapture.queryKind;
+    headers['x-nexus-pair-offset']=String(rankerRejectionCapture.pairOffset);
+    headers['x-nexus-rejection-sample-limit']=String(captureLimit);
+   }
    let response;
    try{
-    response=await fetchImpl(url,{headers:{'x-nexus-internal-token':token,'accept':'application/json'},signal:AbortSignal.timeout(timeoutMs)});
+    response=await fetchImpl(url,{headers,signal:AbortSignal.timeout(timeoutMs)});
    }catch(error){
+    if(captureLimit)captureState.capturePending=false;
     circuitOpen=true;
     circuitReason=String(error?.name??'network_error').slice(0,80);
     console.warn('NEXUS search API circuit opened reason='+circuitReason);
     throw error;
    }
    if(!response.ok){
+    if(captureLimit)captureState.capturePending=false;
     const detail=(await response.text()).replace(/\\s+/g,' ').slice(0,220);
     if(response.status===401||response.status===403||response.status===429||response.status>=500){
      circuitOpen=true;
@@ -658,7 +672,25 @@ export function createSearchApiClient({apiUrl,token,fetchImpl=fetch,timeoutMs=45
     }
     throw new Error('search_api_http_'+response.status+(detail?' '+detail:''));
    }
-   const data=await response.json();
+   let data;
+   try{data=await response.json();}catch(error){if(captureLimit)captureState.capturePending=false;throw error;}
+   if(captureLimit){
+    let captured=0;
+    const samples=Array.isArray(data?.diagnostics?.rankRejectionSamples)?data.diagnostics.rankRejectionSamples.slice(0,captureLimit):[];
+    for(const sample of samples){
+     try{
+      const payload=createWorkerRankerRejectionSample(sample,{queryKind:rankerRejectionCapture.queryKind,interestA:rankerRejectionCapture.interestA,interestB:rankerRejectionCapture.interestB});
+      if(!payload)continue;
+      const envelope=encryptRankerRejectionSample(payload,env.NEXUS_RANKER_REJECTION_CAPTURE_RSA_PUBLIC_KEY);
+      captured++;
+      const sampleOrdinal=captureState.nextOrdinal??1;
+      captureState.nextOrdinal=sampleOrdinal+1;
+      logger.log('NEXUS_RANKER_REJECTION_CAPTURE '+JSON.stringify({sampleOrdinal,...envelope}));
+     }catch{/* Diagnostic capture is fail-closed and never logs sample data. */}
+    }
+    captureState.remaining=Math.max(0,captureState.remaining-captured);
+    captureState.capturePending=false;
+   }
    if(typeof onProviderRuns==='function')onProviderRuns(data?.diagnostics?.providerRuns,{
     retrieved:data?.diagnostics?.retrieved,
     rejectedInvalidUrl:data?.diagnostics?.rejectedInvalidUrl,
@@ -676,8 +708,8 @@ export function createSearchApiClient({apiUrl,token,fetchImpl=fetch,timeoutMs=45
 }
 let searchShapeLogged=false;
 const searchClient=createSearchApiClient({apiUrl:API_URL,token:INTERNAL_TOKEN});
-async function search(query,retrievalDiagnostics=null,queryKind='interest',pairOffset=null){
- const results=await searchClient.search(query,{onProviderRuns:(runs,stages)=>{retrievalDiagnostics?.recordProviderRuns(runs,queryKind,pairOffset);if(isStagingSearchProviderDiagnosticsEnabled(process.env))retrievalDiagnostics?.recordSearchApiStages(stages,queryKind,pairOffset);}});
+async function search(query,retrievalDiagnostics=null,queryKind='interest',pairOffset=null,pairTopics=null,captureState=null){
+ const results=await searchClient.search(query,{rankerRejectionCapture:pairTopics&&captureState?{queryKind,pairOffset,interestA:pairTopics[0],interestB:pairTopics[1],state:captureState}:null,onProviderRuns:(runs,stages)=>{retrievalDiagnostics?.recordProviderRuns(runs,queryKind,pairOffset);if(isStagingSearchProviderDiagnosticsEnabled(process.env))retrievalDiagnostics?.recordSearchApiStages(stages,queryKind,pairOffset);}});
  retrievalDiagnostics?.recordFetched(results,queryKind);
  if(results.length&&!searchShapeLogged){
   searchShapeLogged=true;
@@ -737,6 +769,7 @@ export async function run(){
  let runId=null;
  const stagingPairDiagnosticsEnabled=isStagingSearchProviderDiagnosticsEnabled(process.env);
  const retrievalDiagnostics=createRetrievalFlowDiagnostics({includeQueryDigests:stagingPairDiagnosticsEnabled,queryDigestKey:INTERNAL_TOKEN,includePairOffsetDiagnostics:stagingPairDiagnosticsEnabled});
+ const rankerRejectionCaptureState={remaining:MAX_RANKER_REJECTION_CAPTURE_SAMPLES,nextOrdinal:1};
  const judgeDecisionDiagnostics=[];
  try{
   const lock=await client.query("SELECT pg_try_advisory_lock(hashtext('nexus-background-worker')) AS locked");
@@ -809,7 +842,7 @@ export async function run(){
     let synergyRows=[],expandedResults=0,expandedQueryAttempted=false;
     if(synergyQuery){
      synergyQueries++;
-     try{synergyRows=await search(synergyQuery,retrievalDiagnostics,'pair_primary',diagnosticPairOffset);synergyResults+=synergyRows.length;opportunityBatch.push(...synergyRows);}
+     try{synergyRows=await search(synergyQuery,retrievalDiagnostics,'pair_primary',diagnosticPairOffset,[left.topic,right.topic],rankerRejectionCaptureState);synergyResults+=synergyRows.length;opportunityBatch.push(...synergyRows);}
      catch(error){errors.push({userId:user.id,synergy:[left.topic,right.topic],query:synergyQuery,error:String(error).slice(0,180)});}
     }
     const excludeCandidate=(row,url)=>excludesAcceptedPair(boundPairs.get(url),row,left.topic,right.topic,location,user.exclusions);
@@ -827,7 +860,7 @@ export async function run(){
      expandedQueryAttempted=true;
      synergyQueries++;
       try{
-      const expandedRows=await search(expandedQuery,retrievalDiagnostics,'pair_expanded',diagnosticPairOffset);expandedResults=expandedRows.length;synergyResults+=expandedResults;opportunityBatch.push(...expandedRows);
+      const expandedRows=await search(expandedQuery,retrievalDiagnostics,'pair_expanded',diagnosticPairOffset,[left.topic,right.topic],rankerRejectionCaptureState);expandedResults=expandedRows.length;synergyResults+=expandedResults;opportunityBatch.push(...expandedRows);
       observePairRows(expandedRows);
       const merged=new Map();
       for(const row of [...synergyRows,...expandedRows]){

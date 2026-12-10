@@ -178,6 +178,29 @@ test('pipeline reports fixed rank rejection counts while preserving candidate se
  assert.equal(out.diagnostics.rankRejectionCounts.constraint_must_have_missing,1);
  assert.equal(out.diagnostics.rankRejectionCounts.score_insufficient_topic_evidence,1);
  assert.equal(out.diagnostics.rankRejectionCounts.rank_limit_exceeded,1);
+ assert.equal(Object.hasOwn(out.diagnostics,'rankRejectionSamples'),false,'ranker samples are absent unless the internal staging capture request is enabled');
  assert.ok(Object.values(out.diagnostics.rankRejectionCounts).every(value=>Number.isSafeInteger(value)&&value>=0));
  assert.doesNotMatch(JSON.stringify(out.diagnostics.rankRejectionCounts),/deployment|example\.test|Battery/i);
+});
+
+test('staging pair capture keeps exact ranker title/body for only the two allowlisted score rejections and caps at ten',async()=>{
+ const rows=[
+  ...Array.from({length:6},(_,index)=>({title:`Unrelated report ${index}`,body:`Full unrelated source body ${index}`,url:`https://capture.test/insufficient-${index}`})),
+  ...Array.from({length:6},(_,index)=>({title:`Innovation update ${index}`,body:`Battery storage improves grid capacity in the full source body ${index}.`,url:`https://capture.test/title-${index}`}))
+ ];
+ const intelligence={model:'test',understandQuery:async()=>({data:{category:'general',sourceScope:'all',dateFilter:'none',location:null,locations:[],mustHave:[],mustNotHave:[],discoveryAngles:[]}}),rerankCandidates:async()=>({ranked:[]})};
+ const providers=[{name:'fixture',search:async()=>rows}];
+ const capture={queryKind:'pair_expanded',pairOffset:2,limit:10};
+ const baseline=await runNexusSearch({query:'battery storage',intelligence,providers,limit:10});
+ const captured=await runNexusSearch({query:'battery storage',intelligence,providers,limit:10,rankerRejectionCapture:capture});
+ assert.deepEqual(captured.results.map(row=>row.url),baseline.results.map(row=>row.url),'capture cannot change candidate selection');
+ assert.deepEqual(captured.diagnostics.rankRejectionCounts,baseline.diagnostics.rankRejectionCounts,'capture cannot change rejection counts');
+ assert.equal(captured.diagnostics.rankRejectionSamples.length,10);
+ assert.deepEqual(Object.keys(captured.diagnostics.rankRejectionSamples[0]).sort(),['body','pairOffset','queryKind','reasonCode','title']);
+ assert.deepEqual(captured.diagnostics.rankRejectionSamples.slice(0,6).map(sample=>sample.reasonCode),Array(6).fill('score_insufficient_topic_evidence'));
+ assert.deepEqual(captured.diagnostics.rankRejectionSamples.slice(6).map(sample=>sample.reasonCode),Array(4).fill('score_topic_not_visible_in_title'));
+ assert.equal(captured.diagnostics.rankRejectionSamples[0].title,rows[0].title);
+ assert.equal(captured.diagnostics.rankRejectionSamples[0].body,rows[0].body);
+ assert.equal(captured.diagnostics.rankRejectionSamples[6].body,rows[6].body,'the full body is preserved without truncation');
+ for(const sample of captured.diagnostics.rankRejectionSamples){assert.equal(sample.pairOffset,2);assert.equal(sample.queryKind,'pair_expanded');}
 });

@@ -1,5 +1,5 @@
 import test from 'node:test';
-import {createHash} from 'node:crypto';
+import {constants,createDecipheriv,createHash,generateKeyPairSync,privateDecrypt} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {extractOpportunitySignals} from './opportunity-gap-detector.mjs';
 import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildCompactInterestQuery,selectExpandedBridgeQuery,buildSingleInterestJudgeGroups,buildPerInterestJudgeGroups,matchesWorkerInterest,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,buildBridgeEvidenceSnippet,saveCoreObservation,saveOpenAIBridgeEvaluation,saveOpenAISearchEvaluation,ensureSchema,extractAndPersistKnowledge,buildProfileInterestRows,resolveProfileLocation,buildOpportunitySignalBatch,buildSearchApiUrl,createSearchApiClient,createRetrievalFlowDiagnostics,appendRunJudgeDecision,formatSafeJudgeDecisionLog,formatStagingSearchQueryKindLog,formatStagingWorkerCompletionLog,hashStagingProviderQuery,isStagingRetrievalDebugEnabled,isStagingSearchProviderDiagnosticsEnabled,resolveWorkerAiBudgetLimits,parseWorkerUserIds,loadWorkerUsers} from './railway-worker.mjs';
@@ -1037,4 +1037,75 @@ test('Search API endpoint forwards rank rejection counts into safe Worker comple
   for(const forbidden of [privateQuery,privateText,privateUrl,'PRIVATE USER','PRIVATE KEY','FIXTURE INTERNAL TOKEN','"sourceText"','"userId"','"apiKey"'])assert.equal(line.includes(forbidden),false,forbidden);
   assert.equal(formatStagingWorkerCompletionLog('51',{searchApiStages:summary},{RAILWAY_ENVIRONMENT_NAME:'production'}),null);
  }finally{await new Promise(resolve=>server.close(resolve));}
+});
+
+test('worker encrypts allowlisted pair rejection samples before logging and enforces the per-run cap',async()=>{
+ const {publicKey,privateKey}=generateKeyPairSync('rsa',{modulusLength:2048});
+ const publicPem=publicKey.export({type:'spki',format:'pem'}).toString(),logs=[],requestHeaders=[];let requestCount=0;
+ const state={remaining:10,nextOrdinal:1};
+ const client=createSearchApiClient({apiUrl:'https://search.example.test',token:'internal',env:{RAILWAY_ENVIRONMENT_NAME:'staging',NEXUS_RANKER_REJECTION_CAPTURE_ENABLED:'true',NEXUS_RANKER_REJECTION_CAPTURE_RSA_PUBLIC_KEY:publicPem},logger:{log:line=>logs.push(line)},fetchImpl:async(_url,options)=>{
+  requestCount++;
+  requestHeaders.push(options.headers);
+  const samples=requestCount===1?[
+   {pairOffset:1,queryKind:'pair_expanded',reasonCode:'score_topic_not_visible_in_title',title:'Private source title',body:'Private full primary body',url:'https://private.test/source',score:.1,userId:'private-user'},
+   {pairOffset:1,queryKind:'pair_expanded',reasonCode:'score_insufficient_topic_evidence',title:'second private title',body:'second private body'}
+  ]:Array.from({length:12},(_,index)=>({pairOffset:1,queryKind:'pair_expanded',reasonCode:'score_insufficient_topic_evidence',title:`title ${index}`,body:`body ${index}`}));
+  return new Response(JSON.stringify({results:[],diagnostics:{rankRejectionSamples:[
+   ...samples
+  ]}}),{status:200,headers:{'content-type':'application/json'}});
+ }});
+ const results=await client.search('private query text',{rankerRejectionCapture:{queryKind:'pair_expanded',pairOffset:1,interestA:'private interest A',interestB:'private interest B',state}});
+ assert.deepEqual(results,[]);
+ assert.equal(requestHeaders[0]['x-nexus-ranker-rejection-capture'],'true');
+ assert.equal(requestHeaders[0]['x-nexus-pair-offset'],'1');
+ assert.equal(requestHeaders[0]['x-nexus-query-kind'],'pair_expanded');
+ assert.equal(requestHeaders[0]['x-nexus-rejection-sample-limit'],'10');
+ assert.equal(logs.length,2);
+ assert.equal(state.remaining,8,'unused allowance is retained until samples are actually accepted');
+ const secondResults=await client.search('another private query',{rankerRejectionCapture:{queryKind:'pair_expanded',pairOffset:1,interestA:'private interest A',interestB:'private interest B',state}});
+ assert.deepEqual(secondResults,[]);
+ assert.equal(requestHeaders[1]['x-nexus-rejection-sample-limit'],'8');
+ assert.equal(logs.length,10,'several pair searches together cannot exceed ten encrypted samples in one Worker run');
+ assert.equal(state.remaining,0);
+ for(const [index,line] of logs.entries()){
+  assert.ok(line.startsWith('NEXUS_RANKER_REJECTION_CAPTURE '));
+  assert.doesNotMatch(line,/private query|private interest|Private source|Private full|private\.test|private-user|title 0|body 0/i);
+  const envelope=JSON.parse(line.slice('NEXUS_RANKER_REJECTION_CAPTURE '.length));
+  assert.deepEqual(Object.keys(envelope).sort(),['algorithm','ciphertext','encryptedKey','nonce','sampleOrdinal','tag']);
+  assert.equal(envelope.sampleOrdinal,index+1);
+  assert.equal(envelope.algorithm,'RSA-OAEP-256+A256GCM');
+  const aesKey=privateDecrypt({key:privateKey,padding:constants.RSA_PKCS1_OAEP_PADDING,oaepHash:'sha256'},Buffer.from(envelope.encryptedKey,'base64'));
+  const decipher=createDecipheriv('aes-256-gcm',aesKey,Buffer.from(envelope.nonce,'base64'));
+  decipher.setAuthTag(Buffer.from(envelope.tag,'base64'));
+  const clear=Buffer.concat([decipher.update(Buffer.from(envelope.ciphertext,'base64')),decipher.final()]).toString('utf8');
+  const sample=JSON.parse(clear);
+  assert.deepEqual(Object.keys(sample).sort(),['body','interestA','interestB','pairOffset','queryKind','reasonCode','title']);
+  assert.equal(sample.pairOffset,1);
+  assert.equal(sample.queryKind,'pair_expanded');
+  assert.equal(sample.interestA,'private interest A');
+  assert.equal(sample.interestB,'private interest B');
+ }
+ await client.search('third private query',{rankerRejectionCapture:{queryKind:'pair_primary',pairOffset:2,interestA:'A',interestB:'B',state}});
+ assert.equal(Object.hasOwn(requestHeaders[2],'x-nexus-ranker-rejection-capture'),false,'a later pair query cannot exceed the same Worker-run cap');
+ assert.equal(logs.length,10);
+});
+
+test('worker fails closed on an invalid RSA public key without requesting or logging plaintext capture',async()=>{
+ const logs=[],state={remaining:10,nextOrdinal:1};let headers=null;
+ const client=createSearchApiClient({apiUrl:'https://search.example.test',token:'internal',env:{RAILWAY_ENVIRONMENT_NAME:'staging',NEXUS_RANKER_REJECTION_CAPTURE_ENABLED:'true',NEXUS_RANKER_REJECTION_CAPTURE_RSA_PUBLIC_KEY:'invalid-public-key'},logger:{log:line=>logs.push(line)},fetchImpl:async(_url,options)=>{headers=options.headers;return new Response(JSON.stringify({results:[],diagnostics:{rankRejectionSamples:[{pairOffset:0,queryKind:'pair_primary',reasonCode:'score_insufficient_topic_evidence',title:'must not leak title',body:'must not leak full source body'}]}}),{status:200});}});
+ await client.search('private query',{rankerRejectionCapture:{queryKind:'pair_primary',pairOffset:0,interestA:'private A',interestB:'private B',state}});
+ assert.deepEqual(logs,[]);
+ assert.equal(Object.hasOwn(headers??{},'x-nexus-ranker-rejection-capture'),false);
+ assert.equal(state.remaining,10);
+});
+
+test('worker never requests or logs rejection capture by default or in Production',async()=>{
+ for(const env of [{},{RAILWAY_ENVIRONMENT_NAME:'production',NEXUS_RANKER_REJECTION_CAPTURE_ENABLED:'true',NEXUS_RANKER_REJECTION_CAPTURE_RSA_PUBLIC_KEY:'present'}]){
+  let headers=null;const logs=[],state={remaining:10,nextOrdinal:1};
+  const client=createSearchApiClient({apiUrl:'https://search.example.test',token:'internal',env,logger:{log:line=>logs.push(line)},fetchImpl:async(_url,options)=>{headers=options.headers;return new Response(JSON.stringify({results:[],diagnostics:{rankRejectionSamples:[{pairOffset:0,queryKind:'pair_primary',reasonCode:'score_insufficient_topic_evidence',title:'never',body:'plaintext'}]}}),{status:200});}});
+  await client.search('synthetic query',{rankerRejectionCapture:{queryKind:'pair_primary',pairOffset:0,interestA:'A',interestB:'B',state}});
+  assert.equal(Object.hasOwn(headers,'x-nexus-ranker-rejection-capture'),false);
+  assert.equal(logs.length,0);
+  assert.equal(state.remaining,10);
+ }
 });

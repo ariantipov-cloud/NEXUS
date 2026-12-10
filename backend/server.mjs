@@ -8,6 +8,7 @@ import {createNexusProviderStack} from './provider-stack.mjs';
 import {createTelegramProvider} from './providers.mjs';
 import {createNexusProductionServer} from './server-app.mjs';
 import {postgresPoolOptions} from './postgres-ssl.mjs';
+import {appendRankerRejectionSample,parseRankerRejectionCaptureRequest} from './ranker-rejection-capture.mjs';
 
 const {Pool}=pg;
 const isMainModule=Boolean(process.argv[1])&&resolve(fileURLToPath(import.meta.url))===resolve(process.argv[1]);
@@ -44,7 +45,7 @@ export function mapLegacySearchResults(result){
   return mapped;
  }).filter(row=>typeof row.url==='string'&&/^https?:\/\//i.test(row.url));
 }
-export function createNexusHttpServer({api,providerRuntime,internalToken,logger=console}){
+export function createNexusHttpServer({api,providerRuntime,internalToken,logger=console,env=process.env}){
  if(!api?.handle||typeof providerRuntime?.discover!=='function')throw new TypeError('API handler and provider runtime are required');
  const server=createServer(async(req,res)=>{
   try{
@@ -63,8 +64,18 @@ export function createNexusHttpServer({api,providerRuntime,internalToken,logger=
     if(!tokenMatches(internalToken,req.headers['x-nexus-internal-token'])){res.writeHead(401,{'content-type':'application/json'});res.end(JSON.stringify({error:'unauthorized'}));return;}
     const query=(url.searchParams.get('q')??'').trim();
     if(query.length<3||query.length>500){res.writeHead(400,{'content-type':'application/json'});res.end(JSON.stringify({error:'invalid_query'}));return;}
-    const result=await providerRuntime.discover({query,profile:{},limit:20,persistKnowledge:false});
-    const body={query,results:mapLegacySearchResults(result),diagnostics:result.diagnostics??{}};
+    const rankerRejectionCapture=parseRankerRejectionCaptureRequest(req.headers,env);
+    const result=await providerRuntime.discover({query,profile:{},limit:20,persistKnowledge:false,...(rankerRejectionCapture?{rankerRejectionCapture}:{})});
+    const diagnostics={...(result.diagnostics??{})};
+    delete diagnostics.rankRejectionSamples;
+    if(rankerRejectionCapture){
+     const rankRejectionSamples=[];
+     for(const sample of Array.isArray(result.diagnostics?.rankRejectionSamples)?result.diagnostics.rankRejectionSamples:[]){
+      appendRankerRejectionSample(rankRejectionSamples,{candidate:{title:sample?.title??null,body:sample?.body??null},queryKind:rankerRejectionCapture.queryKind,reasonCode:sample?.reasonCode,pairOffset:rankerRejectionCapture.pairOffset},rankerRejectionCapture.limit);
+     }
+     if(rankRejectionSamples.length)diagnostics.rankRejectionSamples=rankRejectionSamples;
+    }
+    const body={query,results:mapLegacySearchResults(result),diagnostics};
     res.writeHead(200,{'content-type':'application/json; charset=utf-8','cache-control':'no-store'});res.end(JSON.stringify(body));return;
    }
    const chunks=[];let size=0;
@@ -115,7 +126,7 @@ export async function createNexusRuntime({env=process.env,logger=console,fetchIm
   const stack=createNexusProviderStack({db,env,fetchImpl,freeProviders:telegramProvider?[telegramProvider]:[],logger});
   const sources={async listPublicStatus(){const state=await stack.providerControlPlane.list();return state.providers.map(({id,capability,costClass,configured,implemented,enabled,lastTestStatus})=>({id,capability,costClass,configured,implemented,enabled,lastTestStatus}));}};
   const api=await createNexusProductionServer({db,env,sources,providerControlPlane:stack.providerControlPlane,providerRuntime:stack.providerRuntime,logger});
-  const server=createNexusHttpServer({api,providerRuntime:stack.providerRuntime,internalToken:env.NEXUS_INTERNAL_TOKEN,logger});
+  const server=createNexusHttpServer({api,providerRuntime:stack.providerRuntime,internalToken:env.NEXUS_INTERNAL_TOKEN,logger,env});
   return{db,server,stack};
  }catch(error){await db.end().catch(()=>{});throw error;}
 }

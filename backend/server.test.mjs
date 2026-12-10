@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {generateKeyPairSync} from 'node:crypto';
 import {mapLegacySearchResults,createNexusHttpServer,createTelegramProviderFromEnv} from './server.mjs';
 import {createHackerNewsProvider} from './providers.mjs';
 
@@ -41,6 +42,36 @@ test('requires a verified internal token for legacy search route',async()=>{
   const response=await fetch('http://127.0.0.1:'+address.port+'/api/search?q=cycling');
   assert.equal(response.status,401);
  }finally{await new Promise(resolve=>server.close(resolve));}
+});
+
+test('legacy Search API exposes sanitized rejected evidence only for an explicitly enabled staging capture request',async()=>{
+ const {publicKey}=generateKeyPairSync('rsa',{modulusLength:2048});
+ const stagedEnv={RAILWAY_ENVIRONMENT_NAME:'staging',NEXUS_RANKER_REJECTION_CAPTURE_ENABLED:'true',NEXUS_RANKER_REJECTION_CAPTURE_RSA_PUBLIC_KEY:publicKey.export({type:'spki',format:'pem'}).toString()};
+ const headers={'x-nexus-internal-token':'capture-token','x-nexus-ranker-rejection-capture':'true','x-nexus-query-kind':'pair_expanded','x-nexus-pair-offset':'3','x-nexus-rejection-sample-limit':'2'};
+ let receivedOptions=null;
+ const fixtureDiagnostics={rankRejectionSamples:[{pairOffset:3,reasonCode:'score_topic_not_visible_in_title',title:'Exact title',body:'Exact body',url:'https://private.test/source',score:.2,userId:'private-user'}]};
+ const start=async env=>{
+  const server=createNexusHttpServer({api:{handle:async()=>new Response('not used')},providerRuntime:{discover:async options=>{receivedOptions=options;return{results:[],diagnostics:fixtureDiagnostics};}},internalToken:'capture-token',logger:{error(){}},env});
+  const address=await new Promise(resolve=>server.listen(0,'127.0.0.1',()=>resolve(server.address())));
+  return{server,url:'http://127.0.0.1:'+address.port+'/api/search?q=synthetic+pair'};
+ };
+ let running=await start({...stagedEnv,RAILWAY_ENVIRONMENT_NAME:'production'});
+ try{
+  const response=await fetch(running.url,{headers});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(Object.hasOwn(receivedOptions,'rankerRejectionCapture'),false);
+  assert.equal(Object.hasOwn(body.diagnostics,'rankRejectionSamples'),false);
+ }finally{await new Promise(resolve=>running.server.close(resolve));}
+ running=await start(stagedEnv);
+ try{
+  const response=await fetch(running.url,{headers});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.deepEqual(receivedOptions.rankerRejectionCapture,{queryKind:'pair_expanded',pairOffset:3,limit:2});
+  assert.deepEqual(body.diagnostics.rankRejectionSamples,[{pairOffset:3,queryKind:'pair_expanded',reasonCode:'score_topic_not_visible_in_title',title:'Exact title',body:'Exact body'}]);
+  assert.doesNotMatch(JSON.stringify(body.diagnostics.rankRejectionSamples),/private\.test|score":|userId/);
+ }finally{await new Promise(resolve=>running.server.close(resolve));}
 });
 
 test('MTProto adapter uses the existing internal connector contract',async()=>{

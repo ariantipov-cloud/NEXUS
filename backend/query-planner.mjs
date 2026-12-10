@@ -168,17 +168,17 @@ function constraintRejectionCode(reason){
  const name=String(reason??'').split(':',1)[0],code=`constraint_${name}`;
  return rankCandidateRejectionCodeSet.has(code)?code:'constraint_other';
 }
-function reportRankRejection(onReject,code){if(typeof onReject==='function'&&rankCandidateRejectionCodeSet.has(code))onReject(code);}
+function reportRankRejection(onReject,code,candidate){if(typeof onReject==='function'&&rankCandidateRejectionCodeSet.has(code))onReject(code,candidate);}
 export function rankCandidates(plan,candidates=[],{limit=30,onReject=null}={}){
  const seen=new Set();
  const eligible=candidates.map(candidate=>({...candidate,constraints:evaluateCandidateConstraints(plan,candidate),match:scoreCandidate(plan,candidate)}))
   .filter(x=>{
-   if(!x.constraints.accepted){reportRankRejection(onReject,constraintRejectionCode(x.constraints.reasons[0]));return false;}
-   if(!x.match.accepted){const code=`score_${x.match.reason}`;reportRankRejection(onReject,rankCandidateRejectionCodeSet.has(code)?code:'score_other');return false;}
+   if(!x.constraints.accepted){reportRankRejection(onReject,constraintRejectionCode(x.constraints.reasons[0]),x);return false;}
+   if(!x.match.accepted){const code=`score_${x.match.reason}`;reportRankRejection(onReject,rankCandidateRejectionCodeSet.has(code)?code:'score_other',x);return false;}
    return true;
   }).sort((a,b)=>b.match.score-a.match.score)
-  .filter(x=>{const key=String(x.canonicalUrl??x.url??`${x.title}|${x.body}`).split('#')[0].replace(/[?&](utm_[^=]+|ref|fbclid)=[^&]*/gi,'').toLowerCase();if(seen.has(key)){reportRankRejection(onReject,'duplicate_candidate');return false;}seen.add(key);return true;});
+  .filter(x=>{const key=String(x.canonicalUrl??x.url??`${x.title}|${x.body}`).split('#')[0].replace(/[?&](utm_[^=]+|ref|fbclid)=[^&]*/gi,'').toLowerCase();if(seen.has(key)){reportRankRejection(onReject,'duplicate_candidate',x);return false;}seen.add(key);return true;});
  const selected=eligible.slice(0,limit);
- for(const _candidate of eligible.slice(limit))reportRankRejection(onReject,'rank_limit_exceeded');
+ for(const candidate of eligible.slice(limit))reportRankRejection(onReject,'rank_limit_exceeded',candidate);
  return selected;
 }

@@ -2,6 +2,7 @@ import {buildQueryPlan,rankCandidates,evaluateCandidateConstraints,RANK_CANDIDAT
 import {searchProviders} from './providers.mjs';
 import {matchCandidate} from './matching.mjs';
 import {normalizeObservation} from './information-model.mjs';
+import {appendRankerRejectionSample,MAX_RANKER_REJECTION_CAPTURE_SAMPLES,MAX_RANKER_REJECTION_PAIR_OFFSET} from './ranker-rejection-capture.mjs';
 
 const normalizedEvidence=value=>String(value??'').normalize('NFKC').toLocaleLowerCase().replace(/\s+/g,' ').trim();
 const hasSafeLink=candidate=>{try{const url=new URL(String(candidate.canonicalUrl??candidate.url??''));return ['http:','https:'].includes(url.protocol)&&!url.username&&!url.password;}catch{return false;}};
@@ -24,7 +25,7 @@ function scoreGeoContext(candidate,profile,intentions){
  * Retrieval proposes candidates; deterministic query constraints and personal context
  * score them; AI may reorder eligible IDs but cannot create or resurrect evidence.
  */
-export async function runNexusSearch({query,profile={},activeIntent=null,intelligence,providers,limit=10,clock=()=>Date.now()}){
+export async function runNexusSearch({query,profile={},activeIntent=null,intelligence,providers,limit=10,clock=()=>Date.now(),rankerRejectionCapture=null}){
  if(!intelligence)throw new Error('NEXUS intelligence adapter is required');
  const understanding=await intelligence.understandQuery({query,profile,activeIntent});
  const intent=understanding.data;
@@ -43,7 +44,9 @@ export async function runNexusSearch({query,profile={},activeIntent=null,intelli
  const ordinaryRows=safeRows.filter(candidate=>candidate.provider!=='osm');
  const rejectedByIntent=ordinaryRows.filter(candidate=>!evaluateCandidateConstraints(plan,candidate,clock()).accepted).length;
  const rankRejectionCounts=Object.fromEntries(RANK_CANDIDATE_REJECTION_CODES.map(code=>[code,0]));
- const queryEligible=rankCandidates(plan,ordinaryRows,{limit:40,onReject:code=>{rankRejectionCounts[code]=Math.min(1000000,rankRejectionCounts[code]+1);}});
+ const captureEnabled=rankerRejectionCapture&&['pair_primary','pair_expanded'].includes(rankerRejectionCapture.queryKind)&&Number.isSafeInteger(rankerRejectionCapture.pairOffset)&&rankerRejectionCapture.pairOffset>=0&&rankerRejectionCapture.pairOffset<=MAX_RANKER_REJECTION_PAIR_OFFSET&&Number.isSafeInteger(rankerRejectionCapture.limit)&&rankerRejectionCapture.limit>0&&rankerRejectionCapture.limit<=MAX_RANKER_REJECTION_CAPTURE_SAMPLES;
+ const rankRejectionSamples=[];
+ const queryEligible=rankCandidates(plan,ordinaryRows,{limit:40,onReject:(code,candidate)=>{rankRejectionCounts[code]=Math.min(1000000,rankRejectionCounts[code]+1);if(captureEnabled)appendRankerRejectionSample(rankRejectionSamples,{candidate,queryKind:rankerRejectionCapture.queryKind,reasonCode:code,pairOffset:rankerRejectionCapture.pairOffset},rankerRejectionCapture.limit);}});
  const directKeys=new Set(queryEligible.map(candidateKey));
  const semanticQueries=new Set(plan.variants.filter(variant=>variant.source==='semantic').map(variant=>variant.query.toLocaleLowerCase()));
  const semanticCandidates=ordinaryRows.filter(candidate=>semanticQueries.has(String(candidate.matchedQuery??'').toLocaleLowerCase())&&!directKeys.has(candidateKey(candidate))&&hasSafeLink(candidate))
@@ -94,5 +97,5 @@ export async function runNexusSearch({query,profile={},activeIntent=null,intelli
  const observedAt=new Date(clock()).toISOString();
  const observations=selected.map(c=>normalizeObservation({provider:c.provider??c.source??'unknown',sourceId:c.url?null:`${c.provider??c.source??'unknown'}:${c.title??'untitled'}`,url:c.url,canonicalUrl:c.canonicalUrl,title:c.title,body:c.body,publishedAt:c.publishedAt,language:c.language??c.lang??null,contentType:c.category??'document'},{observedAt}));
  const results=selected.map((c,i)=>({...c,observationId:observations[i].id}));
- return {query,intent,discoveryAngles:intent.discoveryAngles??[],results,observations,diagnostics:{providerRuns:retrieval.providerRuns,retrieved:retrieval.results.length,rejectedInvalidUrl,rejectedByIntent,rankRejectionCounts,deterministicEligible:deterministic.length,semanticRetrieved:ordinaryRows.filter(candidate=>semanticQueries.has(String(candidate.matchedQuery??'').toLocaleLowerCase())).length,semanticEligible:semanticCandidates.length,semanticAccepted:aiResults.filter(candidate=>candidate.semanticRetrieved).length,geoContextRetrieved:geoRows.length,geoContextMatched:geoEligible.length,finalCount:results.length,personalContextApplied:hasPersonalContext,aiModel:intelligence.model,aiProviders:{query:understanding.runtime?.provider??intelligence.provider??null,evaluator:judged.runtime?.provider??intelligence.provider??null},rankingMode:(judged.runtime?.provider??intelligence.provider)==='free-baseline'?'deterministic_fallback':aiResults.length?'ai':explicitlyJudgedIds.size?'ai_rejected':'deterministic_fallback',rerankError:judged.error??null,usage:{understanding:understanding.usage,reranking:judged.usage}}};
+ return {query,intent,discoveryAngles:intent.discoveryAngles??[],results,observations,diagnostics:{providerRuns:retrieval.providerRuns,retrieved:retrieval.results.length,rejectedInvalidUrl,rejectedByIntent,rankRejectionCounts,...(captureEnabled?{rankRejectionSamples}:{}),deterministicEligible:deterministic.length,semanticRetrieved:ordinaryRows.filter(candidate=>semanticQueries.has(String(candidate.matchedQuery??'').toLocaleLowerCase())).length,semanticEligible:semanticCandidates.length,semanticAccepted:aiResults.filter(candidate=>candidate.semanticRetrieved).length,geoContextRetrieved:geoRows.length,geoContextMatched:geoEligible.length,finalCount:results.length,personalContextApplied:hasPersonalContext,aiModel:intelligence.model,aiProviders:{query:understanding.runtime?.provider??intelligence.provider??null,evaluator:judged.runtime?.provider??intelligence.provider??null},rankingMode:(judged.runtime?.provider??intelligence.provider)==='free-baseline'?'deterministic_fallback':aiResults.length?'ai':explicitlyJudgedIds.size?'ai_rejected':'deterministic_fallback',rerankError:judged.error??null,usage:{understanding:understanding.usage,reranking:judged.usage}}};
 }
