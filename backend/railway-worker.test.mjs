@@ -667,23 +667,25 @@ test('regular English plurals resolve duplicate source contexts without promotin
   ['city maps','flood planning','Flood planning uses cityscapes and maps.',false],
   ['whale songs','seismic imaging','Seismic imaging of the oceanic crust.',false]
  ];
- const submitted=[];
- for(const [left,right,text] of examples){
+ const submitted={cross_interest:[],single_interest:[]};
+ for(const origin of Object.keys(submitted))for(const [left,right,text] of examples){
   const candidate={title:right,url:'https://fixture.invalid/item',primarySourceText:text};
   const intentions=[{title:right,status:'active'}],ordinary=buildPerInterestJudgeGroups([{id:'b',topic:right}],new Map([['b',[candidate]]]),intentions,{idPrefix:'ordinary'});
   assert.equal(ordinary.length,1);
-  const candidates=selectPairCandidates([], [candidate],2,[candidate],left,right,{requirePrimarySourceText:true});
+  const candidates=selectPairCandidates([], [candidate],2,origin==='cross_interest'?[candidate]:[],left,right,{requirePrimarySourceText:true});
+  assert.deepEqual(candidates.map(item=>item.queryOrigin),[origin]);
   const groups=buildWorkerJudgeGroups(ordinary,[{id:'0',interestA:left,interestB:right,candidates}],{intentions});
   const judge=createBridgeDiscovery({judgeProviderConfig:{provider:'openai',model:'fixture',apiKey:'fixture',baseUrl:'https://judge.invalid/v1',inputMicroUsdPer1kTokens:1,outputMicroUsdPer1kTokens:1},
    budgetStore:{reserve:async()=>({id:'fixture'}),settle:async()=>({settled:true}),release:async()=>{}},fetchImpl:async(_,init)=>{
     const rows=JSON.parse(JSON.parse(init.body).messages.at(-1).content).candidates;
     assert.equal(rows.length,1);assert.equal(rows[0].sourceText,text);
-    submitted.push([rows[0].interestA,rows[0].interestB]);
+    submitted[origin].push([rows[0].interestA,rows[0].interestB]);
     return Response.json({choices:[{message:{content:'{"results":[]}'}}]});
    }});
   assert.deepEqual(await judge.judgeBatch(groups),[]);
  }
- assert.deepEqual(submitted,examples.map(([left,right,,paired])=>paired?[left,right]:[right,'']));
+ const expected=examples.map(([left,right,,paired])=>paired?[left,right]:[right,'']);
+ for(const [origin,rows] of Object.entries(submitted))assert.deepEqual(rows,expected,origin);
 });
 
 test('profile interest pool deduplicates repeated topics and respects the bounded worker limit',()=>{

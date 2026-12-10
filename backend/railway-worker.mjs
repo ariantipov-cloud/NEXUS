@@ -267,10 +267,11 @@ export function buildWorkerJudgeGroups(ordinaryGroups,pairs,{intentions=[],locat
   const group={id,interestA,interestB,bridge,location,candidates:[]},individual=[];
   pairGroups.push(group);
   for(const candidate of candidates){
-   const text=sourceTextFor(candidate),supported=interestBridgeEvidence(interestA,interestB,[text]).matched;
+   const text=sourceTextFor(candidate);
+   const supported=interestBridgeEvidence(interestA,interestB,[text]).matched||coversRegularPluralsInStatement(interestA,interestB,text);
    // Use lexical evidence only to choose among competing contexts, never as a judge verdict.
    if(supported)offer(group,candidate,3);
-   else if(candidate.queryOrigin==='cross_interest'||!intentions?.length)offer(group,candidate,coversRegularPluralsInStatement(interestA,interestB,text)?3:1);
+   else if(candidate.queryOrigin==='cross_interest'||!intentions?.length)offer(group,candidate,1);
    else individual.push(candidate);
   }
   singles.push(...buildSingleInterestJudgeGroups(individual,intentions,{idPrefix:'ordinary-pair-'+id,location}));
