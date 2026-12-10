@@ -221,6 +221,49 @@ test('staging Search API rank rejection summaries contain only bounded allowlist
  for(const forbidden of [privateReason,'https://example.test/private','primarySourceText','PRIVATE SEARCH INTENT'])assert.equal(line.includes(forbidden),false,forbidden);
  assert.equal(formatStagingWorkerCompletionLog('74',{searchApiStages:summary},{RAILWAY_ENVIRONMENT_NAME:'production'}),null);
 });
+test('staging pair search diagnostics correlate safe provider and rank counts by offset',async()=>{
+ const diagnostics=createRetrievalFlowDiagnostics(),privateQuery='PRIVATE PAIR QUERY',privateUrl='https://example.test/private',privateText='PRIVATE SOURCE BODY';
+ const searchApi=createSearchApiClient({apiUrl:'https://search.test',token:'test-only',fetchImpl:async rawUrl=>{
+  assert.equal(new URL(rawUrl).searchParams.has('pairOffset'),false,'pair offset remains local to the Worker');
+  return new Response(JSON.stringify({results:[],diagnostics:{providerRuns:[
+   {provider:'github',query:privateQuery,count:12,error:null,url:privateUrl},
+   {provider:'gdelt',query:privateQuery,count:0,error:{name:'TimeoutError',message:'PRIVATE ERROR '+privateUrl}}
+  ],retrieved:12,rejectedInvalidUrl:0,rejectedByIntent:0,rankRejectionCounts:{score_insufficient_topic_evidence:10,score_topic_not_visible_in_title:2,PRIVATE_REASON:99},deterministicEligible:0,semanticRetrieved:0,semanticEligible:0,finalCount:0,query:privateQuery,url:privateUrl,primarySourceText:privateText,score:.99}}),{status:200,headers:{'content-type':'application/json'}});
+ }});
+ await searchApi.search(privateQuery,{onProviderRuns:(runs,stages)=>{
+  diagnostics.recordProviderRuns(runs,'pair_expanded',2);
+  diagnostics.recordSearchApiStages(stages,'pair_expanded',2);
+ }});
+ diagnostics.recordProviderRuns([{provider:'github',query:privateQuery,count:1,error:null}],'pair_primary',2);
+ diagnostics.recordSearchApiStages({retrieved:1,deterministicEligible:1,semanticEligible:0,finalCount:1,query:privateQuery},'pair_primary',2);
+ diagnostics.recordProviderRuns([{provider:'github',query:privateQuery,count:3,error:null}],'pair_expanded',4);
+ diagnostics.recordSearchApiStages({retrieved:3,rejectedByIntent:1,deterministicEligible:2,finalCount:2},'pair_expanded',4);
+ diagnostics.recordProviderRuns([{provider:'github',query:privateQuery,count:5,error:null}],'interest',2);
+ diagnostics.recordProviderRuns([{provider:'github',query:privateQuery,count:8,error:null}],'pair_expanded','7');
+ const summary=diagnostics.searchApiPairStageSummary();
+ assert.deepEqual(summary,[
+  {pairOffset:2,queries:[
+   {queryKind:'pair_expanded',providers:[
+    {provider:'gdelt',calls:1,results:0,errorCount:1,errorCodes:[{code:'timeout',count:1}]},
+    {provider:'github',calls:1,results:12,errorCount:0,errorCodes:[]}
+   ],retrieved:12,rejectedInvalidUrl:0,rejectedByIntent:0,rankRejectionCounts:{score_insufficient_topic_evidence:10,score_topic_not_visible_in_title:2},deterministicEligible:0,semanticRetrieved:0,semanticEligible:0,finalCount:0},
+   {queryKind:'pair_primary',providers:[{provider:'github',calls:1,results:1,errorCount:0,errorCodes:[]}],retrieved:1,rejectedInvalidUrl:0,rejectedByIntent:0,rankRejectionCounts:{},deterministicEligible:1,semanticRetrieved:0,semanticEligible:0,finalCount:1}
+  ]},
+  {pairOffset:4,queries:[{queryKind:'pair_expanded',providers:[{provider:'github',calls:1,results:3,errorCount:0,errorCodes:[]}],retrieved:3,rejectedInvalidUrl:0,rejectedByIntent:1,rankRejectionCounts:{},deterministicEligible:2,semanticRetrieved:0,semanticEligible:0,finalCount:2}]}
+ ]);
+ const line=formatStagingWorkerCompletionLog('76',{pairSearchApiStages:summary},{RAILWAY_ENVIRONMENT_NAME:'staging'});
+ assert.ok(line);
+ const logged=JSON.parse(line.slice('NEXUS_WORKER completed '.length));
+ const expectedLogged=summary.map(({pairOffset,queries})=>({pairOffset,queries:queries.map(({rankRejectionCounts,...query})=>({...query,...(Object.keys(rankRejectionCounts).length?{rankRejectionCounts}:{})}))}));
+ assert.deepEqual(logged.pairSearchApiStages,expectedLogged);
+ for(const forbidden of [privateQuery,privateUrl,privateText,'PRIVATE_REASON','"score":','primarySourceText','"query"','"url"'])assert.equal(line.includes(forbidden),false,forbidden);
+ assert.equal(formatStagingWorkerCompletionLog('76',{pairSearchApiStages:summary},{RAILWAY_ENVIRONMENT_NAME:'production'}),null);
+ const bounded=createRetrievalFlowDiagnostics();
+ for(let pairOffset=0;pairOffset<8;pairOffset++)bounded.recordSearchApiStages({retrieved:pairOffset+1},'pair_primary',pairOffset);
+ assert.deepEqual(bounded.searchApiPairStageSummary().map(row=>row.pairOffset),[0,1,2,3,4,5],'pair detail is capped at six offsets');
+ const cappedLine=formatStagingWorkerCompletionLog('76',{pairSearchApiStages:bounded.searchApiPairStageSummary()},{RAILWAY_ENVIRONMENT_NAME:'staging'});
+ assert.equal(JSON.parse(cappedLine.slice('NEXUS_WORKER completed '.length)).pairSearchApiStages.length,6);
+});
 test('staging worker completion log emits only allowlisted counters and digests',()=>{
  const privateQuery='PRIVATE SEARCH QUERY',privateKey='PRIVATE INTERNAL TOKEN',digest=hashStagingProviderQuery(privateQuery,privateKey),evaluationDigest='d'.repeat(64);
  const line=formatStagingWorkerCompletionLog('73',{
