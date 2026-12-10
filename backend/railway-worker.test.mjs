@@ -644,3 +644,20 @@ test('staging search logs aggregate providerRuns without copying queries or erro
  const safeLog=JSON.stringify(diagnostics.searchApiProviderSummary());
  assert.doesNotMatch(safeLog,/private|secret|https?:|prompt|snippet|title|source text/i);
 });
+
+test('staging completion forwards only numeric Search API stage diagnostics',async()=>{
+ const diagnostics=createRetrievalFlowDiagnostics(),privateQuery='PRIVATE SEARCH QUERY',privateText='PRIVATE SOURCE TEXT',privateUrl='https://private.example/source';
+ const payload={results:[],diagnostics:{
+  providerRuns:[{provider:'github',query:privateQuery,count:26,durationMs:80,url:privateUrl}],
+  retrieved:26,rejectedInvalidUrl:2,rejectedByIntent:20,deterministicEligible:1,semanticRetrieved:4,semanticEligible:0,finalCount:0,
+  query:privateQuery,userId:'PRIVATE USER',sourceText:privateText,apiKey:'PRIVATE KEY'
+ }};
+ const client=createSearchApiClient({apiUrl:'https://nexus.example',token:'PRIVATE TOKEN',fetchImpl:async()=>new Response(JSON.stringify(payload),{status:200,headers:{'content-type':'application/json'}})});
+ const rows=await client.search(privateQuery,{onProviderRuns:(runs,stages)=>{diagnostics.recordProviderRuns(runs,'pair_expanded');diagnostics.recordSearchApiStages(stages,'pair_expanded');}});
+ assert.equal(rows.length,0);
+ const line=formatStagingWorkerCompletionLog('51',{searchApiStages:diagnostics.searchApiStageSummary()},{RAILWAY_ENVIRONMENT_NAME:'staging'});
+ const logged=JSON.parse(line.slice('NEXUS_WORKER completed '.length));
+ assert.deepEqual(logged.searchApiStages,[{queryKind:'pair_expanded',retrieved:26,rejectedInvalidUrl:2,rejectedByIntent:20,deterministicEligible:1,semanticRetrieved:4,semanticEligible:0,finalCount:0}]);
+ for(const forbidden of [privateQuery,privateText,privateUrl,'PRIVATE USER','PRIVATE KEY','PRIVATE TOKEN','"sourceText"','"userId"','"apiKey"'])assert.equal(line.includes(forbidden),false,forbidden);
+ assert.equal(formatStagingWorkerCompletionLog('51',{searchApiStages:diagnostics.searchApiStageSummary()},{RAILWAY_ENVIRONMENT_NAME:'production'}),null);
+});

@@ -368,6 +368,7 @@ export function createRetrievalFlowDiagnostics({includeQueryDigests=false,queryD
  const providers=new Map();
  const searchApiProviders=new Map();
  const searchApiQueryKindProviders=new Map();
+ const searchApiStageByQueryKind=new Map();
  const providerName=value=>{const raw=String(value??'unknown').toLocaleLowerCase();return /^[a-z][a-z0-9_-]{0,31}$/.test(raw)?raw:'other';};
  const providerFor=item=>{
   return providerName(item?.provider??item?.source??'unknown');
@@ -434,8 +435,16 @@ export function createRetrievalFlowDiagnostics({includeQueryDigests=false,queryD
     }
    }
   },
+  recordSearchApiStages(diagnostics={},queryKind=null){
+   if(!SEARCH_DIAGNOSTIC_QUERY_KINDS.has(queryKind))return;
+   const key=queryKind;
+   if(!searchApiStageByQueryKind.has(key))searchApiStageByQueryKind.set(key,{queryKind,retrieved:0,rejectedInvalidUrl:0,rejectedByIntent:0,deterministicEligible:0,semanticRetrieved:0,semanticEligible:0,finalCount:0});
+   const entry=searchApiStageByQueryKind.get(key);
+   for(const field of ['retrieved','rejectedInvalidUrl','rejectedByIntent','deterministicEligible','semanticRetrieved','semanticEligible','finalCount'])addBounded(entry,field,boundedMetric(diagnostics?.[field],1000000));
+  },
   searchApiProviderSummary(){return[...searchApiProviders.values()].map(entry=>({provider:entry.provider,calls:entry.calls,results:entry.results,durationMs:entry.durationMs,errorCount:[...entry.errorCounts.values()].reduce((sum,count)=>sum+count,0),errorCodes:[...entry.errorCounts.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([code,count])=>({code,count}))})).sort((a,b)=>a.provider.localeCompare(b.provider));},
   searchApiQueryKindSummary(){return[...searchApiQueryKindProviders.values()].map(entry=>({...entry})).sort((a,b)=>a.queryKind.localeCompare(b.queryKind)||a.provider.localeCompare(b.provider));},
+  searchApiStageSummary(){return[...searchApiStageByQueryKind.values()].sort((a,b)=>a.queryKind.localeCompare(b.queryKind)).map(entry=>({...entry}));},
   snapshot(){return[...providers.values()].map(entry=>({provider:entry.provider,fetched:entry.fetched,hasPrimarySourceText:entry.hasPrimarySourceText,uniqueCandidates:entry.urls.size,eligibleAfterPrefilter:entry.eligibleAfterPrefilter.size,sentToJudge:entry.sentToJudge.size,accepted:entry.accepted.size})).sort((a,b)=>a.provider.localeCompare(b.provider));}
  };
 }
@@ -457,6 +466,11 @@ export function formatStagingWorkerCompletionLog(runId,details={},env=process.en
  const safeProvider=value=>{const name=String(value??'').toLocaleLowerCase();return /^[a-z][a-z0-9_-]{0,31}$/.test(name)?name:'other';};
  const safePairs=(Array.isArray(details.pairDiagnostics)?details.pairDiagnostics:[]).slice(0,6).map(row=>({pairOffset:safeCount(row?.pairOffset),pairCount:safeCount(row?.pairCount),selectedPairCount:safeCount(row?.selectedPairCount),candidateSources:Object.fromEntries(['left','right','synergy','expanded'].map(key=>[key,safeCount(row?.candidateSources?.[key])])),uniqueCandidates:safeCount(row?.uniqueCandidates),ordinaryPrepared:safeCount(row?.ordinaryPrepared),prepared:safeCount(row?.prepared)}));
  const safeProviders=(Array.isArray(details.searchApiProviders)?details.searchApiProviders:[]).slice(0,16).map(row=>({provider:safeProvider(row?.provider),calls:safeCount(row?.calls),results:safeCount(row?.results),durationMs:safeCount(row?.durationMs),errorCount:safeCount(row?.errorCount),errorCodes:(Array.isArray(row?.errorCodes)?row.errorCodes:[]).slice(0,8).map(error=>({code:/^[a-z0-9_-]{1,32}$/.test(String(error?.code??''))?String(error.code):'provider_error',count:safeCount(error?.count)}))}));
+ const safeSearchApiStages=(Array.isArray(details.searchApiStages)?details.searchApiStages:[]).slice(0,3).flatMap(row=>{
+  const queryKind=String(row?.queryKind??'');
+  if(!SEARCH_DIAGNOSTIC_QUERY_KINDS.has(queryKind))return[];
+  return[{queryKind,...Object.fromEntries(['retrieved','rejectedInvalidUrl','rejectedByIntent','deterministicEligible','semanticRetrieved','semanticEligible','finalCount'].map(field=>[field,safeCount(row?.[field])]))}];
+ });
  const queryKindLine=formatStagingSearchQueryKindLog(details.searchApiQueryKinds,env),safeQueryKinds=queryKindLine?JSON.parse(queryKindLine.slice('NEXUS_SEARCH_QUERY_KIND '.length)):[];
  for(const row of safeQueryKinds){
   row.runId=safeRunId;
@@ -465,7 +479,7 @@ export function formatStagingWorkerCompletionLog(runId,details={},env=process.en
  }
  const safeDecisions=(Array.isArray(details.judgeDecisionDiagnostics)?details.judgeDecisionDiagnostics:[]).slice(0,RUN_JUDGE_DECISION_LIMIT).map(row=>({runId:safeRunId,provider:safeProvider(row?.provider),candidateHash:typeof row?.candidateHash==='string'&&/^[a-f0-9]{16}$/.test(row.candidateHash)?row.candidateHash:null,sourceTextHash:typeof row?.sourceTextHash==='string'&&/^[a-f0-9]{64}$/.test(row.sourceTextHash)?row.sourceTextHash:null,evaluationDigest:typeof row?.evaluationDigest==='string'&&/^[a-f0-9]{64}$/i.test(row.evaluationDigest)?row.evaluationDigest.toLowerCase():null,cacheOutcome:['hit','miss','disabled','unknown'].includes(row?.cacheOutcome)?row.cacheOutcome:'unknown',pairOffset:Number.isSafeInteger(row?.pairOffset)&&row.pairOffset>=0?row.pairOffset:null,pairCount:Number.isSafeInteger(row?.pairCount)&&row.pairCount>=0?row.pairCount:null,relevant:typeof row?.relevant==='boolean'?row.relevant:null,score:row?.score===null||row?.score===undefined?null:Number.isFinite(Number(row.score))?Number(Math.max(0,Math.min(1,Number(row.score))).toFixed(3)):null,quoteMatchesSource:typeof row?.quoteMatchesSource==='boolean'?row.quoteMatchesSource:null,accepted:row?.accepted===true,reasonCode:RUN_JUDGE_REASON_CODES.has(row?.reasonCode)?row.reasonCode:'not_accepted'}));
  const stats=details.bridgeStats??{};
- return 'NEXUS_WORKER completed '+JSON.stringify({runId:safeRunId,status:details.status==='partial'?'partial':'success',users:safeCount(details.users),interests:safeCount(details.interests),individualQueries:safeCount(details.individualQueries),individualResults:safeCount(details.individualResults),synergyQueries:safeCount(details.synergyQueries),synergyResults:safeCount(details.synergyResults),bridgePlans:safeCount(details.bridgePlans),bridgeCandidatesPrepared:safeCount(details.bridgeCandidatesPrepared),bridgeJudged:safeCount(details.bridgeJudged),bridgeAccepted:safeCount(details.bridgeAccepted),pairDiagnostics:safePairs,searchApiProviders:safeProviders,searchApiQueryKinds:safeQueryKinds,judgeDecisionDiagnostics:safeDecisions,cache:{hits:safeCount(stats.judgeRejectionCacheHits),misses:safeCount(stats.judgeRejectionCacheMisses),stored:safeCount(stats.judgeRejectionCacheStored),errors:safeCount(stats.judgeRejectionCacheErrors)},errorCount:safeCount(details.errorCount)});
+ return 'NEXUS_WORKER completed '+JSON.stringify({runId:safeRunId,status:details.status==='partial'?'partial':'success',users:safeCount(details.users),interests:safeCount(details.interests),individualQueries:safeCount(details.individualQueries),individualResults:safeCount(details.individualResults),synergyQueries:safeCount(details.synergyQueries),synergyResults:safeCount(details.synergyResults),bridgePlans:safeCount(details.bridgePlans),bridgeCandidatesPrepared:safeCount(details.bridgeCandidatesPrepared),bridgeJudged:safeCount(details.bridgeJudged),bridgeAccepted:safeCount(details.bridgeAccepted),pairDiagnostics:safePairs,searchApiProviders:safeProviders,searchApiQueryKinds:safeQueryKinds,searchApiStages:safeSearchApiStages,judgeDecisionDiagnostics:safeDecisions,cache:{hits:safeCount(stats.judgeRejectionCacheHits),misses:safeCount(stats.judgeRejectionCacheMisses),stored:safeCount(stats.judgeRejectionCacheStored),errors:safeCount(stats.judgeRejectionCacheErrors)},errorCount:safeCount(details.errorCount)});
 }
 export function isStagingRetrievalDebugEnabled(env=process.env){
  return env?.NEXUS_DEBUG_RETRIEVAL_FLOW==='true'&&env?.RAILWAY_ENVIRONMENT_NAME==='staging';
@@ -507,7 +521,15 @@ export function createSearchApiClient({apiUrl,token,fetchImpl=fetch,timeoutMs=45
     throw new Error('search_api_http_'+response.status+(detail?' '+detail:''));
    }
    const data=await response.json();
-   if(typeof onProviderRuns==='function')onProviderRuns(data?.diagnostics?.providerRuns);
+   if(typeof onProviderRuns==='function')onProviderRuns(data?.diagnostics?.providerRuns,{
+    retrieved:data?.diagnostics?.retrieved,
+    rejectedInvalidUrl:data?.diagnostics?.rejectedInvalidUrl,
+    rejectedByIntent:data?.diagnostics?.rejectedByIntent,
+    deterministicEligible:data?.diagnostics?.deterministicEligible,
+    semanticRetrieved:data?.diagnostics?.semanticRetrieved,
+    semanticEligible:data?.diagnostics?.semanticEligible,
+    finalCount:data?.diagnostics?.finalCount
+   });
    const results=Array.isArray(data.results)?data.results:[];
    return results.map(row=>({...row,url:row.url??row.canonicalUrl??row.link??row.href??row.sourceUrl??''}));
   }
@@ -516,7 +538,7 @@ export function createSearchApiClient({apiUrl,token,fetchImpl=fetch,timeoutMs=45
 let searchShapeLogged=false;
 const searchClient=createSearchApiClient({apiUrl:API_URL,token:INTERNAL_TOKEN});
 async function search(query,retrievalDiagnostics=null,queryKind='interest'){
- const results=await searchClient.search(query,{onProviderRuns:runs=>retrievalDiagnostics?.recordProviderRuns(runs,queryKind)});
+ const results=await searchClient.search(query,{onProviderRuns:(runs,stages)=>{retrievalDiagnostics?.recordProviderRuns(runs,queryKind);if(isStagingSearchProviderDiagnosticsEnabled(process.env))retrievalDiagnostics?.recordSearchApiStages(stages,queryKind);}});
  retrievalDiagnostics?.recordFetched(results,queryKind);
  if(results.length&&!searchShapeLogged){
   searchShapeLogged=true;
@@ -754,7 +776,7 @@ export async function run(){
   details.judgeDecisionDiagnostics=judgeDecisionDiagnostics;
   await client.query("UPDATE nexus_worker_runs SET status=$2,finished_at=NOW(),details=$3 WHERE id=$1",[runId,errors.length?'partial':'success',JSON.stringify(details)]);
   const queryKindLog=formatStagingSearchQueryKindLog(details.searchApiQueryKinds,process.env);if(queryKindLog)console.log(queryKindLog);
-  const safeWorkerLog=formatStagingWorkerCompletionLog(runId,{...details,status:errors.length?'partial':'success',errorCount:errors.length},process.env);
+  const safeWorkerLog=formatStagingWorkerCompletionLog(runId,{...details,searchApiStages:retrievalDiagnostics.searchApiStageSummary(),status:errors.length?'partial':'success',errorCount:errors.length},process.env);
   console.log(safeWorkerLog??('NEXUS_WORKER completed '+JSON.stringify(details)));
  }catch(error){
   if(runId!==null)await client.query("UPDATE nexus_worker_runs SET status='failed',finished_at=NOW(),error=$2 WHERE id=$1",[runId,String(error).slice(0,1000)]).catch(()=>{});
