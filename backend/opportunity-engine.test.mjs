@@ -98,6 +98,34 @@ test('opportunity fingerprints survive new observation IDs for the same semantic
  assert.equal(a.candidateKey,b.candidateKey);
 });
 
+test('title-only role pairs keep a source-bound identity and change when the source claim changes',()=>{
+ const demandRow={id:'title-demand',url:'https://demand.test/claim',title:'Cyclists need safer route planning',domains:['sports'],demandSignals:['unmet_need'],entities:['route planning']};
+ const supplyRow={id:'title-supply',url:'https://supply.test/tool',title:'Mapping tool supports route planning',domains:['software'],supplySignals:['technology'],entities:['route planning']};
+ const getPair=rows=>generateOpportunityCandidates({signals:rows}).find(x=>x.identityKey?.startsWith('opportunity-identity-v1:'));
+ const first=getPair([demandRow,supplyRow]),same=getPair([{...demandRow},{...supplyRow}]),reimported=getPair([{...demandRow,id:'new-demand-id'},{...supplyRow,id:'new-supply-id'}]),changed=getPair([{...demandRow,title:'Astronomers need route planning for pulsar timing corrections'},supplyRow]);
+ assert.ok(first);
+ assert.equal(first.identityEvidenceStatus,'source_reference_only');
+ assert.equal(first.identityKey,same.identityKey);
+ assert.equal(first.identityKey,reimported.identityKey,'a stable URL and title survive a re-import with a new observation ID');
+ assert.notEqual(first.identityKey,changed.identityKey,'a changed title at the same canonical URL must not inherit the old identity');
+ const noUrl=[{...demandRow,id:'id-only-demand',url:undefined},{...supplyRow,id:'id-only-supply',url:undefined}],noUrlChanged=[{...noUrl[0],id:'new-id-only-demand'},{...noUrl[1],id:'new-id-only-supply'}];
+ assert.notEqual(getPair(noUrl)?.identityKey,getPair(noUrlChanged)?.identityKey,'observation IDs are only the last fallback when no source URL exists');
+});
+
+test('source-bound pair identity is stable for identical evidence but fragments on new or updated evidence',()=>{
+ const demandBase={id:'cycle-demand-a',url:'https://demand-a.test/claim',title:'Cyclists need safer route planning',summary:'Cycling clubs report a recurring route planning gap before group events.',domains:['sports'],demandSignals:['unmet_need'],entities:['route planning']};
+ const supplyBase={id:'cycle-supply-a',url:'https://supply-a.test/tool',title:'Mapping tool supports route planning',summary:'A mapping tool supports safer route planning for group rides.',domains:['software'],supplySignals:['technology'],entities:['route planning']};
+ const getPair=rows=>generateOpportunityCandidates({signals:rows}).find(x=>x.identityKey?.startsWith('opportunity-identity-v1:'));
+ const original=getPair([demandBase,supplyBase]);
+ const identicalNewIds=getPair([{...demandBase,id:'cycle-demand-b',url:'https://publisher-b.test/claim'},{...supplyBase,id:'cycle-supply-b',url:'https://publisher-b.test/tool'}]);
+ const independentParaphrase=getPair([{...demandBase,id:'cycle-demand-c',url:'https://publisher-c.test/claim',title:'Cycling groups struggle to plan safer event routes',summary:'Clubs describe recurring difficulty choosing safe routes.'},supplyBase]);
+ const updatedVersion=getPair([{...demandBase,summary:demandBase.summary+' Members now describe additional detours near construction sites.'},supplyBase]);
+ assert.ok(original&&identicalNewIds&&independentParaphrase&&updatedVersion);
+ assert.equal(original.identityKey,identicalNewIds.identityKey,'new observation IDs and URLs do not change identity when the available role content is identical');
+ assert.notEqual(original.identityKey,independentParaphrase.identityKey,'paraphrased independent evidence is not assumed semantically equivalent');
+ assert.notEqual(original.identityKey,updatedVersion.identityKey,'an updated source version does not inherit feedback from an unverified prior claim');
+});
+
 test('opportunity validation counts publisher domains rather than provider aliases as independent sources',()=>{
  const left={...demand,id:'demand-syndicated',provider:'google-news',publisherDomain:'publisher.example'};
  const right={...supply,id:'supply-syndicated',provider:'gdelt',url:'https://www.publisher.example/story/2'};
@@ -115,6 +143,7 @@ test('Russian inflections produce a traceable temporal opportunity hypothesis',a
   {id:'ru-c',provider:'travel-forum',url:'https://travel.test/c',publishedAt:new Date(base-1*86400000).toISOString(),title:'Отели сообщают о растущем спросе на автоматизацию обслуживания',summary:'Нужны недорогие многоязычные решения для гостей',domains:['tourism','software']}
  ];
  const result=await createOpportunityEngine().discover({signals:rows,profile:{privacy:{allowProfileLearning:true}},now:base});
+ const candidates=generateOpportunityCandidates({signals:rows});
  const item=result.items.find(x=>x.kind==='temporal_constellation');
  assert.ok(item,'expected a multi-source temporal constellation');
  assert.ok(item.evidence.length>=3);
@@ -122,6 +151,12 @@ test('Russian inflections produce a traceable temporal opportunity hypothesis',a
  assert.ok(item.hypothesis.observedPattern);
  assert.ok(item.explanations.some(x=>x.code==='observed_pattern'));
  assert.ok(item.hypothesis.sourceSignals.every(x=>x.url));
+ const rolePair=candidates.find(x=>x.identityKey?.startsWith('opportunity-identity-v1:'));
+ const constellation=candidates.find(x=>x.kind==='temporal_constellation');
+ assert.ok(rolePair&&constellation);
+ assert.notEqual(rolePair.identityKey,constellation.identityKey);
+ assert.deepEqual(new Set(rolePair.signalIds),new Set(['ru-a','ru-b']));
+ assert.deepEqual(new Set(constellation.signalIds),new Set(rows.map(x=>x.id)));
 });
 
 test('candidate generator promotes a three-source cross-domain intersection',()=>{
@@ -150,8 +185,13 @@ test('opportunity engine validates a multi-source cross-domain intersection thro
  const result=await createOpportunityEngine().discover({signals,now:base});
  const item=result.items.find(x=>x.candidateVariants?.includes('cross_domain:multi_source_intersection'));
  assert.ok(item);
- assert.equal(item.kind,'market_gap');
+ assert.equal(item.kind,'cross_domain');
  assert.ok(item.candidateVariants.includes('cross_domain:multi_source_intersection'));
+ const pairItems=result.items.filter(x=>x.identityKey?.startsWith('opportunity-identity-v1:'));
+ assert.equal(pairItems.length,2,'two distinct demand claims remain separate from their three-source synthesis');
+ assert.equal(new Set(pairItems.map(x=>x.identityKey)).size,2);
+ assert.ok(pairItems.every(x=>x.signalIds.length===2));
+ assert.ok(pairItems.every(x=>x.identityKey!==item.identityKey));
  assert.ok(item.validated);
  assert.ok(item.hypothesis.statement);
  assert.equal(result.diagnostics.crossDomainIntersections,1);
@@ -263,17 +303,27 @@ test('explicitly contradictory reports cannot be reclassified as fresh demand or
  assert.equal(extracted.supply.length,0);
 });
 
-test('near-duplicate demand-supply and multi-domain candidates consolidate into one evidence group',()=>{
+test('same role pair keeps its variants while broad shared entities do not merge distinct demands',()=>{
  const rows=[
   {id:'merge-need',publisherDomain:'hotel-operators.example',title:'Hotels need affordable multilingual guest support automation',domains:['tourism'],demandSignals:['unmet_need'],entities:['guest support']},
   {id:'merge-cap',publisherDomain:'api-research.example',title:'Translation API automates multilingual guest support',domains:['software'],supplySignals:['technology'],entities:['guest support']},
   {id:'merge-market',publisherDomain:'clinic-network.example',title:'Clinics need multilingual patient communication',domains:['healthcare'],demandSignals:['unmet_need'],entities:['guest support']}
  ];
  const candidates=generateOpportunityCandidates({signals:rows});
- assert.equal(candidates.length,1);
- assert.ok(candidates[0].candidateVariants.includes('cross_domain:multi_source_intersection'));
- assert.deepEqual(new Set(candidates[0].signalIds),new Set(rows.map(x=>x.id)));
- assert.equal(candidates[0].evidence.length,3);
+ const pairs=candidates.filter(x=>x.identityKey?.startsWith('opportunity-identity-v1:'));
+ assert.equal(pairs.length,2);
+ assert.equal(new Set(pairs.map(x=>x.identityKey)).size,2);
+ const hotelPair=pairs.find(x=>x.signalIds.includes('merge-need'));
+ assert.ok(hotelPair.candidateVariants.includes('supply_demand_match:demand_to_capability'));
+ assert.ok(hotelPair.candidateVariants.includes('market_gap:demand_gap'));
+ assert.deepEqual(new Set(hotelPair.signalIds),new Set(['merge-need','merge-cap']));
+ assert.equal(new Set(hotelPair.evidence.map(x=>x.id)).size,hotelPair.evidence.length,'pair variants must not duplicate evidence rows');
+ const synthesis=candidates.find(x=>x.candidateVariants?.includes('cross_domain:multi_source_intersection'));
+ assert.ok(synthesis);
+ assert.ok(pairs.every(x=>x.identityKey!==synthesis.identityKey));
+ assert.deepEqual(new Set(synthesis.signalIds),new Set(rows.map(x=>x.id)));
+ assert.deepEqual(new Set(synthesis.domains),new Set(['tourism','software','healthcare']));
+ assert.equal(synthesis.evidence.length,3);
 });
 
 test('keyword-only demand and supply signals never become validated or actionable',()=>{
