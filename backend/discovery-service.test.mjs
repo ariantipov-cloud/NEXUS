@@ -1,6 +1,36 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createDiscoveryService} from './discovery-service.mjs';
+import {hashPrimarySourceText} from './bridge-discovery.mjs';
+
+test('current verified pairs reach the personal feed without changing the opportunity scan or learning from opted-out feedback',async()=>{
+ const body='A recording of oscillations can locate a hidden fracture.',hash=hashPrimarySourceText(body);
+ const pair={id:'p',url:'https://fixture.test/report',title:'Lab report',body,summary:body,sourceType:'github'};
+ const ordinary={id:'o',url:'https://fixture.test/news',title:'acoustics newsletter',body:'An acoustics field note.',verifiedPair:true};
+ const annotation={code:'openai_bridge_evaluation',evaluator:'openai',score:.94,quote:body,text:'A checked connection.',sourceUrl:pair.url,pairBinding:{topics:['acoustics','inspection'],location:null,sourceTextHash:hash}};
+ let learning=false,events=[],hidden=[],expired=false,sourceHash=hash,exclusions=[],scans=[],lookups=0;
+ const service=createDiscoveryService({
+  profiles:{get:async()=>({interests:['acoustics'],exclusions,privacy:{allowProfileLearning:learning}})},
+  intentions:{list:async()=>[{title:'inspection',status:'active',expiresAt:expired?'2000-01-01':null}]},
+  observations:{listRecent:async()=>[ordinary,pair]},
+  matches:{listPairEvaluations:async(uid,ids)=>{lookups++;return uid==='A'&&ids.includes('p')?[{id:'owner-match',observation_id:'p',explanation:[annotation],source_hash:sourceHash}]:[];},upsert:async(_,id,score,explanation)=>({id:'match-'+id,explanation})},
+  feedback:{listForUser:async()=>events,listSuppressed:async()=>hidden},
+  opportunityEngine:{discover:async input=>{scans.push(input.signals.map(s=>s.id));return{items:[],diagnostics:{}};}}
+ });
+ const feed=async(uid='A',limit=1)=>(await service.discover(uid,{limit})).items;
+ const first=await feed();assert.equal(first[0].id,'p');assert.equal(first[0].matchRecordId,'owner-match');assert.equal(first[0].match.explanations[0].quote,body);
+ assert.deepEqual(await feed(),first);assert.equal(lookups,2);assert.deepEqual(scans,[['o'],['o']]);
+ for(const type of ['useful','save']){
+  events=[{candidateId:'o',type,confidence:'strong'}];
+  assert.deepEqual(await feed(),first);assert.equal((await feed('A',2))[1].feedback.type,type);
+ }
+ learning=true;assert.equal((await feed())[0].id,'o');learning=false;
+ hidden=['p'];assert.equal((await feed())[0].id,'o');hidden=[];
+ for(const invalidate of [()=>{expired=true;},()=>{sourceHash=hashPrimarySourceText('Shorter updated report.');},()=>{exclusions=['fracture'];}]){
+  invalidate();assert.ok((await feed('A',2)).every(c=>!c.verifiedPair));expired=false;sourceHash=hash;exclusions=[];
+ }
+ assert.ok((await feed('B',2)).every(c=>!c.verifiedPair));
+});
 
 test('discovery service uses unified engine and persists the selected evidence match',async()=>{
  const writes=[];

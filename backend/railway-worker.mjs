@@ -2,9 +2,9 @@ import pg from 'pg';
 import {createHash,createHmac} from 'node:crypto';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {createBridgeDiscovery,sourceTextFor} from './bridge-discovery.mjs';
+import {createBridgeDiscovery,sourceTextFor,hashPrimarySourceText,acceptedPairBindingFor} from './bridge-discovery.mjs';
 import {normalizedTokens} from './text-normalization.mjs';
-import {normalizeInterest} from './profile-model.mjs';
+import {normalizeInterest,resolveProfileLocation,intentionTopic} from './profile-model.mjs';
 import {matchCandidate} from './matching.mjs';
 import {RANK_CANDIDATE_REJECTION_CODES} from './query-planner.mjs';
 import {interestCoverage,interestBridgeEvidence} from './interest-semantics.mjs';
@@ -80,15 +80,7 @@ const tokens=value=>normalizedTokens(value);
 const unique=values=>[...new Set(values)];
 const GENERIC_INTEREST_TERMS=new Set(['новости','новость','news','updates','update','информация','инфо','general'].flatMap(tokens));
 const SEARCH_QUERY_STOP_WORDS=new Set(['a','an','and','are','as','at','be','best','by','can','could','does','do','find','for','from','has','have','how','in','into','is','it','latest','like','look','looking','new','of','on','or','search','that','the','their','this','to','versus','was','what','when','where','which','who','why','will','with','would','you','your','без','был','быть','в','во','для','до','если','за','и','из','искать','или','к','как','найти','на','над','не','новая','новое','новый','новые','о','об','от','по','под','поиск','при','с','со','что'].flatMap(tokens));
-export function resolveProfileLocation(profile={}){
- if(profile?.privacy?.useLocation!==true)return null;
- const location=profile.location;
- if(typeof location==='string')return location.trim().slice(0,160)||null;
- if(!location||typeof location!=='object'||Array.isArray(location))return null;
- // Use only coarse city/region/country fields; never send street addresses or coordinates to search providers.
- const parts=[location.city,location.region,location.country].map(value=>String(value??'').trim()).filter(Boolean);
- return parts.join(', ').slice(0,160)||null;
-}
+export {resolveProfileLocation};
 export function buildProfileInterestRows(profile={},intentions=[]){
  const rows=[],seen=new Set();
  const add=(value,kind='profile',searchQuery=value)=>{
@@ -99,8 +91,7 @@ export function buildProfileInterestRows(profile={},intentions=[]){
  for(const interest of Array.isArray(profile.interests)?profile.interests:[])add(normalizeInterest(interest));
  for(const intention of intentions){
   if(intention.status&&intention.status!=='active')continue;
-  const keywords=Array.isArray(intention.keywords)?intention.keywords.filter(x=>typeof x==='string').slice(0,6):[];
-  const topic=[intention.title,...keywords].filter(Boolean).join(' ');
+  const topic=intentionTopic(intention);
   add(topic,'intention',buildCompactInterestSearchQuery(topic)||topic);
  }
  return rows.slice(0,MAX_INTERESTS);
@@ -326,7 +317,7 @@ export async function extractAndPersistKnowledge({userId,items=[],extractor,repo
  const persisted=await repository.persistGraph(String(userId),{observations,entities:graph.entities,relationships:graph.relationships});
  return{status:'persisted',...persisted,usage:graph.usage??null};
 }
-export async function saveCoreObservation(client,{url,title='',snippet='',provider='web',publishedAt=null,language=null}={}){
+export async function saveCoreObservation(client,{url,title='',snippet='',primarySourceText='',provider='web',publishedAt=null,language=null}={}){
  const canonical=canonicalUrl(url);if(!canonical)return null;
  const host=new URL(canonical).hostname.toLowerCase().replace(/^www\./,'');
  const text=[title,snippet].filter(Boolean).join(' ');
@@ -338,7 +329,7 @@ export async function saveCoreObservation(client,{url,title='',snippet='',provid
   const parsed=/^\d{14}$/.test(raw)?Date.UTC(Number(raw.slice(0,4)),Number(raw.slice(4,6))-1,Number(raw.slice(6,8)),Number(raw.slice(8,10)),Number(raw.slice(10,12)),Number(raw.slice(12,14))):Date.parse(raw);
   if(Number.isFinite(parsed))published=new Date(parsed).toISOString();
  }
- const metadata={ingestion:'nexus_worker',publisherDomain:host,domains,tags,language:resolveContentLanguage(language,text),semanticExtraction:'pending'};
+ const metadata={ingestion:'nexus_worker',latestSourceTextHash:hashPrimarySourceText(primarySourceText),publisherDomain:host,domains,tags,language:resolveContentLanguage(language,text),semanticExtraction:'pending'};
  const sql='INSERT INTO nexus_observations(canonical_url,source_id,source_type,title,summary,published_at,observed_at,metadata) VALUES($1,$2,$3,$4,$5,$6,NOW(),$7::jsonb) ON CONFLICT(canonical_url) DO UPDATE SET source_id=EXCLUDED.source_id,source_type=EXCLUDED.source_type,title=CASE WHEN length(EXCLUDED.title)>0 THEN EXCLUDED.title ELSE nexus_observations.title END,summary=CASE WHEN length(EXCLUDED.summary)>length(nexus_observations.summary) THEN EXCLUDED.summary ELSE nexus_observations.summary END,published_at=COALESCE(nexus_observations.published_at,EXCLUDED.published_at),observed_at=NOW(),metadata=nexus_observations.metadata||EXCLUDED.metadata RETURNING id';
  const result=await client.query(sql,[canonical,String(provider)+':'+host,String(provider).slice(0,120),String(title??'').slice(0,500),String(snippet??'').slice(0,3000),published,JSON.stringify(metadata)]);
  return result.rows[0]?.id??null;
@@ -349,7 +340,8 @@ export async function saveOpenAIBridgeEvaluation(client,{userId,observationId,it
  const score=Number(item?.bridgeScore);
  if(!client?.query||typeof userId!=='string'||!userId.trim()||!observationId||item?.bridgeMode!=='openai'||quote.length<12||!sourceText.includes(quote)||!sourceUrl||reason.length<10||!Number.isFinite(score)||score<.72)return null;
  const single=String(item.pairId??'').startsWith('ordinary-'),code=single?'openai_search_evaluation':'openai_bridge_evaluation';
- const explanation=[{code,...(single?{scope:'single_interest'}:{}),text:'OpenAI independently assessed this source: '+reason+' Source quote: "'+quote+'"',quote,sourceUrl,evaluator:'openai',score:Number(Math.min(1,score).toFixed(4))}];
+ const pairBinding=acceptedPairBindingFor(item);
+ const explanation=[{code,...(single?{scope:'single_interest'}:pairBinding?{pairBinding}:{}),text:'OpenAI independently assessed this source: '+reason+' Source quote: "'+quote+'"',quote,sourceUrl,evaluator:'openai',score:Number(Math.min(1,score).toFixed(4))}];
  const result=await client.query(`INSERT INTO nexus_candidate_matches(user_id,observation_id,score,explanation) VALUES($1,$2,$3,$4::jsonb) ON CONFLICT(user_id,observation_id) DO UPDATE SET explanation=(SELECT COALESCE(jsonb_agg(prior.item),'[]'::jsonb) FROM jsonb_array_elements(CASE WHEN jsonb_typeof(nexus_candidate_matches.explanation)='array' THEN nexus_candidate_matches.explanation ELSE '[]'::jsonb END) AS prior(item) WHERE prior.item->>'code' IS DISTINCT FROM $5)||EXCLUDED.explanation,matched_at=now() RETURNING id,user_id,observation_id,score,explanation`,[userId,observationId,Number(Math.min(1,score).toFixed(5)),JSON.stringify(explanation),code]);
  return result.rows[0]??null;
 }

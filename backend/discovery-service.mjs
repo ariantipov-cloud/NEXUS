@@ -1,12 +1,42 @@
 import {learnRankingWeights} from './temporal-intelligence.mjs';
-import {createProfile,createIntention,profileContext} from './profile-model.mjs';
+import {createProfile,createIntention,profileContext,normalizeInterest,intentionTopic,resolveProfileLocation} from './profile-model.mjs';
 import {createDiscoveryEngine,matchDiscoveryCandidate} from './discovery-engine.mjs';
 import {createOpportunityEngine} from './opportunity-engine.mjs';
+import {canonicalizeEvidenceUrl} from './evidence-normalization.mjs';
+import {sourceTextFor,hashPrimarySourceText} from './bridge-discovery.mjs';
 import {normalizeFeedback} from './feedback.mjs';
 function requireUser(userId){if(typeof userId!=='string'||!userId.trim())throw new TypeError('Authenticated userId is required');return userId;}
 const OPPORTUNITY_FEEDBACK=new Set(['useful','not_relevant','already_seen','save','dismiss','validated','actionable','invalidated']);
 const OPPORTUNITY_FEEDBACK_REASONS=new Set(['demand','buyer','evidence','feasibility','timing','novelty','market','commercial','risk','competition']);
 const DISCOVERY_FEEDBACK_STATES=new Set(['useful','not_relevant','already_seen','outdated','hide_source','save','dismiss']);
+// A pair verdict is private to its match. Shared observations never confer verified status.
+function personalFeed(items,records,{recent,profile,intentions,feedback,limit}){
+ const topics=new Set([...(profile?.interests??[]).map(x=>normalizeInterest(x)),...intentions.filter(x=>x.status==='active'&&(!x.expiresAt||Date.parse(x.expiresAt)>Date.now())).map(item=>normalizeInterest(intentionTopic(item)))]);
+ const location=resolveProfileLocation(profile);
+ const ordinary=items.filter(item=>feedback.get(String(item.id))?.type!=='hide_source').map(item=>({...item,match:{...item.match,explanations:item.match.explanations.filter(e=>e.code!=='openai_bridge_evaluation')}}));
+ const byCard=new Map(ordinary.map(item=>[String(item.id),item])),verified=new Map();
+ const recordById=new Map(records.map(r=>[String(r.observation_id),r]));
+ for(const c of recent){
+  const row=recordById.get(String(c.id));if(!row)continue;
+  const id=String(c.id),state=feedback.get(id);
+  if(['not_relevant','already_seen','outdated','hide_source','dismiss'].includes(state?.type)||matchDiscoveryCandidate(c,profile,intentions).excluded)continue;
+  const body=c.body??c.summary,text=sourceTextFor({primarySourceText:body}),digest=hashPrimarySourceText(body);
+  if(!digest||digest!==row.source_hash)continue;
+  const evidence=row.explanation.find(e=>{const p=e.pairBinding;
+   return e.code==='openai_bridge_evaluation'&&e.evaluator==='openai'&&e.score>=.72&&e.sourceUrl===c.url&&typeof e.quote==='string'&&e.quote.length>=12&&text.includes(e.quote)
+    &&p?.sourceTextHash===digest&&p.location===location&&Array.isArray(p.topics)&&p.topics.length===2&&p.topics[0]!==p.topics[1]&&p.topics.every(t=>topics.has(t));
+  });
+  if(!evidence)continue;
+  const {pairBinding,...annotation}=evidence,source=c.sourceType??c.provider;
+  const card=byCard.get(id)??{id,title:c.title,url:c.url,summary:c.summary,source,publishedAt:c.publishedAt,candidate:c,matchRecordId:row.id,match:{explanations:[]},evidence:[{id,title:c.title,url:c.url,source,publishedAt:c.publishedAt}],...(state?{feedback:{type:state.type}}:{})};
+  verified.set(id,{...card,verifiedPair:true,match:{...card.match,explanations:[annotation,...card.match.explanations]}});
+ }
+ // Respect explicit positive choices, then current verified pairs, then the existing order.
+ if(!verified.size)return ordinary;
+ const preferred=c=>profile?.privacy?.allowProfileLearning!==false&&['save','useful'].includes(c.feedback?.type);
+ const ordered=[...ordinary.filter(preferred).map(c=>verified.get(String(c.id))??c),...[...verified.values()].filter(preferred),...verified.values(),...ordinary];
+ const seen=new Set();return ordered.filter(c=>{const key=canonicalizeEvidenceUrl(c.url)??c.id;if(seen.has(key))return false;seen.add(key);return true;}).slice(0,limit);
+}
 function isStaleHackerNewsObservation(candidate,now=Date.now()){
  const provider=String(candidate?.sourceType??candidate?.source_type??candidate?.provider??candidate?.source??'').toLocaleLowerCase();
  if(provider!=='hackernews')return false;
@@ -69,9 +99,10 @@ export function createDiscoveryService({profiles,intentions,observations,matches
    const rankingModel=feedbackForLearning.length?learnRankingWeights(feedbackForLearning):null;
    const previousLifecycleStates=Object.fromEntries(previousOpportunities.filter(x=>x.fingerprint&&x.dimensions?.lifecycle?.state).map(x=>[x.fingerprint,x.dimensions.lifecycle.state]));
    const discoveryProfile={...(profile??{}),location:profile?.privacy?.useLocation===true?profile.location:null};
+   const pairRecords=await matches.listPairEvaluations?.(userId,recent.map(c=>c.id))??[];
    const result=await engine.discover({candidates:recent,profile:discoveryProfile,intentions:activeIntentions,knowledgeGraph,feedbackByCandidate,rankingModel,previousLifecycleStates,priorOpportunities:previousOpportunities,limit});
    const byId=new Map(recent.map(candidate=>[String(candidate.id),candidate])),persisted=[];
-   for(const item of result.items){const candidateId=item.id??item.evidence.find(x=>x.id)?.id;const row=await matches.upsert(userId,candidateId,item.score,item.match.explanations),feedbackState=latestFeedbackByCandidate.get(String(candidateId));persisted.push({...item,match:{...item.match,explanations:Array.isArray(row.explanation)?row.explanation:item.match.explanations},candidate:byId.get(String(candidateId))??null,matchRecordId:row.id,...(feedbackState?{feedback:{type:feedbackState.type}}:{})});}
+   for(const item of result.items){const candidateId=item.id??item.evidence.find(x=>x.id)?.id;const row=await matches.upsert(userId,candidateId,item.score,item.match.explanations),feedbackState=latestFeedbackByCandidate.get(String(candidateId));persisted.push({...item,match:{...item.match,explanations:Array.isArray(row.explanation)?row.explanation.map(({pairBinding,...annotation})=>annotation):item.match.explanations},candidate:byId.get(String(candidateId))??null,matchRecordId:row.id,...(feedbackState?{feedback:{type:feedbackState.type}}:{})});}
    // Opportunity discovery scans the full recent pool that matches at least one user interest or active intention,
    // not only the top-N representative clusters returned by the feed. This preserves weak cross-domain signals.
    const opportunitySignalMap=new Map();
@@ -95,7 +126,8 @@ export function createDiscoveryService({profiles,intentions,observations,matches
    const expiredOpportunities=opportunities?.expireStale?await opportunities.expireStale(userId,{staleDays:45}):0;
    const completedWorkerRun=workerRuns?.latestCompleted?await workerRuns.latestCompleted():null;
    const latestWorkerRun=completedWorkerRun?{status:completedWorkerRun.status,startedAt:completedWorkerRun.startedAt,finishedAt:completedWorkerRun.finishedAt,acceptedByAI:completedWorkerRun.acceptedByAI??null}:null;
-   return {items:persisted,opportunities:savedOpportunities,scanned:recent.length,matched:persisted.length,latestWorkerRun,diagnostics:{...result.diagnostics,feedbackEventsUsed:feedbackForLearning.length,suppressedCount:allRecent.length-feedbackFiltered.length,staleHackerNewsCount,personalizedRanking:!!rankingModel,opportunityEngine:opportunityResult.diagnostics,opportunityCandidatePool:opportunitySignals.length,opportunityFeedbackEventsUsed:opportunityFeedback.length,opportunityLearning:learningAllowed&&opportunityFeedback.length>0,expiredOpportunities}};
+   const items=personalFeed(persisted,pairRecords,{recent,profile:discoveryProfile,intentions:activeIntentions,feedback:latestFeedbackByCandidate,limit});
+   return {items,opportunities:savedOpportunities,scanned:recent.length,matched:items.length,latestWorkerRun,diagnostics:{...result.diagnostics,feedbackEventsUsed:feedbackForLearning.length,suppressedCount:allRecent.length-feedbackFiltered.length,staleHackerNewsCount,personalizedRanking:!!rankingModel,opportunityEngine:opportunityResult.diagnostics,opportunityCandidatePool:opportunitySignals.length,opportunityFeedbackEventsUsed:opportunityFeedback.length,opportunityLearning:learningAllowed&&opportunityFeedback.length>0,expiredOpportunities}};
   },
   async recordFeedback(userId,input){requireUser(userId);const event=normalizeFeedback({...input,userId});const owned=await matches.getForUser(userId,event.candidateId);if(!owned)throw new Error('Candidate not found for this user');return feedback.insert(userId,{...event,candidateId:owned.id});},
   async recordOpportunityFeedback(userId,input){

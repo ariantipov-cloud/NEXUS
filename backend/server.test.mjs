@@ -104,7 +104,7 @@ test('serves the investor-ready PWA shell with restrictive same-origin security 
   const sw=await fetch('http://127.0.0.1:'+address.port+'/sw.js');
   assert.equal(sw.status,200);
   const serviceWorker=await sw.text();
-  assert.match(serviceWorker,/nexus-shell-v4/,'PWA shell cache changes so connected clients receive updated app.js');
+  assert.match(serviceWorker,/nexus-shell-v5/,'PWA shell cache changes so connected clients receive updated app.js');
   assert.match(serviceWorker,/feed-status\.mjs/,'feed status module is included in the offline shell');
   const statusModule=await fetch('http://127.0.0.1:'+address.port+'/feed-status.mjs');
   assert.equal(statusModule.status,200);

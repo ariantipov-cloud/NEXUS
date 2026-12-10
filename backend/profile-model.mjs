@@ -1,3 +1,13 @@
+export function resolveProfileLocation(profile={}){
+ if(profile?.privacy?.useLocation!==true)return null;
+ const location=profile.location;
+ if(typeof location==='string')return location.trim().slice(0,160)||null;
+ if(!location||typeof location!=='object'||Array.isArray(location))return null;
+ // Use only coarse city/region/country fields; never send street addresses or coordinates to search providers.
+ const parts=[location.city,location.region,location.country].map(value=>String(value??'').trim()).filter(Boolean);
+ return parts.join(', ').slice(0,160)||null;
+}
+export const intentionTopic=item=>[item.title,...(Array.isArray(item.keywords)?item.keywords.filter(x=>typeof x==='string').slice(0,6):[])].filter(Boolean).join(' ');
 const id=v=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,80}$/.test(v);
 const clean=(v,n=240)=>String(v??'').normalize('NFKC').trim().slice(0,n);
 export function normalizeInterest(value,max=240){

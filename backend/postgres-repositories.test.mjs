@@ -133,6 +133,16 @@ test('candidate match refresh retains its tenant-owned OpenAI bridge annotation'
  assert.deepEqual(captured.params,['tenant-a','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',.82,'[{"code":"active_intention","text":"Matches the active intention"}]']);
 });
 
+test('feed loads pair annotations for one tenant in one bounded observation query',async()=>{
+ const calls=[],db={query:async(sql,params)=>{calls.push({sql,params});return{rows:[]};}};
+ const {matches}=createPostgresRepositories(db),ids=['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'];
+ assert.deepEqual(await matches.listPairEvaluations('tenant-a',[]),[]);
+ await matches.listPairEvaluations('tenant-a',ids);assert.equal(calls.length,1);
+ assert.deepEqual(calls[0].params,['tenant-a',ids]);
+ assert.match(calls[0].sql,/m\.user_id=\$1 AND m\.observation_id=ANY\(\$2::uuid\[\]\)/);
+ assert.match(calls[0].sql,/openai_bridge_evaluation/);
+});
+
 test('active intention listing excludes expired records while other status listings remain available',async()=>{
  const calls=[];
  const repo=createPostgresRepositories({async query(sql,params){calls.push({sql,params});return{rows:[],rowCount:0};}});

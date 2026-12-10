@@ -1,5 +1,8 @@
 import {createHash} from 'node:crypto';
 import {interestCoverage,interestBridgeEvidence} from './interest-semantics.mjs';
+// Only a row returned by this judge call can carry a binding into the tenant match writer.
+const acceptedPairBindings=new WeakMap();
+export const acceptedPairBindingFor=item=>acceptedPairBindings.get(item);
 const clamp=(n,min=0,max=1)=>Math.max(min,Math.min(max,Number(n)||0));
 const cleanWithWhitespace=(s,separator)=>String(s??'').replace(/<[^>]*>/g,' ').replace(/\s+/g,separator).trim();
 const clean=s=>cleanWithWhitespace(s,' ');
@@ -251,7 +254,12 @@ export function createBridgeDiscovery({apiKey='',baseUrl='https://api.groq.com/o
     const seenResultIds=new Set();
     const acceptedRows=rows.filter(row=>{const id=String(row.id);if(!allowed.has(id)||seenResultIds.has(id))return false;seenResultIds.add(id);if(row.relevant!==true||clamp(row.score)<0.72||clean(row.reason).length<10)return false;const item=candidatesToJudge[Number(id)],text=compact[Number(id)]?.sourceText??'',quote=typeof row.evidenceQuote==='string'?row.evidenceQuote:'';if(separateJudge&&(quote.length<12||!text.includes(quote)))return false;return !hasSemanticConflict(item.interestA,text)&&(!item.interestB||!hasSemanticConflict(item.interestB,text))&&!isLocalOfferLocationMismatch(item.location,{primarySourceText:text});});
     const acceptedIds=new Set(acceptedRows.map(row=>String(row.id))),decisionDetailsById=new Map();
-    const accepted=acceptedRows.map(row=>{const item=candidatesToJudge[Number(row.id)];return{...item.candidate,pairId:item.pairId,bridge:item.bridge,bridgeScore:clamp(row.score),bridgeMode:activeJudgeConfig.provider,bridgeReason:clean(row.reason).slice(0,400),...(separateJudge?{bridgeEvidenceQuote:row.evidenceQuote}:{})};});
+    const accepted=acceptedRows.map(row=>{
+     const index=Number(row.id),item=candidatesToJudge[index],submitted=compact[index];
+     const verified={...item.candidate,pairId:item.pairId,bridge:item.bridge,bridgeScore:clamp(row.score),bridgeMode:activeJudgeConfig.provider,bridgeReason:clean(row.reason).slice(0,400),...(separateJudge?{bridgeEvidenceQuote:row.evidenceQuote}:{})};
+     if(separateJudge&&activeJudgeConfig.provider==='openai'&&submitted.interestB)acceptedPairBindings.set(verified,{topics:[submitted.interestA,submitted.interestB],location:submitted.location,sourceTextHash:createHash('sha256').update(submitted.sourceText).digest('hex')});
+     return verified;
+    });
     for(const candidate of candidatesToJudge){
      const matchingRows=rows.filter(value=>String(value?.id)===candidate.id),row=matchingRows.length===1?matchingRows[0]:null,text=compact[Number(candidate.id)]?.sourceText??'',quote=typeof row?.evidenceQuote==='string'?row.evidenceQuote:'';
      const quoteMatchesSource=separateJudge?Boolean(quote.length>=12&&text.includes(quote)):null,acceptedCandidate=acceptedIds.has(candidate.id);

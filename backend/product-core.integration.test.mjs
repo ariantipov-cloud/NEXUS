@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHs256Authenticator,createOwnerSessionIssuer,signHs256ForTest} from './auth-hs256.mjs';
 import {createApiV1Handler} from './api-v1-handler.mjs';
+import {hashPrimarySourceText} from './bridge-discovery.mjs';
 import {createDiscoveryService} from './discovery-service.mjs';
 import {normalizeObservation} from './information-model.mjs';
 import {buildProfileInterestRows} from './railway-worker.mjs';
@@ -44,8 +45,12 @@ test('fixture-backed intention to discovery to feedback flow is tenant isolated'
  const candidates=[...normalizedByUrl.values()];
  const openAiEvaluation={code:'openai_bridge_evaluation',text:'OpenAI independently assessed this source: The source directly connects grid storage with renewable energy. Source quote: "Researchers test grid battery storage for renewable energy systems."',quote:'Researchers test grid battery storage for renewable energy systems.',sourceUrl:'https://fixture.test/battery-storage',evaluator:'openai',score:.91};
  matchRows.set('tenant-a|'+candidates[0].id,{id:'match-tenant-a-'+candidates[0].id,userId:'tenant-a',observationId:candidates[0].id,score:.91,explanation:[openAiEvaluation]});
+ const textHash=hashPrimarySourceText(candidates[0].body);
+ const binding={topics:['renewable energy','battery storage research grid batteries'],location:null,sourceTextHash:textHash};
+ users.set('tenant-a',{interests:['renewable energy']});
  const observations={listRecent:async()=>candidates};
  const matches={
+  listPairEvaluations:async(uid,ids)=>[...matchRows.values()].filter(r=>r.userId===uid&&ids.includes(r.observationId)).map(r=>({...r,observation_id:r.observationId,source_hash:textHash})),
   upsert:async(userId,observationId,score,explanation)=>{const key=userId+'|'+observationId,prior=matchRows.get(key),annotations=(prior?.explanation??[]).filter(item=>item.code==='openai_bridge_evaluation'),row={id:prior?.id??'match_'+userId+'_'+observationId,userId,observationId,score,explanation:[...annotations,...explanation]};matchRows.set(key,row);return row;},
   getForUser:async(userId,id)=>[...matchRows.values()].find(row=>row.userId===userId&&(row.id===id||row.observationId===id))??null
  };
@@ -83,6 +88,11 @@ test('fixture-backed intention to discovery to feedback flow is tenant isolated'
  await handler(request('/api/v1/me/intentions/'+intentA.id,'PATCH',{status:'active'},tokenA));
  const context=await handler(request('/api/v1/me/context','GET',undefined,tokenA));
  assert.equal((await context.json()).activeIntentions[0].title,'battery storage research');
+ const legacy=await (await handler(request('/api/v1/discover','GET',undefined,tokenA))).json();
+ assert.equal(legacy.items.length,1);
+ assert.ok(!legacy.items[0].match.explanations.some(e=>e.code==='openai_bridge_evaluation'));
+ assert.ok(matchRows.get('tenant-a|'+candidates[0].id).explanation.includes(openAiEvaluation),'reading an old unbound evaluation must preserve it');
+ openAiEvaluation.pairBinding=binding;
  const feedAResponse=await handler(request('/api/v1/discover','GET',undefined,tokenA));
  const feedA=await feedAResponse.json();
  assert.equal(feedAResponse.status,200);assert.equal(feedA.items.length,1);

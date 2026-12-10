@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {extractOpportunitySignals} from './opportunity-gap-detector.mjs';
 import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildCompactInterestQuery,selectExpandedBridgeQuery,buildSingleInterestJudgeGroups,buildPerInterestJudgeGroups,matchesWorkerInterest,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,buildBridgeEvidenceSnippet,saveCoreObservation,saveOpenAIBridgeEvaluation,saveOpenAISearchEvaluation,ensureSchema,extractAndPersistKnowledge,buildProfileInterestRows,resolveProfileLocation,buildOpportunitySignalBatch,buildSearchApiUrl,createSearchApiClient,createRetrievalFlowDiagnostics,appendRunJudgeDecision,formatSafeJudgeDecisionLog,formatStagingSearchQueryKindLog,formatStagingWorkerCompletionLog,hashStagingProviderQuery,isStagingRetrievalDebugEnabled,isStagingSearchProviderDiagnosticsEnabled,resolveWorkerAiBudgetLimits,parseWorkerUserIds,loadWorkerUsers} from './railway-worker.mjs';
-import {createBridgeDiscovery} from './bridge-discovery.mjs';
+import {createBridgeDiscovery,hashPrimarySourceText} from './bridge-discovery.mjs';
 import {buildWorkerJudgeGroups,countWorkerJudgeAcceptances} from './railway-worker.mjs';
 import {formatFeedStatus} from './public/feed-status.mjs';
 import {createNexusHttpServer} from './server.mjs';
@@ -402,6 +402,8 @@ test('worker preserves the independent source quote in the user-facing discovery
 test('OpenAI bridge evaluation persists only an exact source quote in the owning tenant match',async()=>{
  const calls=[],client={async query(sql,params){calls.push({sql,params});return{rows:[{id:'match-a',user_id:params[0],observation_id:params[1],score:params[2],explanation:JSON.parse(params[3])}]};}};
  const item={bridgeMode:'openai',bridgeScore:.91,bridgeReason:'The source directly connects storage with grid balancing.',bridgeEvidenceQuote:'battery storage pilot for grid balancing',url:'https://www.example.test/pilot?utm_source=worker',title:'Battery storage pilot',snippet:'Search result summary.',primarySourceText:'The report describes a battery storage pilot for grid balancing.'};
+ // An external payload cannot mint the binding used to promote a pair in the feed.
+ item.pairBinding={topics:['forged','pair'],location:null,sourceTextHash:'spoof'};
  const saved=await saveOpenAIBridgeEvaluation(client,{userId:'tenant-a',observationId:'observation-a',item});
  assert.equal(saved.user_id,'tenant-a');assert.equal(saved.observation_id,'observation-a');
  assert.equal(calls[0].params[2],.91);assert.match(calls[0].sql,/ON CONFLICT\(user_id,observation_id\)/);
@@ -652,8 +654,12 @@ test('Worker sends each source once with the best available pair or ordinary con
  assert.equal(accepted.find(x=>x.url===shared.url)?.pairId,'1');
  const single=accepted.find(x=>x.url===ordinary.url);assert.match(single.pairId,/^ordinary-/);
  const db={query:async(_sql,params)=>({rows:[{explanation:JSON.parse(params[3])}]})};
+ const actual=sent.find(c=>c.url===shared.url),verified=accepted.find(c=>c.url===shared.url);
+ const paired=await saveOpenAIBridgeEvaluation(db,{userId:'fixture',observationId:'fixture',item:verified});
+ assert.deepEqual(paired.explanation[0].pairBinding,{topics:[actual.interestA,actual.interestB],location:actual.location,sourceTextHash:hashPrimarySourceText(actual.sourceText)});
+ assert.equal(verified.pairBinding,undefined,'private judge context must not enter the shared candidate or opportunity signals');
  const saved=await saveOpenAIBridgeEvaluation(db,{userId:'fixture',observationId:'fixture',item:single});
- assert.equal(saved.explanation[0].code,'openai_search_evaluation');assert.match(buildBridgeEvidenceSnippet(single),/^Interest: /);
+ assert.equal(saved.explanation[0].pairBinding,undefined);assert.equal(saved.explanation[0].code,'openai_search_evaluation');assert.match(buildBridgeEvidenceSnippet(single),/^Interest: /);
  const tail=row('tail','<span title="cycling photography">Photography archives preserve historic portraits.</span> '+'notes '.repeat(300)+'Cycling photography documents bicycle races.');
  const tailOrdinary=buildPerInterestJudgeGroups([interest],new Map([['a',[tail]]]),intentions,{idPrefix:'ordinary'});
  const tailResult=await capture(buildWorkerJudgeGroups(tailOrdinary,[pair('0','cycling',[tail])],{intentions}));

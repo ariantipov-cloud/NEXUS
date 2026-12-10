@@ -18,7 +18,7 @@ test('PWA discovery cards render exact quotes from both OpenAI evaluation paths'
   '/api/v1/me/context':{interests:['battery storage'],exclusions:[],language:'en',privacy:{allowProfileLearning:true}},
   '/api/v1/me/intentions':{items:[{id:'intention-1',title:'Grid battery opportunities',status:'active',keywords:['storage']}]},
   '/api/v1/discover?limit=30&opportunityLimit=20':{items:[{
-   id:'match-1',title:'Battery storage pilot for grid balancing',url:'https://news.ycombinator.com/item?id=123',source:'Hacker News',summary:'A project tests batteries for balancing the electric grid.',score:.91,
+   id:'match-1',verifiedPair:true,title:'Battery storage pilot for grid balancing',url:'https://news.ycombinator.com/item?id=123',source:'Hacker News',summary:'A project tests batteries for balancing the electric grid.',score:0,
    evidence:[{title:'Battery storage pilot for grid balancing',url:'https://news.ycombinator.com/item?id=123',source:'Hacker News',publishedAt:'2026-12-08T08:00:00Z'}],
    match:{explanations:[{code:'openai_bridge_evaluation',evaluator:'openai',text:'OpenAI independently assessed this source.',quote:'The pilot\'s source uses battery storage to balance the local grid.',sourceUrl:'https://news.ycombinator.com/item?id=123',score:.91},{code:'active_intention',text:'Matches the active intention.'}]}
   },{
@@ -40,6 +40,8 @@ test('PWA discovery cards render exact quotes from both OpenAI evaluation paths'
  element('#api-credential').value='local-test-login-secret';
  await listeners.get('#connection-form:submit')({preventDefault(){}});
  const rendered=element('#discoveries-list').innerHTML;
+ assert.match(rendered,/Проверенная связь двух интересов/);
+ assert.doesNotMatch(rendered,/>0% match/);
  assert.match(rendered,/class="source-quote"/);
  assert.match(rendered,/The pilot&#39;s source uses battery storage to balance the local grid\./);
  assert.match(rendered,/The source reports a new measurement of grid storage\./);
