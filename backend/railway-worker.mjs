@@ -528,6 +528,7 @@ export function createSearchApiClient({apiUrl,token,fetchImpl=fetch,timeoutMs=45
     retrieved:data?.diagnostics?.retrieved,
     rejectedInvalidUrl:data?.diagnostics?.rejectedInvalidUrl,
     rejectedByIntent:data?.diagnostics?.rejectedByIntent,
+   rankRejectionCounts:data?.diagnostics?.rankRejectionCounts,
     deterministicEligible:data?.diagnostics?.deterministicEligible,
     semanticRetrieved:data?.diagnostics?.semanticRetrieved,
     semanticEligible:data?.diagnostics?.semanticEligible,

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {extractOpportunitySignals} from './opportunity-gap-detector.mjs';
 import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildCompactInterestQuery,selectExpandedBridgeQuery,buildSingleInterestJudgeGroups,buildPerInterestJudgeGroups,matchesWorkerInterest,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,buildBridgeEvidenceSnippet,saveCoreObservation,saveOpenAIBridgeEvaluation,saveOpenAISearchEvaluation,ensureSchema,extractAndPersistKnowledge,buildProfileInterestRows,resolveProfileLocation,buildOpportunitySignalBatch,buildSearchApiUrl,createSearchApiClient,createRetrievalFlowDiagnostics,appendRunJudgeDecision,formatSafeJudgeDecisionLog,formatStagingSearchQueryKindLog,formatStagingWorkerCompletionLog,hashStagingProviderQuery,isStagingRetrievalDebugEnabled,isStagingSearchProviderDiagnosticsEnabled,resolveWorkerAiBudgetLimits,parseWorkerUserIds,loadWorkerUsers} from './railway-worker.mjs';
 import {createBridgeDiscovery} from './bridge-discovery.mjs';
+import {createNexusHttpServer} from './server.mjs';
 
 test('worker AI per-user defaults match global caps and stricter overrides remain bounded',()=>{
  assert.deepEqual(resolveWorkerAiBudgetLimits({}),{daily:1_000_000,globalDaily:1_000_000,monthly:30_000_000});
@@ -663,19 +664,35 @@ test('staging search logs aggregate providerRuns without copying queries or erro
  assert.doesNotMatch(safeLog,/private|secret|https?:|prompt|snippet|title|source text/i);
 });
 
-test('staging completion forwards only numeric Search API stage diagnostics',async()=>{
- const diagnostics=createRetrievalFlowDiagnostics(),privateQuery='PRIVATE SEARCH QUERY',privateText='PRIVATE SOURCE TEXT',privateUrl='https://private.example/source';
- const payload={results:[],diagnostics:{
-  providerRuns:[{provider:'github',query:privateQuery,count:26,durationMs:80,url:privateUrl}],
-  retrieved:26,rejectedInvalidUrl:2,rejectedByIntent:20,deterministicEligible:1,semanticRetrieved:4,semanticEligible:0,finalCount:0,
+test('Search API endpoint forwards rank rejection counts into safe Worker completion diagnostics',async()=>{
+ const diagnostics=createRetrievalFlowDiagnostics(),privateQuery='PRIVATE SYNTHETIC PAIR QUERY',privateText='PRIVATE SYNTHETIC SOURCE TEXT',privateUrl='https://private.example/source';
+ const stageDiagnostics={
+  providerRuns:[{provider:'github',query:privateQuery,count:15,durationMs:80,url:privateUrl}],
+  retrieved:15,rejectedInvalidUrl:0,rejectedByIntent:0,
+  rankRejectionCounts:{score_insufficient_topic_evidence:9,score_weak_overall_match:6},
+  deterministicEligible:0,semanticRetrieved:0,semanticEligible:0,finalCount:0,
   query:privateQuery,userId:'PRIVATE USER',sourceText:privateText,apiKey:'PRIVATE KEY'
- }};
- const client=createSearchApiClient({apiUrl:'https://nexus.example',token:'PRIVATE TOKEN',fetchImpl:async()=>new Response(JSON.stringify(payload),{status:200,headers:{'content-type':'application/json'}})});
- const rows=await client.search(privateQuery,{onProviderRuns:(runs,stages)=>{diagnostics.recordProviderRuns(runs,'pair_expanded');diagnostics.recordSearchApiStages(stages,'pair_expanded');}});
- assert.equal(rows.length,0);
- const line=formatStagingWorkerCompletionLog('51',{searchApiStages:diagnostics.searchApiStageSummary()},{RAILWAY_ENVIRONMENT_NAME:'staging'});
- const logged=JSON.parse(line.slice('NEXUS_WORKER completed '.length));
- assert.deepEqual(logged.searchApiStages,[{queryKind:'pair_expanded',retrieved:26,rejectedInvalidUrl:2,rejectedByIntent:20,deterministicEligible:1,semanticRetrieved:4,semanticEligible:0,finalCount:0}]);
- for(const forbidden of [privateQuery,privateText,privateUrl,'PRIVATE USER','PRIVATE KEY','PRIVATE TOKEN','"sourceText"','"userId"','"apiKey"'])assert.equal(line.includes(forbidden),false,forbidden);
- assert.equal(formatStagingWorkerCompletionLog('51',{searchApiStages:diagnostics.searchApiStageSummary()},{RAILWAY_ENVIRONMENT_NAME:'production'}),null);
+ };
+ const server=createNexusHttpServer({
+  api:{handle:async()=>new Response('not used')},
+  providerRuntime:{discover:async()=>({results:[],diagnostics:stageDiagnostics})},
+  internalToken:'FIXTURE INTERNAL TOKEN',logger:{error(){}}
+ });
+ const address=await new Promise(resolve=>server.listen(0,'127.0.0.1',()=>resolve(server.address())));
+ try{
+  const client=createSearchApiClient({apiUrl:'http://127.0.0.1:'+address.port,token:'FIXTURE INTERNAL TOKEN'});
+  const rows=await client.search(privateQuery,{onProviderRuns:(runs,stages)=>{
+   diagnostics.recordProviderRuns(runs,'pair_expanded');
+   if(isStagingSearchProviderDiagnosticsEnabled({RAILWAY_ENVIRONMENT_NAME:'staging'}))diagnostics.recordSearchApiStages(stages,'pair_expanded');
+  }});
+  assert.equal(rows.length,0);
+  const summary=diagnostics.searchApiStageSummary();
+  assert.equal(summary[0].rankRejectionCounts.score_insufficient_topic_evidence,9);
+  assert.equal(summary[0].rankRejectionCounts.score_weak_overall_match,6);
+  const line=formatStagingWorkerCompletionLog('51',{searchApiStages:summary},{RAILWAY_ENVIRONMENT_NAME:'staging'});
+  const logged=JSON.parse(line.slice('NEXUS_WORKER completed '.length));
+  assert.deepEqual(logged.searchApiStages,[{queryKind:'pair_expanded',retrieved:15,rejectedInvalidUrl:0,rejectedByIntent:0,deterministicEligible:0,semanticRetrieved:0,semanticEligible:0,finalCount:0,rankRejectionCounts:{score_insufficient_topic_evidence:9,score_weak_overall_match:6}}]);
+  for(const forbidden of [privateQuery,privateText,privateUrl,'PRIVATE USER','PRIVATE KEY','FIXTURE INTERNAL TOKEN','"sourceText"','"userId"','"apiKey"'])assert.equal(line.includes(forbidden),false,forbidden);
+  assert.equal(formatStagingWorkerCompletionLog('51',{searchApiStages:summary},{RAILWAY_ENVIRONMENT_NAME:'production'}),null);
+ }finally{await new Promise(resolve=>server.close(resolve));}
 });
