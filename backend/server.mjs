@@ -71,7 +71,7 @@ export function createNexusHttpServer({api,providerRuntime,internalToken,logger=
     if(rankerRejectionCapture){
      const rankRejectionSamples=[];
      for(const sample of Array.isArray(result.diagnostics?.rankRejectionSamples)?result.diagnostics.rankRejectionSamples:[]){
-      appendRankerRejectionSample(rankRejectionSamples,{candidate:{title:sample?.title??null,body:sample?.body??null},queryKind:rankerRejectionCapture.queryKind,reasonCode:sample?.reasonCode,pairOffset:rankerRejectionCapture.pairOffset},rankerRejectionCapture.limit);
+      appendRankerRejectionSample(rankRejectionSamples,{candidate:sample,query,queryKind:rankerRejectionCapture.queryKind,reasonCode:sample?.reasonCode,pairOffset:rankerRejectionCapture.pairOffset},rankerRejectionCapture.limit);
      }
      if(rankRejectionSamples.length)diagnostics.rankRejectionSamples=rankRejectionSamples;
     }

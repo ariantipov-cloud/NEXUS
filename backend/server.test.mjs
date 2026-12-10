@@ -49,7 +49,7 @@ test('legacy Search API exposes sanitized rejected evidence only for an explicit
  const stagedEnv={RAILWAY_ENVIRONMENT_NAME:'staging',NEXUS_RANKER_REJECTION_CAPTURE_ENABLED:'true',NEXUS_RANKER_REJECTION_CAPTURE_RSA_PUBLIC_KEY:publicKey.export({type:'spki',format:'pem'}).toString()};
  const headers={'x-nexus-internal-token':'capture-token','x-nexus-ranker-rejection-capture':'true','x-nexus-query-kind':'pair_expanded','x-nexus-pair-offset':'3','x-nexus-rejection-sample-limit':'2'};
  let receivedOptions=null;
- const fixtureDiagnostics={rankRejectionSamples:[{pairOffset:3,reasonCode:'score_topic_not_visible_in_title',title:'Exact title',body:'Exact body',url:'https://private.test/source',score:.2,userId:'private-user'}]};
+ const fixtureDiagnostics={rankRejectionSamples:[{pairOffset:3,queryKind:'pair_expanded',reasonCode:'score_topic_not_visible_in_title',title:'Exact title',body:'Exact body',provider:'github',canonicalUrl:'https://private.test/source?utm_source=x',matchedQuery:'synthetic pair',score:.2,anchorCoverage:.5,titleCoverage:0,bodyCoverage:1,topicCoverage:1,locationCoverage:null,userId:'private-user',profile:'excluded',apiKey:'excluded',diagnosticBlob:{secret:'excluded'}}]};
  const start=async env=>{
   const server=createNexusHttpServer({api:{handle:async()=>new Response('not used')},providerRuntime:{discover:async options=>{receivedOptions=options;return{results:[],diagnostics:fixtureDiagnostics};}},internalToken:'capture-token',logger:{error(){}},env});
   const address=await new Promise(resolve=>server.listen(0,'127.0.0.1',()=>resolve(server.address())));
@@ -69,8 +69,8 @@ test('legacy Search API exposes sanitized rejected evidence only for an explicit
   const body=await response.json();
   assert.equal(response.status,200);
   assert.deepEqual(receivedOptions.rankerRejectionCapture,{queryKind:'pair_expanded',pairOffset:3,limit:2});
-  assert.deepEqual(body.diagnostics.rankRejectionSamples,[{pairOffset:3,queryKind:'pair_expanded',reasonCode:'score_topic_not_visible_in_title',title:'Exact title',body:'Exact body'}]);
-  assert.doesNotMatch(JSON.stringify(body.diagnostics.rankRejectionSamples),/private\.test|score":|userId/);
+  assert.deepEqual(body.diagnostics.rankRejectionSamples,[{pairOffset:3,queryKind:'pair_expanded',reasonCode:'score_topic_not_visible_in_title',query:'synthetic pair',matchedQuery:'synthetic pair',provider:'github',canonicalUrl:'https://private.test/source',score:.2,anchorCoverage:.5,titleCoverage:0,bodyCoverage:1,topicCoverage:1,title:'Exact title',body:'Exact body'}]);
+  assert.doesNotMatch(JSON.stringify(body.diagnostics.rankRejectionSamples),/userId|profile|apiKey|diagnosticBlob|secret|utm_source/);
  }finally{await new Promise(resolve=>running.server.close(resolve));}
 });
 

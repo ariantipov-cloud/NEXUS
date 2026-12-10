@@ -32,12 +32,12 @@ test('internal bounded search can skip tenant knowledge persistence',async()=>{
 });
 
 test('internal staging rejection-capture context reaches the existing ranker without changing persistence settings',async()=>{
- const runtime=createProviderRuntime({controlPlane:control(),freeProviders:[{name:'fixture',costClass:'free',search:async()=>[
-  {title:'Unrelated report',body:'The source discusses unrelated community programs.',url:'https://example.test/rejected'}
+ const runtime=createProviderRuntime({controlPlane:control(),freeProviders:[{name:'github',costClass:'free',search:async()=>[
+  {provider:'github',title:'Unrelated report',body:'The source discusses unrelated community programs.',url:'https://example.test/rejected'}
  ]}]});
  const result=await runtime.discover({query:'battery storage',persistKnowledge:false,rankerRejectionCapture:{queryKind:'pair_primary',pairOffset:1,limit:4}});
  assert.equal(result.diagnostics.rankRejectionSamples.length,1);
- assert.deepEqual(result.diagnostics.rankRejectionSamples[0],{pairOffset:1,queryKind:'pair_primary',reasonCode:'score_insufficient_topic_evidence',title:'Unrelated report',body:'The source discusses unrelated community programs.'});
+ assert.deepEqual(result.diagnostics.rankRejectionSamples[0],{pairOffset:1,queryKind:'pair_primary',reasonCode:'score_insufficient_topic_evidence',query:'battery storage',matchedQuery:'battery storage',provider:'github',canonicalUrl:'https://example.test/rejected',score:0,anchorCoverage:0,titleCoverage:0,bodyCoverage:0,topicCoverage:0,title:'Unrelated report',body:'The source discusses unrelated community programs.'});
 });
 
 test('hybrid intent planning stays on Grok instead of using OpenAI as its substitute',async()=>{

@@ -1,14 +1,52 @@
 import {constants,createCipheriv,createPublicKey,publicEncrypt,randomBytes} from 'node:crypto';
+import {canonicalizeEvidenceUrl} from './evidence-normalization.mjs';
 
 export const MAX_RANKER_REJECTION_CAPTURE_SAMPLES=10;
 export const MAX_RANKER_REJECTION_SAMPLE_BYTES=16*1024;
 export const MAX_RANKER_REJECTION_PAIR_OFFSET=1_000_000;
+export const MAX_RANKER_REJECTION_QUERY_CHARS=500;
+export const MAX_RANKER_REJECTION_URL_BYTES=2048;
 export const RANKER_REJECTION_CAPTURE_FLAG='NEXUS_RANKER_REJECTION_CAPTURE_ENABLED';
 export const RANKER_REJECTION_CAPTURE_PUBLIC_KEY='NEXUS_RANKER_REJECTION_CAPTURE_RSA_PUBLIC_KEY';
 
 const CAPTURE_QUERY_KINDS=new Set(['pair_primary','pair_expanded']);
 const CAPTURE_REASONS=new Set(['score_insufficient_topic_evidence','score_topic_not_visible_in_title']);
+const CAPTURE_PROVIDERS=new Set(['brave','gdelt','github','hackernews','osm','rss','tavily']);
+const REQUIRED_SAMPLE_FIELDS=['anchorCoverage','body','bodyCoverage','canonicalUrl','interestA','interestB','pairOffset','provider','query','queryKind','reasonCode','score','title','titleCoverage','topicCoverage'];
+const OPTIONAL_SAMPLE_FIELDS=['locationCoverage','matchedQuery'];
+const COVERAGE_FIELDS=['score','anchorCoverage','titleCoverage','bodyCoverage','topicCoverage','locationCoverage'];
 const byteLength=value=>Buffer.byteLength(JSON.stringify(value),'utf8');
+const validCoverage=value=>Number.isFinite(value)&&value>=0&&value<=1;
+function capturedUrl(raw){
+ if(typeof raw!=='string'||Buffer.byteLength(raw,'utf8')>MAX_RANKER_REJECTION_URL_BYTES)return null;
+ try{
+  const parsed=new URL(raw);
+  if(!['http:','https:'].includes(parsed.protocol)||parsed.username||parsed.password)return null;
+  for(const name of parsed.searchParams.keys()){
+   const key=name.toLowerCase().replace(/[^a-z0-9]/g,'');
+   if(/^(?:(?:api|access|private|public|subscription|consumer|client))?key$/.test(key)||/(?:token|secret|password|passwd|pwd|authorization|auth|signature|credential|session)/.test(key))return null;
+  }
+  const canonical=canonicalizeEvidenceUrl(raw);
+  return canonical&&Buffer.byteLength(canonical,'utf8')<=MAX_RANKER_REJECTION_URL_BYTES?canonical:null;
+ }catch{return null;}
+}
+function validSampleFields(sample,{allowInterests=false}={}){
+ if(!sample||typeof sample!=='object'||Array.isArray(sample))return false;
+ const allowed=new Set([...REQUIRED_SAMPLE_FIELDS,...OPTIONAL_SAMPLE_FIELDS].filter(key=>allowInterests||!['interestA','interestB'].includes(key)));
+ const required=REQUIRED_SAMPLE_FIELDS.filter(key=>allowInterests||!['interestA','interestB'].includes(key));
+ const keys=Object.keys(sample);
+ if(required.some(key=>!Object.hasOwn(sample,key))||keys.some(key=>!allowed.has(key)))return false;
+ if(!CAPTURE_QUERY_KINDS.has(sample.queryKind)||!CAPTURE_REASONS.has(sample.reasonCode)||!Number.isSafeInteger(sample.pairOffset)||sample.pairOffset<0||sample.pairOffset>MAX_RANKER_REJECTION_PAIR_OFFSET)return false;
+ if(typeof sample.query!=='string'||!sample.query.trim()||sample.query.length>MAX_RANKER_REJECTION_QUERY_CHARS)return false;
+ if(typeof sample.matchedQuery==='string'&&(!sample.matchedQuery.trim()||sample.matchedQuery.length>MAX_RANKER_REJECTION_QUERY_CHARS))return false;
+ if(sample.matchedQuery!==undefined&&typeof sample.matchedQuery!=='string')return false;
+ if(!CAPTURE_PROVIDERS.has(sample.provider)||typeof sample.canonicalUrl!=='string'||capturedUrl(sample.canonicalUrl)!==sample.canonicalUrl)return false;
+ if((sample.title!==null&&typeof sample.title!=='string')||(sample.body!==null&&typeof sample.body!=='string'))return false;
+ if(COVERAGE_FIELDS.slice(0,5).some(key=>!validCoverage(sample[key])))return false;
+ if(sample.locationCoverage!==undefined&&!validCoverage(sample.locationCoverage))return false;
+ if(allowInterests&&(typeof sample.interestA!=='string'||!sample.interestA.trim()||Buffer.byteLength(sample.interestA,'utf8')>MAX_RANKER_REJECTION_QUERY_CHARS||typeof sample.interestB!=='string'||!sample.interestB.trim()||Buffer.byteLength(sample.interestB,'utf8')>MAX_RANKER_REJECTION_QUERY_CHARS))return false;
+ return byteLength(sample)<=MAX_RANKER_REJECTION_SAMPLE_BYTES;
+}
 
 export function isRankerRejectionCaptureEnabled(env=process.env){
  if(env?.RAILWAY_ENVIRONMENT_NAME!=='staging'||env?.[RANKER_REJECTION_CAPTURE_FLAG]!=='true')return false;
@@ -28,31 +66,32 @@ export function parseRankerRejectionCaptureRequest(headers,env=process.env){
  return{queryKind,pairOffset,limit};
 }
 
-export function appendRankerRejectionSample(samples,{candidate,queryKind,reasonCode,pairOffset},limit=MAX_RANKER_REJECTION_CAPTURE_SAMPLES){
+export function appendRankerRejectionSample(samples,{candidate,query,queryKind,reasonCode,pairOffset},limit=MAX_RANKER_REJECTION_CAPTURE_SAMPLES){
  const cap=Number.isSafeInteger(limit)?Math.min(MAX_RANKER_REJECTION_CAPTURE_SAMPLES,Math.max(0,limit)):0;
  if(!Array.isArray(samples)||samples.length>=cap||!CAPTURE_QUERY_KINDS.has(queryKind)||!CAPTURE_REASONS.has(reasonCode))return false;
  if(!Number.isSafeInteger(pairOffset)||pairOffset<0||pairOffset>MAX_RANKER_REJECTION_PAIR_OFFSET)return false;
  const title=candidate?.title??null,body=candidate?.body??null;
  if((title!==null&&typeof title!=='string')||(body!==null&&typeof body!=='string'))return false;
- const sample={pairOffset,queryKind,reasonCode,title,body};
- if(byteLength(sample)>MAX_RANKER_REJECTION_SAMPLE_BYTES)return false;
+ const provider=candidate?.provider??candidate?.source;
+ const canonicalUrl=capturedUrl(candidate?.canonicalUrl??candidate?.url);
+ const matchedQuery=candidate?.matchedQuery;
+ const match=candidate?.match??candidate;
+ const sample={pairOffset,queryKind,reasonCode,query,...(matchedQuery!==undefined?{matchedQuery}:{}),provider,canonicalUrl,
+  score:match?.score,anchorCoverage:match?.anchorCoverage,titleCoverage:match?.titleCoverage,bodyCoverage:match?.bodyCoverage,topicCoverage:match?.topicCoverage,
+  ...(Number.isFinite(match?.locationCoverage)?{locationCoverage:match.locationCoverage}:{}),title,body};
+ if(!validSampleFields(sample))return false;
  samples.push(sample);
  return true;
 }
 
 export function createWorkerRankerRejectionSample(sample,{interestA,interestB,queryKind}={}){
- if(!sample||!CAPTURE_QUERY_KINDS.has(queryKind)||sample.queryKind!==queryKind||!CAPTURE_REASONS.has(sample.reasonCode)||!Number.isSafeInteger(sample.pairOffset)||sample.pairOffset<0||sample.pairOffset>MAX_RANKER_REJECTION_PAIR_OFFSET)return null;
- if(typeof interestA!=='string'||!interestA.trim()||Buffer.byteLength(interestA,'utf8')>500)return null;
- if(typeof interestB!=='string'||!interestB.trim()||Buffer.byteLength(interestB,'utf8')>500)return null;
- const title=sample.title??null,body=sample.body??null;
- if((title!==null&&typeof title!=='string')||(body!==null&&typeof body!=='string'))return null;
- const payload={pairOffset:sample.pairOffset,queryKind,reasonCode:sample.reasonCode,interestA,interestB,title,body};
- return byteLength(payload)<=MAX_RANKER_REJECTION_SAMPLE_BYTES?payload:null;
+ if(!CAPTURE_QUERY_KINDS.has(queryKind)||sample?.queryKind!==queryKind||!validSampleFields(sample))return null;
+ const payload={...sample,interestA,interestB};
+ return validSampleFields(payload,{allowInterests:true})?payload:null;
 }
 
 export function encryptRankerRejectionSample(sample,publicKey){
- const expected=['body','interestA','interestB','pairOffset','queryKind','reasonCode','title'];
- if(!sample||Object.keys(sample).sort().join('|')!==expected.join('|')||!CAPTURE_QUERY_KINDS.has(sample.queryKind)||!CAPTURE_REASONS.has(sample.reasonCode)||!Number.isSafeInteger(sample.pairOffset)||sample.pairOffset<0||sample.pairOffset>MAX_RANKER_REJECTION_PAIR_OFFSET||typeof sample.interestA!=='string'||typeof sample.interestB!=='string'||(sample.title!==null&&typeof sample.title!=='string')||(sample.body!==null&&typeof sample.body!=='string')||typeof publicKey!=='string'||!publicKey.trim()||byteLength(sample)>MAX_RANKER_REJECTION_SAMPLE_BYTES)throw new TypeError('invalid_rejection_capture_sample');
+ if(!validSampleFields(sample,{allowInterests:true})||typeof publicKey!=='string'||!publicKey.trim())throw new TypeError('invalid_rejection_capture_sample');
  const aesKey=randomBytes(32),nonce=randomBytes(12),cipher=createCipheriv('aes-256-gcm',aesKey,nonce);
  const ciphertext=Buffer.concat([cipher.update(JSON.stringify(sample),'utf8'),cipher.final()]);
  const encryptedKey=publicEncrypt({key:publicKey,padding:constants.RSA_PKCS1_OAEP_PADDING,oaepHash:'sha256'},aesKey);

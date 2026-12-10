@@ -1046,10 +1046,12 @@ test('worker encrypts allowlisted pair rejection samples before logging and enfo
  const client=createSearchApiClient({apiUrl:'https://search.example.test',token:'internal',env:{RAILWAY_ENVIRONMENT_NAME:'staging',NEXUS_RANKER_REJECTION_CAPTURE_ENABLED:'true',NEXUS_RANKER_REJECTION_CAPTURE_RSA_PUBLIC_KEY:publicPem},logger:{log:line=>logs.push(line)},fetchImpl:async(_url,options)=>{
   requestCount++;
   requestHeaders.push(options.headers);
+  const sentQuery=new URL(String(_url)).searchParams.get('q');
+  const sample=(index,reasonCode='score_insufficient_topic_evidence')=>({pairOffset:1,queryKind:'pair_expanded',reasonCode,query:sentQuery,matchedQuery:'actual provider query',provider:'github',canonicalUrl:`https://private.test/source-${index}`,score:.2,anchorCoverage:.5,titleCoverage:0,bodyCoverage:1,topicCoverage:1,title:`Private source title ${index}`,body:`Private full primary body ${index}`});
   const samples=requestCount===1?[
-   {pairOffset:1,queryKind:'pair_expanded',reasonCode:'score_topic_not_visible_in_title',title:'Private source title',body:'Private full primary body',url:'https://private.test/source',score:.1,userId:'private-user'},
-   {pairOffset:1,queryKind:'pair_expanded',reasonCode:'score_insufficient_topic_evidence',title:'second private title',body:'second private body'}
-  ]:Array.from({length:12},(_,index)=>({pairOffset:1,queryKind:'pair_expanded',reasonCode:'score_insufficient_topic_evidence',title:`title ${index}`,body:`body ${index}`}));
+   sample(0,'score_topic_not_visible_in_title'),
+   sample(1)
+  ]:Array.from({length:12},(_,index)=>sample(index));
   return new Response(JSON.stringify({results:[],diagnostics:{rankRejectionSamples:[
    ...samples
   ]}}),{status:200,headers:{'content-type':'application/json'}});
@@ -1069,7 +1071,7 @@ test('worker encrypts allowlisted pair rejection samples before logging and enfo
  assert.equal(state.remaining,0);
  for(const [index,line] of logs.entries()){
   assert.ok(line.startsWith('NEXUS_RANKER_REJECTION_CAPTURE '));
-  assert.doesNotMatch(line,/private query|private interest|Private source|Private full|private\.test|private-user|title 0|body 0/i);
+  assert.doesNotMatch(line,/private query|actual provider query|private interest|Private source|Private full|private\.test|private-user|title 0|body 0/i);
   const envelope=JSON.parse(line.slice('NEXUS_RANKER_REJECTION_CAPTURE '.length));
   assert.deepEqual(Object.keys(envelope).sort(),['algorithm','ciphertext','encryptedKey','nonce','sampleOrdinal','tag']);
   assert.equal(envelope.sampleOrdinal,index+1);
@@ -1079,11 +1081,17 @@ test('worker encrypts allowlisted pair rejection samples before logging and enfo
   decipher.setAuthTag(Buffer.from(envelope.tag,'base64'));
   const clear=Buffer.concat([decipher.update(Buffer.from(envelope.ciphertext,'base64')),decipher.final()]).toString('utf8');
   const sample=JSON.parse(clear);
-  assert.deepEqual(Object.keys(sample).sort(),['body','interestA','interestB','pairOffset','queryKind','reasonCode','title']);
+  assert.deepEqual(Object.keys(sample).sort(),['anchorCoverage','body','bodyCoverage','canonicalUrl','interestA','interestB','matchedQuery','pairOffset','provider','query','queryKind','reasonCode','score','title','titleCoverage','topicCoverage']);
   assert.equal(sample.pairOffset,1);
   assert.equal(sample.queryKind,'pair_expanded');
   assert.equal(sample.interestA,'private interest A');
   assert.equal(sample.interestB,'private interest B');
+  assert.equal(sample.query,index<2?'private query text':'another private query');
+  assert.equal(sample.matchedQuery,'actual provider query');
+  assert.equal(sample.provider,'github');
+  assert.equal(sample.canonicalUrl,`https://private.test/source-${index<2?index:index-2}`);
+  assert.deepEqual([sample.score,sample.anchorCoverage,sample.titleCoverage,sample.bodyCoverage,sample.topicCoverage],[.2,.5,0,1,1]);
+  for(const forbidden of ['userId','profile','diagnosticBlob'])assert.equal(Object.hasOwn(sample,forbidden),false,forbidden);
  }
  await client.search('third private query',{rankerRejectionCapture:{queryKind:'pair_primary',pairOffset:2,interestA:'A',interestB:'B',state}});
  assert.equal(Object.hasOwn(requestHeaders[2],'x-nexus-ranker-rejection-capture'),false,'a later pair query cannot exceed the same Worker-run cap');

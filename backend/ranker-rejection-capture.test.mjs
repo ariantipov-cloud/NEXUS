@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {constants,createDecipheriv,generateKeyPairSync,privateDecrypt} from 'node:crypto';
-import {appendRankerRejectionSample,createWorkerRankerRejectionSample,encryptRankerRejectionSample,isRankerRejectionCaptureEnabled,MAX_RANKER_REJECTION_CAPTURE_SAMPLES,MAX_RANKER_REJECTION_SAMPLE_BYTES,MAX_RANKER_REJECTION_PAIR_OFFSET,parseRankerRejectionCaptureRequest} from './ranker-rejection-capture.mjs';
+import {appendRankerRejectionSample,createWorkerRankerRejectionSample,encryptRankerRejectionSample,isRankerRejectionCaptureEnabled,MAX_RANKER_REJECTION_CAPTURE_SAMPLES,MAX_RANKER_REJECTION_SAMPLE_BYTES,MAX_RANKER_REJECTION_PAIR_OFFSET,MAX_RANKER_REJECTION_QUERY_CHARS,MAX_RANKER_REJECTION_URL_BYTES,parseRankerRejectionCaptureRequest} from './ranker-rejection-capture.mjs';
 
 const enabledEnv=publicKey=>({RAILWAY_ENVIRONMENT_NAME:'staging',NEXUS_RANKER_REJECTION_CAPTURE_ENABLED:'true',NEXUS_RANKER_REJECTION_CAPTURE_RSA_PUBLIC_KEY:publicKey});
 const gateKeyPair=generateKeyPairSync('rsa',{modulusLength:2048});
@@ -31,30 +31,53 @@ test('Search API capture request requires a bounded pair offset, pair query kind
  assert.equal(parseRankerRejectionCaptureRequest(headers,{...env,RAILWAY_ENVIRONMENT_NAME:'production'}),null);
 });
 
-test('sample capture allowlists exact title/body and two rejection codes, caps at ten, and skips oversized bodies without truncation',()=>{
+test('sample capture allowlists diagnostic context, caps at ten, and skips oversized fields without truncation',()=>{
  const samples=[];
  for(let index=0;index<12;index++)assert.equal(appendRankerRejectionSample(samples,{
   pairOffset:2,
   queryKind:index%2?'pair_expanded':'pair_primary',
   reasonCode:index%2?'score_topic_not_visible_in_title':'score_insufficient_topic_evidence',
-  candidate:{title:`source title ${index}`,body:`exact body ${index}`,url:`https://private.test/${index}`,relevance:.99,query:'private query',userId:'private-user'}
+  query:'battery storage',
+  candidate:{provider:'github',title:`source title ${index}`,body:`exact body ${index}`,url:`https://www.private.test/${index}?utm_source=fixture`,matchedQuery:'battery storage',match:{score:.2,anchorCoverage:.5,titleCoverage:0,bodyCoverage:1,topicCoverage:1,locationCoverage:null,matchedAnchors:['battery'],privateScore:'exclude'},relevance:.99,query:'private query',userId:'private-user',apiKey:'never-copy'}
  }),index<MAX_RANKER_REJECTION_CAPTURE_SAMPLES);
  assert.equal(samples.length,10);
- assert.deepEqual(Object.keys(samples[0]).sort(),['body','pairOffset','queryKind','reasonCode','title']);
+ assert.deepEqual(Object.keys(samples[0]).sort(),['anchorCoverage','body','bodyCoverage','canonicalUrl','matchedQuery','pairOffset','provider','query','queryKind','reasonCode','score','title','titleCoverage','topicCoverage']);
  assert.equal(samples[0].body,'exact body 0');
+ assert.equal(samples[0].canonicalUrl,'https://private.test/0');
+ assert.equal(samples[0].provider,'github');
+ assert.equal(samples[0].query,'battery storage');
+ assert.equal(samples[0].matchedQuery,'battery storage');
+ assert.deepEqual([samples[0].score,samples[0].anchorCoverage,samples[0].titleCoverage,samples[0].bodyCoverage,samples[0].topicCoverage],[.2,.5,0,1,1]);
+ assert.equal(Object.hasOwn(samples[0],'locationCoverage'),false,'null coverage is omitted instead of serialized as a non-numeric field');
+ assert.equal(Object.hasOwn(samples[0],'userId'),false);
+ assert.equal(Object.hasOwn(samples[0],'apiKey'),false);
  assert.equal(appendRankerRejectionSample(samples,{pairOffset:0,queryKind:'pair_primary',reasonCode:'score_weak_overall_match',candidate:{title:'other',body:'body'}}),false);
  const largeBody='x'.repeat(MAX_RANKER_REJECTION_SAMPLE_BYTES);
  const oversized=[];
- assert.equal(appendRankerRejectionSample(oversized,{pairOffset:0,queryKind:'pair_primary',reasonCode:'score_insufficient_topic_evidence',candidate:{title:'full title',body:largeBody}}),false);
+ assert.equal(appendRankerRejectionSample(oversized,{pairOffset:0,queryKind:'pair_primary',reasonCode:'score_insufficient_topic_evidence',query:'battery storage',candidate:{provider:'github',url:'https://example.test/source',title:'full title',body:largeBody,match:{score:.1,anchorCoverage:0,titleCoverage:0,bodyCoverage:0,topicCoverage:0}}}),false);
  assert.deepEqual(oversized,[],'the capture skips the full field instead of logging a truncated substitute');
+ const complete={provider:'github',url:'https://example.test/source',title:'Title',body:'Body',match:{score:.1,anchorCoverage:0,titleCoverage:0,bodyCoverage:0,topicCoverage:0}};
+ for(const bad of [
+  {query:'q'.repeat(MAX_RANKER_REJECTION_QUERY_CHARS+1)},
+  {candidate:{...complete,matchedQuery:'q'.repeat(MAX_RANKER_REJECTION_QUERY_CHARS+1)}},
+  {candidate:{...complete,url:'https://example.test/source?access_token=secret'}},
+  {candidate:{...complete,url:'https://example.test/source?auth_token=secret'}},
+  {candidate:{...complete,url:'https://example.test/'+('x'.repeat(MAX_RANKER_REJECTION_URL_BYTES))}},
+  {candidate:{...complete,provider:'unlisted-provider'}},
+  {candidate:{...complete,match:{...complete.match,score:NaN}}}
+ ])assert.equal(appendRankerRejectionSample([],{
+  pairOffset:0,queryKind:'pair_primary',reasonCode:'score_insufficient_topic_evidence',query:'battery storage',candidate:complete,...bad
+ }),false,'out-of-bound, unsafe, unallowlisted, or non-finite context is omitted');
 });
 
 test('hybrid encrypted payload decrypts to only the allowlisted sample fields',()=>{
  const {publicKey,privateKey}=generateKeyPairSync('rsa',{modulusLength:2048});
  const pub=publicKey.export({type:'spki',format:'pem'}).toString();
- const sourceSample={pairOffset:1,queryKind:'pair_expanded',reasonCode:'score_topic_not_visible_in_title',title:'Exact source title',body:'Exact full source body',url:'https://private.test/a',score:.1};
+ const sourceSamples=[];
+ assert.equal(appendRankerRejectionSample(sourceSamples,{pairOffset:1,queryKind:'pair_expanded',reasonCode:'score_topic_not_visible_in_title',query:'whale songs seismic imaging',candidate:{provider:'github',title:'Exact source title',body:'Exact full source body',url:'https://private.test/a?utm_source=test',matchedQuery:'whale songs seismic imaging',match:{score:.1,anchorCoverage:.5,titleCoverage:0,bodyCoverage:1,topicCoverage:.5,locationCoverage:.25},userId:'excluded',sourceText:'excluded'}}),true);
+ const sourceSample=sourceSamples[0];
  const payload=createWorkerRankerRejectionSample(sourceSample,{queryKind:'pair_expanded',interestA:'interest A',interestB:'interest B'});
- assert.deepEqual(Object.keys(payload).sort(),['body','interestA','interestB','pairOffset','queryKind','reasonCode','title']);
+ assert.deepEqual(Object.keys(payload).sort(),['anchorCoverage','body','bodyCoverage','canonicalUrl','interestA','interestB','locationCoverage','matchedQuery','pairOffset','provider','query','queryKind','reasonCode','score','title','titleCoverage','topicCoverage']);
  const envelope=encryptRankerRejectionSample(payload,pub);
  assert.deepEqual(Object.keys(envelope).sort(),['algorithm','ciphertext','encryptedKey','nonce','tag']);
  assert.equal(envelope.algorithm,'RSA-OAEP-256+A256GCM');
@@ -63,5 +86,11 @@ test('hybrid encrypted payload decrypts to only the allowlisted sample fields',(
  decipher.setAuthTag(Buffer.from(envelope.tag,'base64'));
  const clear=Buffer.concat([decipher.update(Buffer.from(envelope.ciphertext,'base64')),decipher.final()]).toString('utf8');
  assert.deepEqual(JSON.parse(clear),payload);
- assert.equal(clear.includes('private.test'),false);
+ assert.equal(payload.query,'whale songs seismic imaging');
+ assert.equal(payload.matchedQuery,'whale songs seismic imaging');
+ assert.equal(payload.canonicalUrl,'https://private.test/a');
+ assert.deepEqual([payload.score,payload.anchorCoverage,payload.titleCoverage,payload.bodyCoverage,payload.topicCoverage,payload.locationCoverage],[.1,.5,0,1,.5,.25]);
+ for(const forbidden of ['userId','sourceText','excluded'])assert.equal(clear.includes(forbidden),false,forbidden);
+ assert.equal(createWorkerRankerRejectionSample({...sourceSample,userId:'must-be-rejected'},{queryKind:'pair_expanded',interestA:'interest A',interestB:'interest B'}),null,'the Worker rejects unsanitized Search API sample fields');
+ assert.throws(()=>encryptRankerRejectionSample({...payload,rawDiagnostic:{private:true}},pub),/invalid_rejection_capture_sample/);
 });
