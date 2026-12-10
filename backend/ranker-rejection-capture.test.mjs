@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {constants,createDecipheriv,generateKeyPairSync,privateDecrypt} from 'node:crypto';
-import {appendRankerRejectionSample,createWorkerRankerRejectionSample,encryptRankerRejectionSample,isRankerRejectionCaptureEnabled,MAX_RANKER_REJECTION_CAPTURE_SAMPLES,MAX_RANKER_REJECTION_SAMPLE_BYTES,MAX_RANKER_REJECTION_PAIR_OFFSET,MAX_RANKER_REJECTION_QUERY_CHARS,MAX_RANKER_REJECTION_URL_BYTES,parseRankerRejectionCaptureRequest} from './ranker-rejection-capture.mjs';
+import {appendRankerRejectionSample,createRankerRejectionSampler,createWorkerRankerRejectionSample,encryptRankerRejectionSample,isRankerRejectionCaptureEnabled,MAX_RANKER_REJECTION_CAPTURE_SAMPLES,MAX_RANKER_REJECTION_SAMPLE_BYTES,MAX_RANKER_REJECTION_PAIR_OFFSET,MAX_RANKER_REJECTION_QUERY_CHARS,MAX_RANKER_REJECTION_URL_BYTES,parseRankerRejectionCaptureRequest} from './ranker-rejection-capture.mjs';
 
 const enabledEnv=publicKey=>({RAILWAY_ENVIRONMENT_NAME:'staging',NEXUS_RANKER_REJECTION_CAPTURE_ENABLED:'true',NEXUS_RANKER_REJECTION_CAPTURE_RSA_PUBLIC_KEY:publicKey});
 const gateKeyPair=generateKeyPairSync('rsa',{modulusLength:2048});
@@ -16,19 +16,41 @@ test('ranker rejection capture is off by default and fails closed outside stagin
  assert.equal(isRankerRejectionCaptureEnabled(enabledEnv(gateKeyPair.privateKey.export({type:'pkcs8',format:'pem'}).toString())),false,'a private key must never be accepted in a Railway environment variable');
 });
 
-test('Search API capture request requires a bounded pair offset, pair query kind, and cap at ten',()=>{
+test('Search API capture request accepts one sample for a bounded pair offset and query kind',()=>{
  const env=enabledEnv(validPublicPem),headers={
   'x-nexus-ranker-rejection-capture':'true',
   'x-nexus-query-kind':'pair_expanded',
   'x-nexus-pair-offset':'5',
-  'x-nexus-rejection-sample-limit':'10'
+  'x-nexus-rejection-sample-limit':'1'
  };
- assert.deepEqual(parseRankerRejectionCaptureRequest(headers,env),{queryKind:'pair_expanded',pairOffset:5,limit:10});
- assert.equal(parseRankerRejectionCaptureRequest({...headers,'x-nexus-rejection-sample-limit':'11'},env),null);
+ assert.deepEqual(parseRankerRejectionCaptureRequest(headers,env),{queryKind:'pair_expanded',pairOffset:5,limit:1});
+ assert.equal(parseRankerRejectionCaptureRequest({...headers,'x-nexus-rejection-sample-limit':'2'},env),null);
+ assert.equal(parseRankerRejectionCaptureRequest({...headers,'x-nexus-rejection-sample-limit':'10'},env),null);
  assert.equal(parseRankerRejectionCaptureRequest({...headers,'x-nexus-query-kind':'interest'},env),null);
  assert.equal(parseRankerRejectionCaptureRequest({...headers,'x-nexus-pair-offset':'6'},env)?.pairOffset,6,'real Worker pair offsets can be greater than the displayed diagnostic slot count');
  assert.equal(parseRankerRejectionCaptureRequest({...headers,'x-nexus-pair-offset':String(MAX_RANKER_REJECTION_PAIR_OFFSET+1)},env),null);
  assert.equal(parseRankerRejectionCaptureRequest(headers,{...env,RAILWAY_ENVIRONMENT_NAME:'production'}),null);
+});
+
+test('request-level reservoir sample is uniform across provider and rejection order',()=>{
+ const rows=[
+  {pairOffset:2,queryKind:'pair_primary',reasonCode:'score_insufficient_topic_evidence',query:'alpha beta',candidate:{provider:'github',title:'First title',body:'First body',url:'https://one.test/a',match:{score:.1,anchorCoverage:0,titleCoverage:0,bodyCoverage:0,topicCoverage:0}}},
+  {pairOffset:2,queryKind:'pair_primary',reasonCode:'score_topic_not_visible_in_title',query:'alpha beta',candidate:{provider:'gdelt',title:'Second title',body:'Second body',url:'https://two.test/b',match:{score:.2,anchorCoverage:.5,titleCoverage:0,bodyCoverage:1,topicCoverage:1}}},
+  {pairOffset:2,queryKind:'pair_primary',reasonCode:'score_insufficient_topic_evidence',query:'alpha beta',candidate:{provider:'hackernews',title:'Third title',body:'Third body',url:'https://three.test/c',match:{score:.3,anchorCoverage:.25,titleCoverage:0,bodyCoverage:.5,topicCoverage:.5}}}
+ ];
+ const selectedCounts=new Map(rows.map(row=>[row.candidate.provider,0]));
+ const permutations=[
+  [0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]
+ ];
+ for(const permutation of permutations)for(const secondChoice of [0,1])for(const thirdChoice of [0,1,2]){
+  const draws=[secondChoice,thirdChoice];let draw=0;
+  const reservoir=createRankerRejectionSampler({limit:1,randomIntForTest:(min,max)=>{assert.equal(min,0);assert.equal(max,draw===0?2:3);return draws[draw++];}});
+  assert.equal(reservoir.add({...rows[0],reasonCode:'constraint_must_have_missing'}),false,'non-allowlisted reasons do not enter the sampling population');
+  for(const index of permutation)assert.equal(reservoir.add(rows[index]),true);
+  assert.equal(reservoir.samples.length,1);
+  selectedCounts.set(reservoir.samples[0].provider,selectedCounts.get(reservoir.samples[0].provider)+1);
+ }
+ assert.deepEqual([...selectedCounts.entries()].sort(),[['gdelt',12],['github',12],['hackernews',12]],'each provider is equally likely across all candidate orders and random outcomes');
 });
 
 test('sample capture allowlists diagnostic context, caps at ten, and skips oversized fields without truncation',()=>{

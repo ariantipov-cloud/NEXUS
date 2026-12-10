@@ -1,4 +1,4 @@
-import {constants,createCipheriv,createPublicKey,publicEncrypt,randomBytes} from 'node:crypto';
+import {constants,createCipheriv,createPublicKey,publicEncrypt,randomBytes,randomInt} from 'node:crypto';
 import {canonicalizeEvidenceUrl} from './evidence-normalization.mjs';
 
 export const MAX_RANKER_REJECTION_CAPTURE_SAMPLES=10;
@@ -59,19 +59,17 @@ export function parseRankerRejectionCaptureRequest(headers,env=process.env){
  if(!isRankerRejectionCaptureEnabled(env)||headers?.['x-nexus-ranker-rejection-capture']!=='true')return null;
  const queryKind=headers?.['x-nexus-query-kind'];
  const rawPairOffset=headers?.['x-nexus-pair-offset'],rawLimit=headers?.['x-nexus-rejection-sample-limit'];
- if(!/^(?:0|[1-9]\d{0,6})$/.test(String(rawPairOffset??''))||!/^(?:[1-9]|10)$/.test(String(rawLimit??'')))return null;
+ if(!/^(?:0|[1-9]\d{0,6})$/.test(String(rawPairOffset??''))||String(rawLimit??'')!=='1')return null;
  const pairOffset=Number(rawPairOffset),limit=Number(rawLimit);
  if(!CAPTURE_QUERY_KINDS.has(queryKind)||!Number.isSafeInteger(pairOffset)||pairOffset<0||pairOffset>MAX_RANKER_REJECTION_PAIR_OFFSET)return null;
  if(!Number.isSafeInteger(limit)||limit<1||limit>MAX_RANKER_REJECTION_CAPTURE_SAMPLES)return null;
  return{queryKind,pairOffset,limit};
 }
 
-export function appendRankerRejectionSample(samples,{candidate,query,queryKind,reasonCode,pairOffset},limit=MAX_RANKER_REJECTION_CAPTURE_SAMPLES){
- const cap=Number.isSafeInteger(limit)?Math.min(MAX_RANKER_REJECTION_CAPTURE_SAMPLES,Math.max(0,limit)):0;
- if(!Array.isArray(samples)||samples.length>=cap||!CAPTURE_QUERY_KINDS.has(queryKind)||!CAPTURE_REASONS.has(reasonCode))return false;
- if(!Number.isSafeInteger(pairOffset)||pairOffset<0||pairOffset>MAX_RANKER_REJECTION_PAIR_OFFSET)return false;
+function createRankerRejectionSample({candidate,query,queryKind,reasonCode,pairOffset}){
+ if(!CAPTURE_QUERY_KINDS.has(queryKind)||!CAPTURE_REASONS.has(reasonCode)||!Number.isSafeInteger(pairOffset)||pairOffset<0||pairOffset>MAX_RANKER_REJECTION_PAIR_OFFSET)return null;
  const title=candidate?.title??null,body=candidate?.body??null;
- if((title!==null&&typeof title!=='string')||(body!==null&&typeof body!=='string'))return false;
+ if((title!==null&&typeof title!=='string')||(body!==null&&typeof body!=='string'))return null;
  const provider=candidate?.provider??candidate?.source;
  const canonicalUrl=capturedUrl(candidate?.canonicalUrl??candidate?.url);
  const matchedQuery=candidate?.matchedQuery;
@@ -79,9 +77,32 @@ export function appendRankerRejectionSample(samples,{candidate,query,queryKind,r
  const sample={pairOffset,queryKind,reasonCode,query,...(matchedQuery!==undefined?{matchedQuery}:{}),provider,canonicalUrl,
   score:match?.score,anchorCoverage:match?.anchorCoverage,titleCoverage:match?.titleCoverage,bodyCoverage:match?.bodyCoverage,topicCoverage:match?.topicCoverage,
   ...(Number.isFinite(match?.locationCoverage)?{locationCoverage:match.locationCoverage}:{}),title,body};
- if(!validSampleFields(sample))return false;
+ return validSampleFields(sample)?sample:null;
+}
+
+export function appendRankerRejectionSample(samples,input,limit=MAX_RANKER_REJECTION_CAPTURE_SAMPLES){
+ const cap=Number.isSafeInteger(limit)?Math.min(MAX_RANKER_REJECTION_CAPTURE_SAMPLES,Math.max(0,limit)):0;
+ if(!Array.isArray(samples)||samples.length>=cap)return false;
+ const sample=createRankerRejectionSample(input??{});
+ if(!sample)return false;
  samples.push(sample);
  return true;
+}
+
+export function createRankerRejectionSampler({limit=1,randomIntForTest=randomInt}={}){
+ const cap=Number.isSafeInteger(limit)?Math.min(MAX_RANKER_REJECTION_CAPTURE_SAMPLES,Math.max(0,limit)):0;
+ if(typeof randomIntForTest!=='function')throw new TypeError('invalid_rejection_capture_rng');
+ const samples=[];let seen=0;
+ return{samples,add(input){
+  const sample=createRankerRejectionSample(input??{});
+  if(!sample||cap===0||!Number.isSafeInteger(seen+1))return false;
+  seen++;
+  if(samples.length<cap){samples.push(sample);return true;}
+  let slot;try{slot=randomIntForTest(0,seen);}catch{return false;}
+  if(!Number.isSafeInteger(slot)||slot<0||slot>=seen)return false;
+  if(slot<cap)samples[slot]=sample;
+  return true;
+ }};
 }
 
 export function createWorkerRankerRejectionSample(sample,{interestA,interestB,queryKind}={}){

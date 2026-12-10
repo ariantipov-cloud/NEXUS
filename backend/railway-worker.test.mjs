@@ -1047,27 +1047,21 @@ test('worker encrypts allowlisted pair rejection samples before logging and enfo
   requestCount++;
   requestHeaders.push(options.headers);
   const sentQuery=new URL(String(_url)).searchParams.get('q');
-  const sample=(index,reasonCode='score_insufficient_topic_evidence')=>({pairOffset:1,queryKind:'pair_expanded',reasonCode,query:sentQuery,matchedQuery:'actual provider query',provider:'github',canonicalUrl:`https://private.test/source-${index}`,score:.2,anchorCoverage:.5,titleCoverage:0,bodyCoverage:1,topicCoverage:1,title:`Private source title ${index}`,body:`Private full primary body ${index}`});
-  const samples=requestCount===1?[
-   sample(0,'score_topic_not_visible_in_title'),
-   sample(1)
-  ]:Array.from({length:12},(_,index)=>sample(index));
-  return new Response(JSON.stringify({results:[],diagnostics:{rankRejectionSamples:[
-   ...samples
-  ]}}),{status:200,headers:{'content-type':'application/json'}});
+  const sample=(index,reasonCode='score_insufficient_topic_evidence')=>({pairOffset:1,queryKind:'pair_expanded',reasonCode,query:sentQuery,matchedQuery:'actual provider query',provider:'github',canonicalUrl:`https://private.test/source-${requestCount}-${index}`,score:.2,anchorCoverage:.5,titleCoverage:0,bodyCoverage:1,topicCoverage:1,title:`Private source title ${requestCount}-${index}`,body:`Private full primary body ${requestCount}-${index}`});
+  const samples=requestCount===2?[]:[sample(0,'score_topic_not_visible_in_title'),sample(1)];
+  return new Response(JSON.stringify({results:[],diagnostics:{rankRejectionSamples:samples}}),{status:200,headers:{'content-type':'application/json'}});
  }});
- const results=await client.search('private query text',{rankerRejectionCapture:{queryKind:'pair_expanded',pairOffset:1,interestA:'private interest A',interestB:'private interest B',state}});
- assert.deepEqual(results,[]);
- assert.equal(requestHeaders[0]['x-nexus-ranker-rejection-capture'],'true');
- assert.equal(requestHeaders[0]['x-nexus-pair-offset'],'1');
- assert.equal(requestHeaders[0]['x-nexus-query-kind'],'pair_expanded');
- assert.equal(requestHeaders[0]['x-nexus-rejection-sample-limit'],'10');
- assert.equal(logs.length,2);
- assert.equal(state.remaining,8,'unused allowance is retained until samples are actually accepted');
- const secondResults=await client.search('another private query',{rankerRejectionCapture:{queryKind:'pair_expanded',pairOffset:1,interestA:'private interest A',interestB:'private interest B',state}});
- assert.deepEqual(secondResults,[]);
- assert.equal(requestHeaders[1]['x-nexus-rejection-sample-limit'],'8');
- assert.equal(logs.length,10,'several pair searches together cannot exceed ten encrypted samples in one Worker run');
+ for(let request=1;request<=11;request++){
+  const results=await client.search(`private query text ${request}`,{rankerRejectionCapture:{queryKind:'pair_expanded',pairOffset:1,interestA:'private interest A',interestB:'private interest B',state}});
+  assert.deepEqual(results,[]);
+  assert.equal(requestHeaders[request-1]['x-nexus-ranker-rejection-capture'],'true');
+  assert.equal(requestHeaders[request-1]['x-nexus-pair-offset'],'1');
+  assert.equal(requestHeaders[request-1]['x-nexus-query-kind'],'pair_expanded');
+  assert.equal(requestHeaders[request-1]['x-nexus-rejection-sample-limit'],'1');
+  assert.equal(logs.length,request===1?1:request-1,'each request contributes at most one encrypted sample');
+  assert.equal(state.remaining,10-logs.length,'a request without eligible samples leaves the run allowance unchanged');
+ }
+ assert.equal(logs.length,10,'multiple pair searches together cannot exceed ten encrypted samples in one Worker run');
  assert.equal(state.remaining,0);
  for(const [index,line] of logs.entries()){
   assert.ok(line.startsWith('NEXUS_RANKER_REJECTION_CAPTURE '));
@@ -1086,15 +1080,16 @@ test('worker encrypts allowlisted pair rejection samples before logging and enfo
   assert.equal(sample.queryKind,'pair_expanded');
   assert.equal(sample.interestA,'private interest A');
   assert.equal(sample.interestB,'private interest B');
-  assert.equal(sample.query,index<2?'private query text':'another private query');
+  const expectedRequest=index===0?1:index+2;
+  assert.equal(sample.query,`private query text ${expectedRequest}`);
   assert.equal(sample.matchedQuery,'actual provider query');
   assert.equal(sample.provider,'github');
-  assert.equal(sample.canonicalUrl,`https://private.test/source-${index<2?index:index-2}`);
+  assert.equal(sample.canonicalUrl,`https://private.test/source-${expectedRequest}-0`);
   assert.deepEqual([sample.score,sample.anchorCoverage,sample.titleCoverage,sample.bodyCoverage,sample.topicCoverage],[.2,.5,0,1,1]);
   for(const forbidden of ['userId','profile','diagnosticBlob'])assert.equal(Object.hasOwn(sample,forbidden),false,forbidden);
  }
- await client.search('third private query',{rankerRejectionCapture:{queryKind:'pair_primary',pairOffset:2,interestA:'A',interestB:'B',state}});
- assert.equal(Object.hasOwn(requestHeaders[2],'x-nexus-ranker-rejection-capture'),false,'a later pair query cannot exceed the same Worker-run cap');
+ await client.search('after cap private query',{rankerRejectionCapture:{queryKind:'pair_primary',pairOffset:2,interestA:'A',interestB:'B',state}});
+ assert.equal(Object.hasOwn(requestHeaders[11],'x-nexus-ranker-rejection-capture'),false,'a later pair query cannot exceed the same Worker-run cap');
  assert.equal(logs.length,10);
 });
 

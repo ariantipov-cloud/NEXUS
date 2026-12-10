@@ -2,7 +2,7 @@ import {buildQueryPlan,rankCandidates,evaluateCandidateConstraints,RANK_CANDIDAT
 import {searchProviders} from './providers.mjs';
 import {matchCandidate} from './matching.mjs';
 import {normalizeObservation} from './information-model.mjs';
-import {appendRankerRejectionSample,MAX_RANKER_REJECTION_CAPTURE_SAMPLES,MAX_RANKER_REJECTION_PAIR_OFFSET} from './ranker-rejection-capture.mjs';
+import {createRankerRejectionSampler,MAX_RANKER_REJECTION_PAIR_OFFSET} from './ranker-rejection-capture.mjs';
 
 const normalizedEvidence=value=>String(value??'').normalize('NFKC').toLocaleLowerCase().replace(/\s+/g,' ').trim();
 const hasSafeLink=candidate=>{try{const url=new URL(String(candidate.canonicalUrl??candidate.url??''));return ['http:','https:'].includes(url.protocol)&&!url.username&&!url.password;}catch{return false;}};
@@ -44,9 +44,10 @@ export async function runNexusSearch({query,profile={},activeIntent=null,intelli
  const ordinaryRows=safeRows.filter(candidate=>candidate.provider!=='osm');
  const rejectedByIntent=ordinaryRows.filter(candidate=>!evaluateCandidateConstraints(plan,candidate,clock()).accepted).length;
  const rankRejectionCounts=Object.fromEntries(RANK_CANDIDATE_REJECTION_CODES.map(code=>[code,0]));
- const captureEnabled=rankerRejectionCapture&&['pair_primary','pair_expanded'].includes(rankerRejectionCapture.queryKind)&&Number.isSafeInteger(rankerRejectionCapture.pairOffset)&&rankerRejectionCapture.pairOffset>=0&&rankerRejectionCapture.pairOffset<=MAX_RANKER_REJECTION_PAIR_OFFSET&&Number.isSafeInteger(rankerRejectionCapture.limit)&&rankerRejectionCapture.limit>0&&rankerRejectionCapture.limit<=MAX_RANKER_REJECTION_CAPTURE_SAMPLES;
- const rankRejectionSamples=[];
- const queryEligible=rankCandidates(plan,ordinaryRows,{limit:40,onReject:(code,candidate)=>{rankRejectionCounts[code]=Math.min(1000000,rankRejectionCounts[code]+1);if(captureEnabled)appendRankerRejectionSample(rankRejectionSamples,{candidate,query,queryKind:rankerRejectionCapture.queryKind,reasonCode:code,pairOffset:rankerRejectionCapture.pairOffset},rankerRejectionCapture.limit);}});
+ const captureEnabled=rankerRejectionCapture&&['pair_primary','pair_expanded'].includes(rankerRejectionCapture.queryKind)&&Number.isSafeInteger(rankerRejectionCapture.pairOffset)&&rankerRejectionCapture.pairOffset>=0&&rankerRejectionCapture.pairOffset<=MAX_RANKER_REJECTION_PAIR_OFFSET&&rankerRejectionCapture.limit===1;
+ const rankRejectionSampler=captureEnabled?createRankerRejectionSampler({limit:rankerRejectionCapture.limit}):null;
+ const rankRejectionSamples=rankRejectionSampler?.samples??[];
+ const queryEligible=rankCandidates(plan,ordinaryRows,{limit:40,onReject:(code,candidate)=>{rankRejectionCounts[code]=Math.min(1000000,rankRejectionCounts[code]+1);rankRejectionSampler?.add({candidate,query,queryKind:rankerRejectionCapture.queryKind,reasonCode:code,pairOffset:rankerRejectionCapture.pairOffset});}});
  const directKeys=new Set(queryEligible.map(candidateKey));
  const semanticQueries=new Set(plan.variants.filter(variant=>variant.source==='semantic').map(variant=>variant.query.toLocaleLowerCase()));
  const semanticCandidates=ordinaryRows.filter(candidate=>semanticQueries.has(String(candidate.matchedQuery??'').toLocaleLowerCase())&&!directKeys.has(candidateKey(candidate))&&hasSafeLink(candidate))
