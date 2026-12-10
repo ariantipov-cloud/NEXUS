@@ -102,7 +102,7 @@ try{
   assert.equal(created.status,201,'each test tenant intention must be persisted');
   intentionIds.set(userId,(await created.json()).id);
  }
- const intentionOnly=await apiRequest('ci-intention-only-user','/api/v1/me/intentions','POST',{title:'hotel guest support automation standalone account',priority:5});
+ const intentionOnly=await apiRequest('ci-intention-only-user','/api/v1/me/intentions','POST',{title:'standalone account hotel guest support automation',priority:5});
  assert.equal(intentionOnly.status,201,'an authenticated user must be able to create an intention before saving a profile');
  const intentionOnlyProfile=await pool.query('SELECT user_id FROM nexus_user_profiles WHERE user_id=$1',['ci-intention-only-user']);
  assert.equal(intentionOnlyProfile.rowCount,0,'the Worker scenario must cover a real intention-only user without a profile row');
@@ -139,10 +139,10 @@ try{
  const firstRun=await pool.query('SELECT id,status,details FROM nexus_worker_runs ORDER BY id DESC LIMIT 1');
  assert.equal(firstRun.rows[0]?.status,'partial','Worker must record the injected source error as a partial run');
  assert.equal(firstRun.rows[0]?.details?.errors?.length,1,'partial source failure must be persisted in Worker run details');
- assert.ok(fixtureQueries.some(query=>query.includes('hotel guest support automation')),'Worker must search active user intentions');
+ assert.equal(fixtureQueries.filter(query=>query==='hotel guest support').length,2,'both profile tenants must search their active intention using the three-term query');
  assert.ok(fixtureQueries.some(query=>query.includes('quantum ceramic research')),'Worker must attempt the no-result intention');
- assert.ok(fixtureQueries.some(query=>query.includes('partial error source probe')),'Worker must attempt the failing fixture source');
- assert.ok(fixtureQueries.some(query=>query.includes('standalone account')),'Worker must process active intentions for users without a saved profile');
+ assert.ok(fixtureQueries.includes('partial error source'),'Worker must attempt the failing fixture source');
+ assert.ok(fixtureQueries.includes('standalone account hotel'),'Worker must process active intentions for users without a saved profile');
  assert.ok(fixtureQueries.every(query=>!query.includes('paused test query')),'paused intentions must not reach search');
  assert.ok(fixtureQueries.every(query=>!query.includes('expired test query')),'expired active-status intentions must not reach search');
  const afterFirstRun=await pool.query('SELECT count(*)::int AS count FROM nexus_observations');
