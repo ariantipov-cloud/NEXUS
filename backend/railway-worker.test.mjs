@@ -222,7 +222,9 @@ test('staging Search API rank rejection summaries contain only bounded allowlist
  assert.equal(formatStagingWorkerCompletionLog('74',{searchApiStages:summary},{RAILWAY_ENVIRONMENT_NAME:'production'}),null);
 });
 test('staging pair search diagnostics correlate safe provider and rank counts by offset',async()=>{
- const diagnostics=createRetrievalFlowDiagnostics(),privateQuery='PRIVATE PAIR QUERY',privateUrl='https://example.test/private',privateText='PRIVATE SOURCE BODY';
+ const stagingEnabled=isStagingSearchProviderDiagnosticsEnabled({RAILWAY_ENVIRONMENT_NAME:'staging'}),privateQuery='PRIVATE PAIR QUERY',privateUrl='https://example.test/private',privateText='PRIVATE SOURCE BODY';
+ assert.equal(stagingEnabled,true);
+ const diagnostics=createRetrievalFlowDiagnostics({includePairOffsetDiagnostics:stagingEnabled});
  const searchApi=createSearchApiClient({apiUrl:'https://search.test',token:'test-only',fetchImpl:async rawUrl=>{
   assert.equal(new URL(rawUrl).searchParams.has('pairOffset'),false,'pair offset remains local to the Worker');
   return new Response(JSON.stringify({results:[],diagnostics:{providerRuns:[
@@ -258,11 +260,17 @@ test('staging pair search diagnostics correlate safe provider and rank counts by
  assert.deepEqual(logged.pairSearchApiStages,expectedLogged);
  for(const forbidden of [privateQuery,privateUrl,privateText,'PRIVATE_REASON','"score":','primarySourceText','"query"','"url"'])assert.equal(line.includes(forbidden),false,forbidden);
  assert.equal(formatStagingWorkerCompletionLog('76',{pairSearchApiStages:summary},{RAILWAY_ENVIRONMENT_NAME:'production'}),null);
- const bounded=createRetrievalFlowDiagnostics();
+ const bounded=createRetrievalFlowDiagnostics({includePairOffsetDiagnostics:stagingEnabled});
  for(let pairOffset=0;pairOffset<8;pairOffset++)bounded.recordSearchApiStages({retrieved:pairOffset+1},'pair_primary',pairOffset);
  assert.deepEqual(bounded.searchApiPairStageSummary().map(row=>row.pairOffset),[0,1,2,3,4,5],'pair detail is capped at six offsets');
  const cappedLine=formatStagingWorkerCompletionLog('76',{pairSearchApiStages:bounded.searchApiPairStageSummary()},{RAILWAY_ENVIRONMENT_NAME:'staging'});
  assert.equal(JSON.parse(cappedLine.slice('NEXUS_WORKER completed '.length)).pairSearchApiStages.length,6);
+ const productionEnabled=isStagingSearchProviderDiagnosticsEnabled({RAILWAY_ENVIRONMENT_NAME:'production'}),productionDiagnostics=createRetrievalFlowDiagnostics({includePairOffsetDiagnostics:productionEnabled});
+ assert.equal(productionEnabled,false);
+ productionDiagnostics.recordProviderRuns([{provider:'github',query:privateQuery,count:12,error:null}],'pair_expanded',2);
+ productionDiagnostics.recordSearchApiStages({retrieved:12,finalCount:0},'pair_expanded',2);
+ assert.deepEqual(productionDiagnostics.searchApiPairStageSummary(),[],'production does not collect per-pair provider or rank diagnostics');
+ assert.equal(formatStagingWorkerCompletionLog('76',{pairSearchApiStages:productionDiagnostics.searchApiPairStageSummary()},{RAILWAY_ENVIRONMENT_NAME:'production'}),null,'production does not serialize staging completion diagnostics');
 });
 test('staging worker completion log emits only allowlisted counters and digests',()=>{
  const privateQuery='PRIVATE SEARCH QUERY',privateKey='PRIVATE INTERNAL TOKEN',digest=hashStagingProviderQuery(privateQuery,privateKey),evaluationDigest='d'.repeat(64);

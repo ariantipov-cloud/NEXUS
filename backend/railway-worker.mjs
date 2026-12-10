@@ -455,7 +455,7 @@ export function formatSafeJudgeDecisionLog(decision){
 const SEARCH_DIAGNOSTIC_QUERY_KINDS=new Set(['interest','pair_primary','pair_expanded']);
 const SEARCH_DIAGNOSTIC_PAIR_QUERY_KINDS=new Set(['pair_primary','pair_expanded']);
 const STAGING_PAIR_OFFSET_LIMIT=6;
-export function createRetrievalFlowDiagnostics({includeQueryDigests=false,queryDigestKey=INTERNAL_TOKEN}={}){
+export function createRetrievalFlowDiagnostics({includeQueryDigests=false,queryDigestKey=INTERNAL_TOKEN,includePairOffsetDiagnostics=false}={}){
  const providers=new Map();
  const searchApiProviders=new Map();
  const searchApiQueryKindProviders=new Map();
@@ -496,7 +496,7 @@ export function createRetrievalFlowDiagnostics({includeQueryDigests=false,queryD
  };
  const boundedMetric=(value,max)=>Number.isSafeInteger(Number(value))?Math.max(0,Math.min(max,Number(value))):0;
  const pairSearchEntry=(pairOffset,queryKind)=>{
-  if(!Number.isSafeInteger(pairOffset)||pairOffset<0||pairOffset>1000000||!SEARCH_DIAGNOSTIC_PAIR_QUERY_KINDS.has(queryKind))return null;
+  if(!includePairOffsetDiagnostics||!Number.isSafeInteger(pairOffset)||pairOffset<0||pairOffset>1000000||!SEARCH_DIAGNOSTIC_PAIR_QUERY_KINDS.has(queryKind))return null;
   if(!searchApiStagesByPairOffset.has(pairOffset)){
    if(searchApiStagesByPairOffset.size>=STAGING_PAIR_OFFSET_LIMIT)return null;
    searchApiStagesByPairOffset.set(pairOffset,{pairOffset,queries:new Map()});
@@ -735,7 +735,8 @@ export async function loadWorkerUsers(client,{hasDemoUsers,hasProfiles,hasIntent
 export async function run(){
  const client=await pool.connect();
  let runId=null;
- const retrievalDiagnostics=createRetrievalFlowDiagnostics({includeQueryDigests:isStagingSearchProviderDiagnosticsEnabled(process.env),queryDigestKey:INTERNAL_TOKEN});
+ const stagingPairDiagnosticsEnabled=isStagingSearchProviderDiagnosticsEnabled(process.env);
+ const retrievalDiagnostics=createRetrievalFlowDiagnostics({includeQueryDigests:stagingPairDiagnosticsEnabled,queryDigestKey:INTERNAL_TOKEN,includePairOffsetDiagnostics:stagingPairDiagnosticsEnabled});
  const judgeDecisionDiagnostics=[];
  try{
   const lock=await client.query("SELECT pg_try_advisory_lock(hashtext('nexus-background-worker')) AS locked");
@@ -936,7 +937,7 @@ export async function run(){
   details.judgeDecisionDiagnostics=judgeDecisionDiagnostics;
   await client.query("UPDATE nexus_worker_runs SET status=$2,finished_at=NOW(),details=$3 WHERE id=$1",[runId,errors.length?'partial':'success',JSON.stringify(details)]);
   const queryKindLog=formatStagingSearchQueryKindLog(details.searchApiQueryKinds,process.env);if(queryKindLog)console.log(queryKindLog);
-  const safeWorkerLog=formatStagingWorkerCompletionLog(runId,{...details,searchApiStages:retrievalDiagnostics.searchApiStageSummary(),pairSearchApiStages:retrievalDiagnostics.searchApiPairStageSummary(),status:errors.length?'partial':'success',errorCount:errors.length},process.env);
+  const safeWorkerLog=formatStagingWorkerCompletionLog(runId,{...details,searchApiStages:retrievalDiagnostics.searchApiStageSummary(),pairSearchApiStages:stagingSearchDiagnosticsEnabled?retrievalDiagnostics.searchApiPairStageSummary():[],status:errors.length?'partial':'success',errorCount:errors.length},process.env);
   console.log(safeWorkerLog??('NEXUS_WORKER completed '+JSON.stringify(details)));
  }catch(error){
   if(runId!==null)await client.query("UPDATE nexus_worker_runs SET status='failed',finished_at=NOW(),error=$2 WHERE id=$1",[runId,String(error).slice(0,1000)]).catch(()=>{});
