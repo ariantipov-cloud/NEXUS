@@ -2,7 +2,7 @@ import pg from 'pg';
 import {createHash,createHmac} from 'node:crypto';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {createBridgeDiscovery} from './bridge-discovery.mjs';
+import {createBridgeDiscovery,sourceTextFor} from './bridge-discovery.mjs';
 import {normalizedTokens} from './text-normalization.mjs';
 import {normalizeInterest} from './profile-model.mjs';
 import {matchCandidate} from './matching.mjs';
@@ -238,6 +238,36 @@ export function hasCrossInterestEvidence(left,right,rows=[]){
   return interestBridgeEvidence(left,right,[row.title,row.snippet,row.body].filter(Boolean)).matched;
  });
 }
+export function buildWorkerJudgeGroups(ordinaryGroups,pairs,{intentions=[],location=null,excludedUrls=new Set()}={}){
+ const owners=new Map(),pairGroups=[],singles=[...ordinaryGroups];
+ function offer(group,item,priority){
+  const url=canonicalUrl(item.url??item.canonicalUrl);
+  if(!url||excludedUrls.has(url)||!sourceTextFor(item))return;
+  if(!owners.has(url)||priority>owners.get(url).priority)owners.set(url,{group,item,priority});
+ }
+ for(const {id,interestA,interestB,bridge,candidates} of pairs){
+  const group={id,interestA,interestB,bridge,location,candidates:[]},individual=[];
+  pairGroups.push(group);
+  for(const candidate of candidates){
+   const supported=interestBridgeEvidence(interestA,interestB,[sourceTextFor(candidate)]).matched;
+   // Use lexical evidence only to choose among competing contexts, never as a judge verdict.
+   if(supported)offer(group,candidate,3);
+   else if(candidate.queryOrigin==='cross_interest'||!intentions?.length)offer(group,candidate,1);
+   else individual.push(candidate);
+  }
+  singles.push(...buildSingleInterestJudgeGroups(individual,intentions,{idPrefix:'ordinary-pair-'+id,location}));
+ }
+ const ordinary=singles.map(single=>{
+  const group={...single,candidates:[]};offer(group,single.candidates[0],2);return group;
+ });
+ for(const [url,{group,item}] of owners)group.candidates.push({...item,url});
+ return [...pairGroups,...ordinary].filter(group=>group.candidates.length);
+}
+export function countWorkerJudgeAcceptances(verified){
+ const ai=item=>['groq','grok','openai'].includes(item.bridgeMode);
+ const pairs=verified.filter(item=>!String(item.pairId).startsWith('ordinary-'));
+ return {pairs:pairs.filter(ai).length,ai:verified.filter(ai).length,fallback:pairs.filter(item=>!ai(item)).length};
+}
 export function summarizeBridgeCandidate(item,groups=[]){
  const url=canonicalUrl(item.url??item.canonicalUrl);
  const source=url?new URL(url).hostname.replace(/^www[.]/,''):'unknown';
@@ -245,7 +275,8 @@ export function summarizeBridgeCandidate(item,groups=[]){
  return {pair:group?group.interestA+' × '+group.interestB:String(item.pairId??''),title:String(item.title??'Без названия').slice(0,140),source,score:Number(Number(item.bridgeScore??0).toFixed(2)),mode:String(item.bridgeMode??'unknown'),reason:String(item.bridgeReason??'').slice(0,180)};
 }
 export function buildBridgeEvidenceSnippet(item){
- const reason='Bridge: '+String(item.bridge??'Interest intersection')+' | Evidence: '+String(item.bridgeReason??'')+(item.bridgeEvidenceQuote?' | Source quote: "'+String(item.bridgeEvidenceQuote).slice(0,300)+'"':'')+' | score='+Number(item.bridgeScore).toFixed(2);
+ const label=String(item.pairId??'').startsWith('ordinary-')?'Interest: ':item.bridgeMode==='lexical_fallback'?'Possible bridge: ':'Bridge: ';
+ const reason=label+String(item.bridge??'Interest intersection')+' | Evidence: '+String(item.bridgeReason??'')+(item.bridgeEvidenceQuote?' | Source quote: "'+String(item.bridgeEvidenceQuote).slice(0,300)+'"':'')+' | score='+Number(item.bridgeScore).toFixed(2);
  return reason+'\n'+String(item.snippet??item.body??'');
 }
 export async function extractAndPersistKnowledge({userId,items=[],extractor,repository,budgetStore=null,estimatedUnits=0,estimateActualUnits=()=>estimatedUnits,observedAt=new Date().toISOString()}={}){
@@ -295,11 +326,12 @@ export async function saveCoreObservation(client,{url,title='',snippet='',provid
 }
 export async function saveOpenAIBridgeEvaluation(client,{userId,observationId,item}={}){
  const quote=String(item?.bridgeEvidenceQuote??''),reason=String(item?.bridgeReason??'').trim().slice(0,400),sourceUrl=canonicalUrl(item?.url??item?.canonicalUrl);
- const sourceText=String(item?.primarySourceText??'').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim().slice(0,1600);
+ const sourceText=sourceTextFor(item);
  const score=Number(item?.bridgeScore);
  if(!client?.query||typeof userId!=='string'||!userId.trim()||!observationId||item?.bridgeMode!=='openai'||quote.length<12||!sourceText.includes(quote)||!sourceUrl||reason.length<10||!Number.isFinite(score)||score<.72)return null;
- const explanation=[{code:'openai_bridge_evaluation',text:'OpenAI independently assessed this source: '+reason+' Source quote: "'+quote+'"',quote,sourceUrl,evaluator:'openai',score:Number(Math.min(1,score).toFixed(4))}];
- const result=await client.query(`INSERT INTO nexus_candidate_matches(user_id,observation_id,score,explanation) VALUES($1,$2,$3,$4::jsonb) ON CONFLICT(user_id,observation_id) DO UPDATE SET explanation=(SELECT COALESCE(jsonb_agg(prior.item),'[]'::jsonb) FROM jsonb_array_elements(CASE WHEN jsonb_typeof(nexus_candidate_matches.explanation)='array' THEN nexus_candidate_matches.explanation ELSE '[]'::jsonb END) AS prior(item) WHERE prior.item->>'code' IS DISTINCT FROM 'openai_bridge_evaluation')||EXCLUDED.explanation,matched_at=now() RETURNING id,user_id,observation_id,score,explanation`,[userId,observationId,Number(Math.min(1,score).toFixed(5)),JSON.stringify(explanation)]);
+ const single=String(item.pairId??'').startsWith('ordinary-'),code=single?'openai_search_evaluation':'openai_bridge_evaluation';
+ const explanation=[{code,...(single?{scope:'single_interest'}:{}),text:'OpenAI independently assessed this source: '+reason+' Source quote: "'+quote+'"',quote,sourceUrl,evaluator:'openai',score:Number(Math.min(1,score).toFixed(4))}];
+ const result=await client.query(`INSERT INTO nexus_candidate_matches(user_id,observation_id,score,explanation) VALUES($1,$2,$3,$4::jsonb) ON CONFLICT(user_id,observation_id) DO UPDATE SET explanation=(SELECT COALESCE(jsonb_agg(prior.item),'[]'::jsonb) FROM jsonb_array_elements(CASE WHEN jsonb_typeof(nexus_candidate_matches.explanation)='array' THEN nexus_candidate_matches.explanation ELSE '[]'::jsonb END) AS prior(item) WHERE prior.item->>'code' IS DISTINCT FROM $5)||EXCLUDED.explanation,matched_at=now() RETURNING id,user_id,observation_id,score,explanation`,[userId,observationId,Number(Math.min(1,score).toFixed(5)),JSON.stringify(explanation),code]);
  return result.rows[0]??null;
 }
 export async function saveOpenAISearchEvaluation(client,{userId,observationId,item}={}){
@@ -653,13 +685,12 @@ export async function run(){
    let previouslyAcceptedUrls=new Set();
    if(user.intentions?.length){
     try{
-     const prior=await client.query(`SELECT o.canonical_url FROM nexus_candidate_matches m JOIN nexus_observations o ON o.id=m.observation_id WHERE m.user_id=$1 AND m.explanation @> '[{"code":"openai_bridge_evaluation"}]'::jsonb`,[String(user.id)]);
+     const prior=await client.query(`SELECT o.canonical_url FROM nexus_candidate_matches m JOIN nexus_observations o ON o.id=m.observation_id WHERE m.user_id=$1 AND (m.explanation @> '[{"code":"openai_bridge_evaluation"}]'::jsonb OR m.explanation @> '[{"code":"openai_search_evaluation","scope":"single_interest"}]'::jsonb)`,[String(user.id)]);
      previouslyAcceptedUrls=new Set(prior.rows.map(row=>canonicalUrl(row.canonical_url)).filter(Boolean));
     }catch(error){errors.push({userId:String(user.id),stage:'load_prior_bridge_matches',error:String(error?.code??error?.name??'query_failed').slice(0,120)});}
    }
-   const groups=user.intentions?.length?buildPerInterestJudgeGroups(interests,interestResults,user.intentions,{idPrefix:'ordinary',location:resolveProfileLocation(user.profile),maxCandidates:6,perInterestLimit:3,excludedUrls:[...previouslyAcceptedUrls]}):[];
-   const judgeGroupUrls=new Set(groups.flatMap(group=>group.candidates??[]).map(item=>canonicalUrl(item.url??item.canonicalUrl)).filter(Boolean));
-   bridgeCandidatesPrepared+=groups.length;
+   const location=resolveProfileLocation(user.profile),pairInputs=[],diagnosticsStart=pairDiagnostics.length;
+   const ordinaryGroups=buildPerInterestJudgeGroups(interests,interestResults,user.intentions,{idPrefix:'ordinary',location,maxCandidates:6,perInterestLimit:3,excludedUrls:[...previouslyAcceptedUrls]});
    const plans=selectedPairs.length?await bridgeDiscovery.generatePlans(selectedPairs.map(([left,right],index)=>({id:String(index),interestA:left.topic,interestB:right.topic,location:resolveProfileLocation(user.profile)})),{userId:String(user.id)}):[];
    bridgePlans+=plans.length;
    for(let index=0;index<selectedPairs.length;index++){
@@ -693,22 +724,15 @@ export async function run(){
       candidates=selectPairCandidates(leftRows,rightRows,2,synergyRows,left.topic,right.topic,{requirePrimarySourceText:true});
      }catch(error){errors.push({userId:user.id,synergy:[left.topic,right.topic],query:expandedQuery,error:String(error).slice(0,180)});}
     }
-    const location=resolveProfileLocation(user.profile),pairGroups=user.intentions?.length
-     ?buildSingleInterestJudgeGroups(candidates.filter(item=>!previouslyAcceptedUrls.has(canonicalUrl(item.url))),user.intentions,{idPrefix:String(index),location})
-     :[{id:String(index),interestA:left.topic,interestB:right.topic,bridge:plan?.bridge??'Interest intersection',location,candidates}];
-    const candidateGroups=[];
-    for(const group of pairGroups){
-     const item=group.candidates?.[0],url=canonicalUrl(item?.url??item?.canonicalUrl);
-     if(!item||!url||previouslyAcceptedUrls.has(url)||judgeGroupUrls.has(url))continue;
-     judgeGroupUrls.add(url);candidateGroups.push({...group,candidates:[{...item,url}]});
-    }
-    const prepared=candidateGroups.length;
-    bridgeCandidatesPrepared+=prepared;
+    pairInputs.push({id:String(index),interestA:left.topic,interestB:right.topic,bridge:plan?.bridge??'Interest intersection',candidates});
     const plannerProvider=['grok','groq'].includes(plan?.mode)?plan.mode:'none';
     const plannerOutcome=plannerProvider!=='none'?'provider_success':plan?.mode==='lexical_fallback'?'fallback':plan?.mode==='deterministic'?'deterministic':'unknown';
-    pairDiagnostics.push({pairOffset:(pairOffset+index)%pairs.length,pairCount:pairs.length,selectedPairCount:selectedPairs.length,plannerProvider,plannerOutcome,mode:'dedicated_cross_interest_query',candidateSources:{left:leftRows.length,right:rightRows.length,synergy:synergyRows.length,expanded:expandedResults},uniqueCandidates:candidates.length,ordinaryPrepared:groups.filter(group=>String(group.id).startsWith('ordinary-')).length,prepared});
-    groups.push(...candidateGroups);
+    pairDiagnostics.push({pairOffset:(pairOffset+index)%pairs.length,pairCount:pairs.length,selectedPairCount:selectedPairs.length,plannerProvider,plannerOutcome,mode:'dedicated_cross_interest_query',candidateSources:{left:leftRows.length,right:rightRows.length,synergy:synergyRows.length,expanded:expandedResults},uniqueCandidates:candidates.length});
    }
+   const groups=buildWorkerJudgeGroups(ordinaryGroups,pairInputs,{intentions:user.intentions,location,excludedUrls:previouslyAcceptedUrls});
+   bridgeCandidatesPrepared+=groups.reduce((sum,group)=>sum+group.candidates.length,0);
+   const ordinaryPrepared=groups.filter(group=>group.id.startsWith('ordinary-')).length;
+   for(const pair of pairInputs)Object.assign(pairDiagnostics[diagnosticsStart+Number(pair.id)],{ordinaryPrepared,prepared:groups.find(group=>group.id===pair.id)?.candidates.length??0});
    retrievalDiagnostics.recordEligible(groups);
    const evaluatedBefore=bridgeDiscovery.getStats().judgeCandidatesEvaluated;
    const stagingDiagnostics=isStagingSearchProviderDiagnosticsEnabled(process.env);
@@ -719,14 +743,15 @@ export async function run(){
    }}):[];
    retrievalDiagnostics.recordAccepted(verified);
    bridgeJudged+=bridgeDiscovery.getStats().judgeCandidatesEvaluated-evaluatedBefore;
+   const accepted=countWorkerJudgeAcceptances(verified);
+   bridgeAccepted+=accepted.pairs;bridgeAcceptedAI+=accepted.ai;bridgeAcceptedFallback+=accepted.fallback;
    for(const item of verified){
     const url=canonicalUrl(item.url);if(!url)continue;
-    if(bridgeAcceptedSamples.length<8)bridgeAcceptedSamples.push(summarizeBridgeCandidate(item,groups));
+    const single=String(item.pairId).startsWith('ordinary-');
+    if(!single&&item.bridgeMode!=='lexical_fallback'&&bridgeAcceptedSamples.length<8)bridgeAcceptedSamples.push(summarizeBridgeCandidate(item,groups));
     if(coreObservationAvailable){let observationId=null;try{observationId=await saveCoreObservation(client,item);coreObservationWrites++;}catch(error){coreObservationErrors.push(String(error).slice(0,180));coreObservationAvailable=false;}if(observationId&&item.bridgeMode==='openai'){try{const evaluation=await saveOpenAIBridgeEvaluation(client,{userId:String(user.id),observationId,item});if(evaluation)bridgeEvaluationWrites++;else bridgeEvaluationRejected++;}catch(error){const detail=String(error).slice(0,180);bridgeEvaluationErrors.push(detail);errors.push({userId:String(user.id),stage:'persist_openai_bridge_evaluation',error:detail});}}}
     knowledgeBatch.push(item);opportunityBatch.push(item);
-    if(user.legacyId)await saveDiscovery(client,{userId:user.legacyId,url,title:String(item.title??''),snippet:buildBridgeEvidenceSnippet(item),provider:'synergy:'+String(item.provider??'web'),publishedAt:item.publishedAt});
-    bridgeAccepted++;
-    if(['groq','grok','openai'].includes(item.bridgeMode))bridgeAcceptedAI++;else bridgeAcceptedFallback++;
+    if(user.legacyId)await saveDiscovery(client,{userId:user.legacyId,url,title:String(item.title??''),snippet:buildBridgeEvidenceSnippet(item),provider:(single?'':'synergy:')+String(item.provider??'web'),publishedAt:item.publishedAt});
     saved++;
    }
       const opportunitySignals=buildOpportunitySignalBatch(opportunityBatch);

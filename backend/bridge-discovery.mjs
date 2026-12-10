@@ -4,7 +4,7 @@ const clamp=(n,min=0,max=1)=>Math.max(min,Math.min(max,Number(n)||0));
 const clean=s=>String(s??'').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim();
 // Only an explicitly verified primary-source field may ground a bridge decision.
 // Search titles/snippets remain useful for retrieval and display, but are not source evidence.
-const sourceTextFor=candidate=>clean(candidate?.primarySourceText).slice(0,1600);
+export const sourceTextFor=candidate=>clean(candidate?.primarySourceText).slice(0,1600);
 export function hashPrimarySourceText(value){const text=sourceTextFor({primarySourceText:value});return text?createHash('sha256').update(text).digest('hex'):null;}
 // Bump whenever the OpenAI judge system policy or its deterministic acceptance gates change.
 export const OPENAI_BRIDGE_JUDGE_POLICY_VERSION='nexus-openai-bridge-relevance-v1';

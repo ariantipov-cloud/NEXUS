@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {extractOpportunitySignals} from './opportunity-gap-detector.mjs';
 import {overlap,canonicalUrl,isMeaningfulInterest,selectPairCandidates,buildSynergyQuery,buildCompactInterestQuery,selectExpandedBridgeQuery,buildSingleInterestJudgeGroups,buildPerInterestJudgeGroups,matchesWorkerInterest,buildBridgeExpansionQuery,hasCrossInterestEvidence,summarizeBridgeCandidate,buildBridgeEvidenceSnippet,saveCoreObservation,saveOpenAIBridgeEvaluation,saveOpenAISearchEvaluation,ensureSchema,extractAndPersistKnowledge,buildProfileInterestRows,resolveProfileLocation,buildOpportunitySignalBatch,buildSearchApiUrl,createSearchApiClient,createRetrievalFlowDiagnostics,appendRunJudgeDecision,formatSafeJudgeDecisionLog,formatStagingSearchQueryKindLog,formatStagingWorkerCompletionLog,hashStagingProviderQuery,isStagingRetrievalDebugEnabled,isStagingSearchProviderDiagnosticsEnabled,resolveWorkerAiBudgetLimits,parseWorkerUserIds,loadWorkerUsers} from './railway-worker.mjs';
 import {createBridgeDiscovery} from './bridge-discovery.mjs';
+import {buildWorkerJudgeGroups,countWorkerJudgeAcceptances} from './railway-worker.mjs';
+import {formatFeedStatus} from './public/feed-status.mjs';
 import {createNexusHttpServer} from './server.mjs';
 
 test('worker AI per-user defaults match global caps and stricter overrides remain bounded',()=>{
@@ -592,6 +594,64 @@ test('per-interest judge groups preserve both result pools before pair clipping 
  assert.ok(groups.some(group=>group.interestA===interests[1].topic&&group.candidates[0].url==='https://news.ycombinator.com/item?id=50665232'),'a later result from the same side must survive the pair top-2 pool');
  assert.equal(urls.filter(url=>url==='https://shared.test/item').length,1,'the same canonical URL is submitted only once');
  assert.ok(!urls.includes('https://already.test/accepted'));
+});
+
+test('Worker sends each source once with the best available pair or ordinary context to the independent judge',async()=>{
+ const interestA='photography',intentions=[{title:interestA,status:'active'}],interest={id:'a',topic:interestA};
+ const row=(path,text)=>({url:'https://example.test/'+path,title:text,primarySourceText:text,provider:'github'});
+ const shared=row('shared','Cycling photography documents bicycle races.'),ordinary=row('ordinary','Photography archives preserve historic portraits.');
+ const unsupported=row('unrelated','The index lists two unrelated categories: photography and cycling.');
+ const semantic=row('semantic','A camera mounted on a bicycle records how riders negotiate each turn.');
+ const invalidQuote=row('bad-quote','Cycling photography documents bicycle races from a chase vehicle.');
+ const individual=buildPerInterestJudgeGroups([interest],new Map([['a',[{...shared,url:shared.url+'?utm_source=test'},ordinary]]]),intentions,{idPrefix:'ordinary'});
+ function pair(id,interestB,dedicated,individual=[]){
+  return {id,interestA,interestB,bridge:'test hypothesis',candidates:selectPairCandidates(individual,[],2,dedicated,interestA,interestB,{requirePrimarySourceText:true})};
+ }
+ async function capture(groups){
+  const events=[],requests=[];
+  const judge=createBridgeDiscovery({provider:'grok',judgeProviderConfig:{provider:'openai',apiKey:'fixture',baseUrl:'https://example.invalid/v1',model:'test',inputMicroUsdPer1kTokens:100,outputMicroUsdPer1kTokens:100},
+   budgetStore:{reserve:async()=>{events.push('reserve');return{id:'fixture'};},settle:async()=>{events.push('settle');return{settled:true};},release:async()=>{}},
+   fetchImpl:async(endpoint,init)=>{
+    events.push('request');assert.equal(new URL(endpoint).hostname,'example.invalid');
+    const body=JSON.parse(init.body),rows=JSON.parse(body.messages.at(-1).content).candidates;requests.push(rows);
+    const results=rows.map(r=>({id:r.id,relevant:r.url!==unsupported.url,score:r.url===unsupported.url ? 0.1 : 0.9,reason:'Fixture decision based on the supplied text.',evidenceQuote:r.url===invalidQuote.url?'This quote is absent from the source.':r.sourceText}));
+    return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({results})}}],usage:{prompt_tokens:100,completion_tokens:50}}));
+   }});
+  const accepted=await judge.judgeBatch(groups);
+  assert.deepEqual(events,['reserve','request','settle']);assert.equal(requests.length,1);
+  return {sent:requests[0],accepted};
+ }
+ const weak=pair('0','astronomy',[shared,ordinary]),strong=pair('1','cycling',[unsupported], [shared]),paraphrase=pair('2','cycling',[semantic,invalidQuote]);
+ const {sent,accepted}=await capture(buildWorkerJudgeGroups(individual,[weak,strong,paraphrase],{intentions}));
+ const topics=url=>sent.filter(r=>r.url===url).map(r=>[r.interestA,r.interestB]);
+ assert.deepEqual(topics(shared.url),[[interestA,'cycling']],'the later pair supported by primary text wins the shared URL');
+ assert.deepEqual(topics(ordinary.url),[[interestA,'']],'dedicated retrieval alone cannot displace an ordinary match');
+ assert.deepEqual(topics(semantic.url),[[interestA,'cycling']],'new dedicated sources need no literal two-topic match');
+ assert.deepEqual(topics(unsupported.url),[[interestA,'cycling']]);
+ assert.ok(!accepted.some(x=>x.url===unsupported.url||x.url===invalidQuote.url),'overlap or an invented quote is insufficient');
+ assert.equal(accepted.find(x=>x.url===shared.url)?.pairId,'1');
+ const single=accepted.find(x=>x.url===ordinary.url);assert.match(single.pairId,/^ordinary-/);
+ const db={query:async(_sql,params)=>({rows:[{explanation:JSON.parse(params[3])}]})};
+ const saved=await saveOpenAIBridgeEvaluation(db,{userId:'fixture',observationId:'fixture',item:single});
+ assert.equal(saved.explanation[0].code,'openai_search_evaluation');assert.match(buildBridgeEvidenceSnippet(single),/^Interest: /);
+ const tail=row('tail','<span title="cycling photography">Photography archives preserve historic portraits.</span> '+'notes '.repeat(300)+'Cycling photography documents bicycle races.');
+ const tailOrdinary=buildPerInterestJudgeGroups([interest],new Map([['a',[tail]]]),intentions,{idPrefix:'ordinary'});
+ const tailResult=await capture(buildWorkerJudgeGroups(tailOrdinary,[pair('0','cycling',[tail])],{intentions}));
+ assert.deepEqual(tailResult.sent.map(r=>[r.interestA,r.interestB]),[[interestA,'']]);
+ assert.equal(tailResult.sent[0].sourceText.length,1600);assert.doesNotMatch(tailResult.sent[0].sourceText,/cycling/i);
+ const counts=countWorkerJudgeAcceptances(tailResult.accepted);assert.deepEqual(counts,{pairs:0,ai:1,fallback:0});
+ assert.deepEqual(countWorkerJudgeAcceptances([{pairId:'0',bridgeMode:'lexical_fallback'}]),{pairs:0,ai:0,fallback:1});
+ assert.match(formatFeedStatus({latestWorkerRun:{finishedAt:'2026-12-01T00:00:00Z',status:'success',acceptedByAI:counts.ai}}),/принял кандидатов: 1/);
+ const without=await capture(buildWorkerJudgeGroups([], [pair('0','cycling',[shared,semantic])]));
+ assert.deepEqual(without.sent.map(r=>r.url).sort(),[shared.url,semantic.url].sort());
+ assert.ok(without.sent.every(r=>r.interestA===interestA&&r.interestB==='cycling'));
+ const prior=row('prior','Cycling photography documents bicycle races.');
+ const many=Array.from({length:6},(_,n)=>row('single-'+n,'Photography archives preserve historic portraits.'));
+ const six=['a','b'].flatMap((id,i)=>buildPerInterestJudgeGroups([{id,topic:interestA}],new Map([[id,many.slice(i*3,i*3+3)]]),intentions,{idPrefix:'ordinary-'+id,perInterestLimit:3}));
+ const capped=await capture(buildWorkerJudgeGroups(six,[pair('0','cycling',[prior,shared])],{intentions,excludedUrls:new Set([prior.url])}));
+ assert.equal(capped.sent.length,6);assert.equal(new Set(capped.sent.map(r=>r.url)).size,6);
+ assert.ok(capped.sent.some(r=>r.url===shared.url&&r.interestB==='cycling'));assert.ok(capped.sent.every(r=>r.url!==prior.url));
+ assert.equal(capped.sent.filter(r=>r.interestB==='').length,5);
 });
 
 test('profile interest pool deduplicates repeated topics and respects the bounded worker limit',()=>{
