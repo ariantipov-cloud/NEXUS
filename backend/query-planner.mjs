@@ -29,6 +29,26 @@ const stem = t => {
 };
 const unique = xs => [...new Set(xs)];
 const meaningful = v => tokenize(v).filter(t=>!STOP.has(t)&&!TEMPORAL.has(t)&&t.length>1);
+const NEUTRAL_PAIR_FRAMES = [
+ {prefix:['what','is','the','relationship','between'],joiner:'and'},
+ {prefix:['как','связаны'],joiner:'и'}
+];
+function neutralPairScoringQuery(raw){
+ const original=String(raw??'').trim().replace(/\s+/g,' '),tokens=tokenize(original);
+ for(const frame of NEUTRAL_PAIR_FRAMES){
+  if(!frame.prefix.every((token,index)=>tokens[index]===token))continue;
+  const remainder=tokens.slice(frame.prefix.length),joins=remainder.map((token,index)=>token===frame.joiner?index:-1).filter(index=>index>=0);
+  if(joins.length!==1)return original;
+  const join=joins[0],left=remainder.slice(0,join),right=remainder.slice(join+1);
+  if(!meaningful(left.join(' ')).length||!meaningful(right.join(' ')).length)return original;
+  return [...left,...right].join(' ');
+ }
+ const joins=tokens.map((token,index)=>token==='and'||token==='и'?index:-1).filter(index=>index>=0);
+ if(joins.length!==1)return original;
+ const join=joins[0],left=tokens.slice(0,join),right=tokens.slice(join+1);
+ if(!meaningful(left.join(' ')).length||!meaningful(right.join(' ')).length)return original;
+ return [...left,...right].join(' ');
+}
 const sameTerm = (a,b) => {
  const x=stem(a),y=stem(b);
  if(x===y) return true;
@@ -57,7 +77,7 @@ function detectIntent(raw){
 }
 export function buildQueryPlan(raw,{maxVariants=3,semanticVariants=[],intent:upstreamIntent=null,requiredLocation=null}={}){
  const original=String(raw??'').trim().replace(/\s+/g,' ');
- if(!original)return {original,language:'und',anchors:[],variants:[],execution:[],intent:detectIntent('')};
+ if(!original)return {original,language:'und',anchors:[],retrievalAnchors:[],scoringAnchors:[],scoringQuery:'',variants:[],execution:[],intent:detectIntent('')};
  const language=detectLanguage(original);
  const inferred=detectIntent(original);
  const suppliedLocations=requiredLocation ? [requiredLocation] :
@@ -69,24 +89,26 @@ export function buildQueryPlan(raw,{maxVariants=3,semanticVariants=[],intent:ups
   return alias?.key ?? rawValue;
  }).filter(Boolean);
  const intent={...inferred,...(upstreamIntent??{}),locations:normalizedLocations.length?unique(normalizedLocations):inferred.locations,requiresLocation:normalizedLocations.length>0||inferred.requiresLocation};
- const anchors=unique(meaningful(original));
+ const retrievalAnchors=unique(meaningful(original));
+ const scoringQuery=neutralPairScoringQuery(original);
+ const scoringAnchors=unique(meaningful(scoringQuery));
  const variants=[];
  const add=(query,source)=>{
   const value=String(query??'').trim().replace(/\s+/g,' ');
   const words=meaningful(value);
   if(words.length<1)return;
-  if(source==='semantic'?words.length<2:!anchors.every(a=>words.some(w=>sameTerm(w,a))))return;
+  if(source==='semantic'?words.length<2:!retrievalAnchors.every(a=>words.some(w=>sameTerm(w,a))))return;
   if(!variants.some(v=>v.query.toLocaleLowerCase()===value.toLocaleLowerCase()))variants.push({query:value,source});
  };
  add(original,'exact');
- const compact=anchors.join(' ');
- if(anchors.length>1&&compact.toLocaleLowerCase()!==original.toLocaleLowerCase())add(compact,'stopword_compaction');
+ const compact=retrievalAnchors.join(' ');
+ if(retrievalAnchors.length>1&&compact.toLocaleLowerCase()!==original.toLocaleLowerCase())add(compact,'stopword_compaction');
  for(const candidate of semanticVariants)add(candidate,'semantic');
  const safe=variants.slice(0,Math.max(1,maxVariants));
- return {original,language,anchors,variants:safe,execution:safe.map((v,index)=>({...v,priority:index+1})),intent};
+ return {original,language,anchors:retrievalAnchors,retrievalAnchors,scoringAnchors,scoringQuery,variants:safe,execution:safe.map((v,index)=>({...v,priority:index+1})),intent};
 }
 export function scoreCandidate(plan,candidate={}){
- const anchors=plan?.anchors??[];
+ const anchors=plan?.scoringAnchors??plan?.anchors??[];
  if(!anchors.length)return {score:0,accepted:false,reason:'empty_query',matchedAnchors:[],missingAnchors:anchors};
  const title=meaningful(candidate.title),body=meaningful(candidate.body),all=[...title,...body];
  const matched=anchors.filter(a=>hasTerm(all,a));
@@ -105,7 +127,8 @@ export function scoreCandidate(plan,candidate={}){
  const topicAnchors=anchors.filter(a=>!locationTokens.has(a)&&!LOCATION_ALIASES.some(rule=>rule.re.test(a)));
  const topicMatched=topicAnchors.filter(a=>hasTerm(all,a));
  const topicCoverage=topicAnchors.length?topicMatched.length/topicAnchors.length:anchorCoverage;
- const phrase=tokenize(candidate.title).join(' ').includes(tokenize(plan.original).join(' '))?.08:0;
+ const phraseQuery=tokenize(plan.scoringQuery??plan.original).join(' ');
+ const phrase=phraseQuery&&tokenize(candidate.title).join(' ').includes(phraseQuery)?.08:0;
  const score=Math.max(0,Math.min(1,anchorCoverage*.48+titleCoverage*.32+bodyCoverage*.12+phrase+(locationCoverage===null?0:locationCoverage*.08)));
  let reason='strong_topic_match';
  if(locationCoverage===0)reason='required_location_missing';
